@@ -25,7 +25,7 @@ export default function CGUPage() {
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="prose prose-lg max-w-none">
             <h1 className="text-4xl md:text-5xl font-bold text-gray-900 mb-8">
-              📌 Conditions Générales d’Utilisation – CGU
+              Conditions Générales d’Utilisation – CGU
             </h1>
 
             <div className="space-y-8 text-gray-700">

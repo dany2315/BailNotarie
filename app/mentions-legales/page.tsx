@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { LpNav } from "@/components/lp/lp-nav";
 import { Footer } from "@/components/footer";
 
@@ -49,8 +50,8 @@ export default function MentionsLegalesPage() {
                   <li><strong>RCS :</strong> Paris 999 929 623</li>
                   <li><strong>Code APE :</strong> 69.10Z – Activités juridiques</li>
 
-                  <li><strong>Président :</strong> Chlomi Cohen Solal</li>
-                  <li><strong>Directeur général :</strong> Dany Galli David Serfaty</li>
+                  <li><strong>Président :</strong> Dany Galli David Serfaty</li>
+                  <li><strong>Directeur de la publication :</strong> Dany Galli David Serfaty, en qualité de Président</li>
 
                   <li>
                     <strong>Email :</strong>{" "}
@@ -142,7 +143,7 @@ export default function MentionsLegalesPage() {
               {/* Disclaimer notarial */}
               <section>
                 <h2 className="text-2xl font-semibold text-gray-900 mb-4">
-                  🔒 Avertissement important / Déclaration de non-exercice du notariat
+                  Avertissement important / Déclaration de non-exercice du notariat
                 </h2>
 
                 <p className="mb-4">
@@ -189,20 +190,28 @@ export default function MentionsLegalesPage() {
                 </p>
 
                 <ul className="list-disc pl-6 space-y-2">
-                  <li>Conditions générales d'utilisation (CGU)</li>
-                  <li>Politique de confidentialité</li>
+                  <li>
+                    <Link href="/cgu" className="text-blue-600 hover:underline">
+                      Conditions générales d'utilisation (CGU)
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href="/cgv" className="text-blue-600 hover:underline">
+                      Conditions générales de vente (CGV)
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href="/politique-confidentialite" className="text-blue-600 hover:underline">
+                      Politique de confidentialité
+                    </Link>
+                  </li>
                 </ul>
               </section>
 
               {/* Date */}
               <section className="pt-8 border-t border-gray-200">
                 <p className="text-sm text-gray-500">
-                  Dernière mise à jour :{" "}
-                  {new Date().toLocaleDateString("fr-FR", {
-                    year: "numeric",
-                    month: "long",
-                    day: "numeric",
-                  })}
+                  Dernière mise à jour : 1er décembre 2026
                 </p>
               </section>
 
