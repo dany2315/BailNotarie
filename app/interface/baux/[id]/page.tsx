@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ArrowUpRight, BellRing, Check, ChevronDown, CreditCard, Euro, FileUp, Lock, MessageSquarePlus, ShieldCheck, Trash2, UserPlus, X } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, BellRing, Check, ChevronDown, CreditCard, Euro, FilePlus2, FileUp, FileWarning, Handshake, Hourglass, Inbox, ListChecks, Lock, MessageSquarePlus, ShieldCheck, Sofa, Trash2, UserPlus, X } from "lucide-react";
 import { BailStatus, CompletionStatus, DocumentKind } from "@prisma/client";
 import { getLease, getBailMissingData } from "@/lib/actions/leases";
 import { getDocuments } from "@/lib/actions/documents";
@@ -910,7 +910,22 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   // « À faire avant l'envoi » : une ligne par chose qui attend, avec son bouton.
   const WHO_OF = { OWNER: "propriétaire", TENANT: "locataire" } as const;
   const fmtShort = (iso: string) => formatDate(iso).slice(0, 5);
-  const todoRows: Array<{ key: string; tone: "action" | "wait" | "todo" | "done"; text: ReactNode; meta?: ReactNode; action?: ReactNode }> = [];
+  // Une ligne par chose qui attend, rangée par qui doit agir : l'équipe (« À faire »), le client, le notaire.
+  // Le titre dit quoi faire ou ce qu'on attend ; la seconde ligne, pourquoi et depuis quand.
+  type TodoRow = { key: string; group: "you" | "client" | "notary"; icon: ReactNode; title: ReactNode; meta?: ReactNode; action?: ReactNode };
+  const todoRows: TodoRow[] = [];
+  const plural = (n: number) => (n > 1 ? "s" : "");
+  const linkButton = (href: string, label: string, primary = false) => (
+    <a
+      href={href}
+      className={cn(
+        "inline-flex h-9 items-center rounded-md px-3 text-[13px] font-semibold",
+        primary ? "bg-primary text-primary-foreground hover:bg-primary/90" : "border hover:bg-muted",
+      )}
+    >
+      {label}
+    </a>
+  );
   for (const request of complementRequests) {
     const who = WHO_OF[request.target as "OWNER" | "TENANT"];
     const received = request.items.filter((item) => item.status === "PROVIDED");
@@ -919,42 +934,43 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
     if (received.length > 0) {
       todoRows.push({
         key: `recu-${request.id}`,
-        tone: byNotary ? "wait" : "action",
-        text: byNotary ? `Le ${who} a répondu au notaire` : `Le ${who} a répondu`,
+        group: byNotary ? "notary" : "you",
+        icon: <Inbox className="size-4" />,
+        title: byNotary ? `Le ${who} a répondu au notaire` : `Contrôler la réponse du ${who}`,
         meta: (
           <>
-            {complementCountLabel(received.map((item) => ({ kind: item.type })))} à contrôler{byNotary ? " par le notaire" : ""}
+            {complementCountLabel(received.map((item) => ({ kind: item.type })))} reçue{plural(received.length)}
             {request.submittedAt ? (
               <>
-                {" · reçu "}
+                {" "}
                 <Since iso={request.submittedAt} />
               </>
             ) : null}
+            {byNotary ? " · c'est le notaire qui contrôle" : ""}
           </>
         ),
-        action: byNotary ? undefined : (
-          <a href="#demandes" className="inline-flex h-9 items-center rounded-md bg-primary px-3 text-[13px] font-semibold text-primary-foreground hover:bg-primary/90">
-            Contrôler
-          </a>
-        ),
+        action: byNotary ? undefined : linkButton("#demandes", "Contrôler", true),
       });
     }
     if (waiting.length > 0 && request.status === "OPEN") {
+      const what = complementCountLabel(waiting.map((item) => ({ kind: item.type })));
       todoRows.push({
         key: `attente-${request.id}`,
-        tone: "wait",
-        // « pièce » et « information » sont féminins : réclamée, réclamées.
-        text: `${complementCountLabel(waiting.map((item) => ({ kind: item.type })))} ${byNotary ? "demandée" : "réclamée"}${waiting.length > 1 ? "s" : ""}${byNotary ? " par le notaire" : ""} au ${who}`,
+        group: byNotary ? "notary" : "client",
+        icon: <Hourglass className="size-4" />,
+        title: byNotary ? `Le notaire attend ${what} du ${who}` : `Le ${who} doit nous envoyer ${what}`,
         meta: (
           <>
-            {"envoyée "}
+            {"Demandé "}
             <Since iso={request.createdAt} />
             {request.sentCount > 1 ? (
               <>
-                {` · relancée ${request.sentCount - 1} fois, dernière `}
+                {` · relancé ${request.sentCount - 1} fois, la dernière `}
                 <Since iso={request.lastSentAt} />
               </>
-            ) : null}
+            ) : (
+              " · jamais relancé"
+            )}
           </>
         ),
         // Jusqu'à la signature : l'équipe redemande aussi après l'envoi au notaire, et relance ces demandes.
@@ -963,19 +979,42 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
     }
   }
   if (!tenant && !pastVerification) {
-    todoRows.push({ key: "locataire", tone: "action", text: "Ajouter le locataire", action: <TenantCreateButton bailId={lease.id} variant="outline" className="h-9" /> });
+    todoRows.push({
+      key: "locataire",
+      group: "you",
+      icon: <UserPlus className="size-4" />,
+      title: "Ajouter le locataire",
+      meta: "Sans lui, le dossier ne peut pas avancer",
+      action: <TenantCreateButton bailId={lease.id} variant="outline" className="h-9" />,
+    });
   }
   if (remind && reminderData) {
+    const rent = remind.icon === "rent";
+    // Ce que la relance concerne : la relance due, sinon la prochaine (pas pour le plafond de loyer).
+    const need = reminderData.needs.find((n) => n.due) ?? (rent ? null : reminderData.needs[0] ?? null);
+    const WAITING_TITLES: Record<string, string> = {
+      OWNER_FORM: "Le propriétaire n'a pas fini son formulaire",
+      TENANT_FORM: "Le locataire n'a pas rempli son formulaire",
+      TENANT_TO_ADD: "Le propriétaire doit indiquer son locataire",
+      TENANT_VIA_OWNER: "Le propriétaire doit faire remplir le formulaire à son locataire",
+    };
     todoRows.push({
       key: "relance",
-      tone: "action",
-      text: remind.title,
+      group: rent ? "you" : "client",
+      icon: rent ? <Euro className="size-4" /> : <BellRing className="size-4" />,
+      title: rent ? "Prévenir le propriétaire : loyer au-dessus du plafond" : (need && WAITING_TITLES[need.reason]) || remind.title,
+      meta: need
+        ? `${need.contacts > 0 && need.lastContactAt ? `Relancé ${need.contacts} fois, la dernière le ${fmtShort(need.lastContactAt)}` : "Jamais relancé"}${need.due ? " · relance conseillée" : ""}`
+        : rent
+          ? "Le bail ne peut pas dépasser le loyer de référence majoré"
+          : undefined,
       action: (
         <QuickFormRemind
           bailId={lease.id}
           panel={reminderData}
           title={remind.title}
-          icon={remind.icon === "tenant" ? <UserPlus className="size-4" /> : remind.icon === "rent" ? <Euro className="size-4" /> : <BellRing className="size-4" />}
+          label={rent ? "Prévenir" : "Relancer"}
+          icon={remind.icon === "tenant" ? <UserPlus className="size-4" /> : rent ? <Euro className="size-4" /> : <BellRing className="size-4" />}
           rentCapLines={rentCapNotify}
           className="h-9"
         />
@@ -985,63 +1024,76 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   if (!paid) {
     todoRows.push({
       key: "paiement",
-      tone: "action",
-      text: "Frais de dossier non payés",
-      meta: openPayments.length > 0 ? "paiement Stripe en cours de vérification" : historicalPayment?.status === "PENDING" ? "ancien paiement à vérifier" : undefined,
-      action: (
-        <a href="#bloc-paiement" className="inline-flex h-9 items-center rounded-md border px-3 text-[13px] font-semibold hover:bg-muted">
-          Voir
-        </a>
-      ),
+      group: "client",
+      icon: <CreditCard className="size-4" />,
+      title: "Les frais de dossier ne sont pas réglés",
+      meta:
+        openPayments.length > 0
+          ? "Un paiement est en cours de vérification chez Stripe"
+          : historicalPayment?.status === "PENDING"
+            ? "Ancien paiement à vérifier"
+            : "Ils se règlent à la fin du formulaire du propriétaire ; le dossier ne part pas chez le notaire sans",
+      action: linkButton("#bloc-paiement", "Voir"),
     });
   }
   if (docsMissing > 0) {
-    todoRows.push({
-      key: "pieces",
-      tone: piecesLabel ? "action" : "wait",
-      text: `${docsMissing} pièce${docsMissing > 1 ? "s" : ""} manquante${docsMissing > 1 ? "s" : ""}`,
-      meta: missingDocGroups.map((group) => `${group.label} · ${group.count}`).join(" · "),
-      action:
-        askTargets.length > 0 && piecesLabel ? (
-          <ComplementRequestButton bailId={lease.id} target={askTargets[0]} alsoTarget={askTargets[1]} label="Demander" icon={<FileUp className="size-4" />} />
-        ) : undefined,
-    });
+    const where = missingDocGroups.map((group) => `${group.label} : ${group.count}`).join(" · ");
+    todoRows.push(
+      piecesLabel
+        ? {
+            key: "pieces",
+            group: "you",
+            icon: <FilePlus2 className="size-4" />,
+            title: `Demander ${docsMissing} pièce${plural(docsMissing)} manquante${plural(docsMissing)}`,
+            meta: where,
+            action:
+              askTargets.length > 0 ? (
+                <ComplementRequestButton bailId={lease.id} target={askTargets[0]} alsoTarget={askTargets[1]} label="Demander" icon={<FileUp className="size-4" />} />
+              ) : undefined,
+          }
+        : {
+            // Déjà demandées, ou attendues avec un formulaire pas encore rempli.
+            key: "pieces",
+            group: "client",
+            icon: <FilePlus2 className="size-4" />,
+            title: `${docsMissing} pièce${plural(docsMissing)} encore attendue${plural(docsMissing)}`,
+            meta: `${where} · déjà demandée${plural(docsMissing)} ou attendue${plural(docsMissing)} avec le formulaire`,
+          },
+    );
   } else if (piecesLabel && askTargets.length > 0) {
     todoRows.push({
       key: "infos",
-      tone: "action",
-      text: piecesLabel.replace(/^Demander /, "").replace(/^./, (c) => c.toUpperCase()) + " à demander",
+      group: "you",
+      icon: <FilePlus2 className="size-4" />,
+      title: piecesLabel,
+      meta: "Des informations manquent dans le dossier",
       action: <ComplementRequestButton bailId={lease.id} target={askTargets[0]} alsoTarget={askTargets[1]} label="Demander" icon={<FileUp className="size-4" />} />,
     });
   }
   if (!isCommercial && (lease as any).tenantReconfirmationRequestedAt && !lease.tenantConfirmedTermsAt) {
     todoRows.push({
       key: "accord",
-      tone: "wait",
-      text: "Accord du locataire à redonner",
+      group: "client",
+      icon: <Handshake className="size-4" />,
+      title: "Le locataire doit redonner son accord",
       meta: (
         <>
-          {"conditions ou locataire modifiés "}
+          {"Loyer, conditions ou locataire modifiés "}
           <Since iso={(lease as any).tenantReconfirmationRequestedAt} />
         </>
       ),
-      action: (
-        <a href="#bloc-bail" className="inline-flex h-9 items-center rounded-md border px-3 text-[13px] font-semibold hover:bg-muted">
-          Voir
-        </a>
-      ),
+      action: linkButton("#bloc-bail", "Voir"),
     });
   }
   if (!isCommercial && isMeuble && property && furniturePresent < FURNITURE.length) {
+    const left = FURNITURE.length - furniturePresent;
     todoRows.push({
       key: "meuble",
-      tone: "action",
-      text: `Meublé : ${FURNITURE.length - furniturePresent} équipement${FURNITURE.length - furniturePresent > 1 ? "s" : ""} non coché${FURNITURE.length - furniturePresent > 1 ? "s" : ""}`,
-      action: (
-        <a href="#bloc-bien" className="inline-flex h-9 items-center rounded-md border px-3 text-[13px] font-semibold hover:bg-muted">
-          Voir
-        </a>
-      ),
+      group: "you",
+      icon: <Sofa className="size-4" />,
+      title: "Compléter le mobilier du meublé",
+      meta: `${left} équipement${plural(left)} obligatoire${plural(left)} non coché${plural(left)}`,
+      action: linkButton("#bloc-bien", "Voir"),
     });
   }
   // Jusqu'à la signature : un diagnostic encore manquant (demande acceptée mais mauvaise pièce, par exemple)
@@ -1049,15 +1101,16 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   if (!teamFrozen && diagnosticState && diagnosticState.counts.toAsk + diagnosticState.counts.toControl > 0) {
     todoRows.push({
       key: "diagnostics",
-      tone: "action",
-      text: "Diagnostics",
+      group: "you",
+      icon: <FileWarning className="size-4" />,
+      title: "Régler les diagnostics",
       meta: [
         diagnosticState.counts.toAsk ? `${diagnosticState.counts.toAsk} à demander au propriétaire` : null,
         diagnosticState.counts.toControl ? `${diagnosticState.counts.toControl} à contrôler` : null,
       ]
         .filter(Boolean)
         .join(" · "),
-      action: diagnosticsRowKey ? <OpenPieceButton pieceKey={diagnosticsRowKey} /> : undefined,
+      action: diagnosticsRowKey ? <OpenPieceButton pieceKey={diagnosticsRowKey} label="Ouvrir" /> : undefined,
     });
   }
   // Pièces : contrôlées dans « Pièces du dossier » ; les sections ne comptent ici que leurs informations.
@@ -1068,36 +1121,28 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   const pieceKeys = new Set([...Object.values(ownerPoints.docKeys), ...Object.values(tenantPoints.docKeys), ...Object.values(propertyDocKeys), ...linkedKeys]);
   const withoutPieces = (states: Array<{ key: string; missing: boolean; verified: boolean }>) => states.filter((st) => !pieceKeys.has(st.key));
   const piecesSummary = summarize([...ownerStates, ...tenantStates, ...propertyStates, ...rulesStates].filter((st) => pieceKeys.has(st.key)));
+  const ownerTitle = (owner?.persons?.length || 0) > 1 ? "des propriétaires" : "du propriétaire";
   for (const section of [
-    { id: "bloc-pieces", title: "Pièces du dossier", summary: { ...piecesSummary, missing: 0 }, show: true },
-    { id: "bloc-proprietaire", title: (owner?.persons?.length || 0) > 1 ? "Propriétaires" : "Propriétaire", summary: summarize(withoutPieces(ownerStates)), show: !!owner },
-    { id: "bloc-locataire", title: "Locataire", summary: summarize(withoutPieces(tenantStates)), show: !!tenant },
-    { id: "bloc-bien", title: "Le bien", summary: summarize(withoutPieces(propertyStates)), show: !!property },
-    { id: "bloc-bail", title: "Le bail", summary: bailAndRules, show: true },
+    { id: "bloc-pieces", title: "Valider les pièces du dossier", summary: { ...piecesSummary, missing: 0 }, show: true },
+    { id: "bloc-proprietaire", title: `Vérifier les informations ${ownerTitle}`, summary: summarize(withoutPieces(ownerStates)), show: !!owner },
+    { id: "bloc-locataire", title: "Vérifier les informations du locataire", summary: summarize(withoutPieces(tenantStates)), show: !!tenant },
+    { id: "bloc-bien", title: "Vérifier les informations du bien", summary: summarize(withoutPieces(propertyStates)), show: !!property },
+    { id: "bloc-bail", title: "Vérifier le bail et ses règles", summary: bailAndRules, show: true },
   ]) {
     if (!section.show || (section.summary.remaining === 0 && section.summary.missing === 0)) continue;
+    const { remaining, missing } = section.summary;
     todoRows.push({
       key: section.id,
-      tone: "todo",
-      text: section.title,
-      meta: [
-        section.summary.remaining > 0 ? `${section.summary.remaining} point${section.summary.remaining > 1 ? "s" : ""} à vérifier` : null,
-        section.summary.missing > 0 ? `${section.summary.missing} manquant${section.summary.missing > 1 ? "s" : ""}` : null,
-      ]
-        .filter(Boolean)
-        .join(" · "),
+      group: "you",
+      icon: <ListChecks className="size-4" />,
+      title: section.title,
+      meta: [remaining > 0 ? `${remaining} à valider` : null, missing > 0 ? `${missing} manquant${plural(missing)}` : null].filter(Boolean).join(" · "),
       action:
-        section.id === "bloc-pieces" && section.summary.remaining > 0 ? (
+        section.id === "bloc-pieces" && remaining > 0 ? (
           // Ouvre directement la première pièce à contrôler ; « Suivante » mène aux pièces qui suivent.
-          <OpenPieceButton
-            pieceKey="next-to-check"
-            label="Vérifier →"
-            className="border-0 px-2 text-primary hover:bg-transparent hover:underline"
-          />
+          <OpenPieceButton pieceKey="next-to-check" label="Vérifier" />
         ) : (
-          <a href={`#${section.id}`} className="inline-flex h-9 items-center px-2 text-[13px] font-semibold text-primary hover:underline">
-            Vérifier →
-          </a>
+          linkButton(`#${section.id}`, "Vérifier")
         ),
     });
   }
@@ -1730,28 +1775,40 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
                 {pastVerification ? "Contrôle terminé." : "Tout est vérifié : le dossier peut partir chez le notaire."}
               </p>
             ) : (
-              <ul className="flex flex-col divide-y">
-                {todoRows.map((row) => (
-                  <li key={row.key} className="grid grid-cols-[22px_minmax(0,1fr)_auto] items-center gap-3 py-2.5">
-                    <span
-                      aria-hidden
-                      className={cn(
-                        "flex size-[20px] items-center justify-center rounded-full text-[12px] font-extrabold",
-                        row.tone === "action" && "bg-amber-100 text-amber-800",
-                        row.tone === "wait" && "bg-slate-100 text-slate-600",
-                        row.tone === "todo" && "border-2 border-slate-300",
-                      )}
-                    >
-                      {row.tone === "action" ? "!" : row.tone === "wait" ? "…" : ""}
-                    </span>
-                    <span className="min-w-0 text-[14px]">
-                      <span className="font-semibold">{row.text}</span>
-                      {row.meta ? <span className="text-muted-foreground"> · {row.meta}</span> : null}
-                    </span>
-                    {row.action ? <span className="flex justify-end">{row.action}</span> : <span />}
-                  </li>
-                ))}
-              </ul>
+              <div className="flex flex-col gap-4 pt-1">
+                {(
+                  [
+                    { group: "you", label: "À faire", tile: "bg-primary/10 text-primary" },
+                    { group: "client", label: "En attente du client", tile: "bg-amber-100 text-amber-800" },
+                    { group: "notary", label: "Chez le notaire", tile: "bg-slate-100 text-slate-600" },
+                  ] as const
+                ).map(({ group, label, tile }) => {
+                  const rows = todoRows.filter((row) => row.group === group);
+                  if (rows.length === 0) return null;
+                  return (
+                    <div key={group} className="flex flex-col gap-1">
+                      <p className="flex items-center gap-2 text-[12.5px] font-semibold text-muted-foreground">
+                        {label}
+                        <span className="rounded-full bg-muted px-1.5 text-[11.5px] tabular-nums">{rows.length}</span>
+                      </p>
+                      <ul className="flex flex-col divide-y">
+                        {rows.map((row) => (
+                          <li key={row.key} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5 sm:flex-nowrap">
+                            <span aria-hidden className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg", tile)}>
+                              {row.icon}
+                            </span>
+                            <span className="flex min-w-0 flex-1 flex-col">
+                              <span className="text-[14px] font-semibold leading-snug">{row.title}</span>
+                              {row.meta ? <span className="text-[12.5px] leading-snug text-muted-foreground">{row.meta}</span> : null}
+                            </span>
+                            {row.action ? <span className="ml-11 flex shrink-0 sm:ml-0">{row.action}</span> : null}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  );
+                })}
+              </div>
             )}
             {canSend && sendDisabledReason && <p className="text-[12.5px] text-muted-foreground">Transmission au notaire : {sendDisabledReason.replace(/^./, (c) => c.toLowerCase())}</p>}
           </section>
