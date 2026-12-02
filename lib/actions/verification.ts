@@ -5,7 +5,8 @@ import { z } from "zod";
 import { Role } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/auth-helpers";
-import { NOTAIRE_KEY_PREFIX } from "@/lib/utils/verification";
+import { NOTAIRE_KEY_PREFIX, REVOKED_KEY_PREFIX } from "@/lib/utils/verification";
+import { getStageKey } from "@/lib/utils/bail-stage";
 
 const schema = z.object({
   bailId: z.string().min(1).max(100),
@@ -17,6 +18,9 @@ const schema = z.object({
  * Valide (ou retire la validation de) un ou plusieurs points de la fiche de
  * vérification d'un dossier. Ne touche ni aux statuts de complétion ni au
  * statut du bail : ceux-ci ne changent qu'à l'envoi au notaire.
+ *
+ * Dossier envoyé au notaire : tous ses points comptent comme vérifiés. Retirer une validation pose
+ * alors une marque « retire: » sur le point ; la remettre efface cette marque.
  */
 export async function setVerificationPoints(
   data: unknown,
@@ -33,10 +37,35 @@ export async function setVerificationPoints(
     if (!assignment) return { success: false, error: "Dossier introuvable" };
   }
 
-  const bail = await prisma.bail.findUnique({ where: { id: bailId }, select: { id: true } });
+  const bail = await prisma.bail.findUnique({ where: { id: bailId }, select: { id: true, status: true } });
   if (!bail) return { success: false, error: "Dossier introuvable" };
 
-  if (verified) {
+  const stage = getStageKey(bail.status);
+  if (user.role !== Role.NOTAIRE && (stage === "signe" || stage === "clos")) {
+    return { success: false, error: "Dossier signé ou clos : les validations ne changent plus" };
+  }
+  const sent = user.role !== Role.NOTAIRE && stage === "notaire";
+  const revoked = pointKeys.map((key) => `${REVOKED_KEY_PREFIX}${key}`);
+
+  if (sent) {
+    await prisma.$transaction(
+      verified
+        ? [
+            prisma.bailVerificationCheck.deleteMany({ where: { bailId, pointKey: { in: revoked } } }),
+            prisma.bailVerificationCheck.createMany({
+              data: pointKeys.map((pointKey) => ({ bailId, pointKey, verifiedById: user.id })),
+              skipDuplicates: true,
+            }),
+          ]
+        : [
+            prisma.bailVerificationCheck.deleteMany({ where: { bailId, pointKey: { in: pointKeys } } }),
+            prisma.bailVerificationCheck.createMany({
+              data: revoked.map((pointKey) => ({ bailId, pointKey, verifiedById: user.id })),
+              skipDuplicates: true,
+            }),
+          ],
+    );
+  } else if (verified) {
     await prisma.bailVerificationCheck.createMany({
       data: pointKeys.map((pointKey) => ({ bailId, pointKey, verifiedById: user.id })),
       skipDuplicates: true,

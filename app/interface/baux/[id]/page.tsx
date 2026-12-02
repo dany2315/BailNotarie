@@ -28,7 +28,7 @@ import { intakeSummary } from "@/lib/utils/intake-summary";
 import { PartyCheckSection, buildPartyPoints, docPoints, docRowKeys, partyPieceRows, withVerified, type KbisCheck } from "@/components/admin/party-check-section";
 import { CheckList, CheckPoint, CheckSection, StateChip } from "@/components/admin/check-list";
 import { ValidateAllButton } from "@/components/admin/verify-buttons";
-import { NOTAIRE_KEY_PREFIX, pointKey, summarize, summaryChip } from "@/lib/utils/verification";
+import { NOTAIRE_KEY_PREFIX, isPointVerified, pointKey, summarize, summaryChip } from "@/lib/utils/verification";
 import { prisma } from "@/lib/prisma";
 import { DocumentChecklist } from "@/components/documents/document-checklist";
 import { DiagnosticsLegend } from "@/components/documents/diagnostics-legend";
@@ -665,7 +665,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
         value: fact.values.join(" · "),
         tone: fact.tone === "ok" ? "ok" : "warn",
         auto: rule.auto,
-        verified: bailLocked || rule.auto || verifiedKeys.has(key),
+        verified: rule.auto || isPointVerified(verifiedKeys, key, bailLocked),
       });
     });
   }
@@ -697,7 +697,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   const paidOn = knownPaymentDate(lease);
   const paymentStates = withVerified([{ key: "payment:paid", missing: !paid }], verifiedKeys, true);
 
-  const isVerified = (key: string, locked: boolean) => locked || verifiedKeys.has(key);
+  const isVerified = (key: string, locked: boolean) => isPointVerified(verifiedKeys, key, locked);
   // Même ordre que la page : la conformité légale en tête.
   const sections = [
     { id: "bloc-controles", title: "Conformité légale", summary: summarize([...rulesStates, ...piecesState]) },
@@ -1041,6 +1041,8 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   const verificationOf = (keys: Record<string, string>, locked: boolean) => ({
     bailId: lease.id,
     locked,
+    // Envoyé au notaire (pas encore signé) : une validation peut encore être retirée.
+    revocable: locked && stage.key === "notaire",
     points: Object.fromEntries(Object.entries(keys).map(([rowKey, key]) => [rowKey, { pointKey: key, verified: isVerified(key, locked) }])),
   });
   const pieceGroups: PieceGroup[] = [

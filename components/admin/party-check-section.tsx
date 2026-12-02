@@ -14,7 +14,7 @@ import { formatPhone } from "@/lib/utils/phone-format";
 import { REGISTERED_LABELS, registryNotes } from "@/lib/utils/company-registry";
 import { CompanyRegistryButton } from "@/components/admin/company-registry-button";
 import { AskFieldsButton, ComplementRequestButton } from "@/components/complements/complement-composer";
-import { pointKey, summarize, summaryChip, type VerificationPointState } from "@/lib/utils/verification";
+import { isPointVerified, pointKey, summarize, summaryChip, type VerificationPointState } from "@/lib/utils/verification";
 import { cn } from "@/lib/utils";
 import { RuleTag } from "@/components/admin/fiche/fiche-context";
 import { documentKindLabels } from "@/lib/utils/document-labels";
@@ -151,7 +151,7 @@ export function partyPieceRows(data: PartyPoints, locked: boolean, verifiedKeys:
     const linked = [
       ...data.groups
         .filter((g) => g.missing.length === 0 && proofRowFor(data, g)?.key === row.key)
-        .map((g) => ({ key: g.key, label: g.label, verified: locked || verifiedKeys.has(g.key) })),
+        .map((g) => ({ key: g.key, label: g.label, verified: isPointVerified(verifiedKeys, g.key, locked) })),
       ...(isKbis ? kbisChecks.filter((check) => !check.auto).map((check) => ({ key: check.key, label: check.ruleLabel, verified: check.verified })) : []),
     ];
     row = linked.length > 0 ? { ...row, linkedPoints: linked } : row;
@@ -227,7 +227,7 @@ export function withVerified(
   verifiedKeys: Set<string>,
   locked: boolean,
 ): VerificationPointState[] {
-  return points.map((p) => ({ ...p, verified: !p.missing && (locked || verifiedKeys.has(p.key)) }));
+  return points.map((p) => ({ ...p, verified: !p.missing && isPointVerified(verifiedKeys, p.key, locked) }));
 }
 
 /**
@@ -522,7 +522,7 @@ export function PartyCheckSection({
   const sectionPoints = hidePieces ? data.points.filter((pt) => !docKeySet.has(pt.key) && !provenKeys.has(pt.key)) : data.points;
   const summary = summarize(withVerified(sectionPoints, verifiedKeys, locked));
   const chip = summaryChip(summary);
-  const isVerified = (key: string) => locked || verifiedKeys.has(key);
+  const isVerified = (key: string) => isPointVerified(verifiedKeys, key, locked);
   const persons: any[] = party.persons || [];
 
   return (

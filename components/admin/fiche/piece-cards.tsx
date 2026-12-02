@@ -82,7 +82,7 @@ export function pieceInfos(
         ? "received"
         : claim?.status === "PENDING"
           ? "sent"
-          : verification?.locked
+          : verification?.locked && !point
             ? "ok"
             : !point
               ? "plain"

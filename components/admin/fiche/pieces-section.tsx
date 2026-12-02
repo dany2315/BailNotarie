@@ -213,6 +213,7 @@ export function PiecesSection({
           index={openIndex}
           total={items.length}
           locked={!!open.group.verification?.locked}
+          revocable={!!open.group.verification?.revocable}
           editable={open.group.editable}
           complement={open.group.complement}
           bailId={open.group.verification?.bailId ?? open.group.complement?.bailId ?? bailId}

@@ -54,6 +54,7 @@ export function PieceSheet({
   index,
   total,
   locked,
+  revocable = false,
   editable,
   complement,
   bailId,
@@ -79,6 +80,8 @@ export function PieceSheet({
   index: number;
   total: number;
   locked: boolean;
+  /** Dossier envoyé au notaire : on peut encore retirer (ou remettre) la validation, rien d'autre. */
+  revocable?: boolean;
   editable: boolean;
   complement?: { bailId: string; target: "OWNER" | "TENANT" };
   bailId: string | null;
@@ -354,7 +357,7 @@ export function PieceSheet({
             )}
 
             {/* La réponse */}
-            {!locked && point && state !== "received" && (
+            {(!locked || revocable) && point && state !== "received" && (
               <div className="flex flex-col gap-2">
                 {(row.linkedPoints ?? []).length > 0 && (
                   <p className="text-[12.5px] text-muted-foreground">
@@ -370,22 +373,25 @@ export function PieceSheet({
                     </button>
                   </p>
                 ) : (
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className={cn("grid gap-2", locked ? "grid-cols-1" : "grid-cols-2")}>
                     <Button type="button" className="h-12 gap-1.5 bg-green-700 text-[15px] hover:bg-green-800" disabled={pending} onClick={() => setVerified(true)}>
                       {pending ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" strokeWidth={3} />}
                       La pièce est bonne
                     </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="h-12 gap-1.5 border-2 border-red-200 text-[15px] text-red-700 hover:bg-red-50 hover:text-red-800"
-                      disabled={!complement || !requestKey || state === "sent"}
-                      title={state === "sent" ? "Déjà réclamée : relancez plutôt" : undefined}
-                      onClick={() => setRedo(true)}
-                    >
-                      <X className="size-4" strokeWidth={3} />
-                      À redemander
-                    </Button>
+                    {/* Dossier déjà chez le notaire : on ne redemande plus la pièce d'ici. */}
+                    {!locked && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="h-12 gap-1.5 border-2 border-red-200 text-[15px] text-red-700 hover:bg-red-50 hover:text-red-800"
+                        disabled={!complement || !requestKey || state === "sent"}
+                        title={state === "sent" ? "Déjà réclamée : relancez plutôt" : undefined}
+                        onClick={() => setRedo(true)}
+                      >
+                        <X className="size-4" strokeWidth={3} />
+                        À redemander
+                      </Button>
+                    )}
                   </div>
                 )}
               </div>
