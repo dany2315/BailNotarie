@@ -4,7 +4,6 @@ import * as React from "react";
 import { BellRing, ChevronDown, Clock, Mail, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { RemindDialog } from "@/components/reminders/remind-dialog";
-import { LocalDateTime } from "@/components/shared/local-date-time";
 import type { ReminderPanel } from "@/lib/actions/reminders";
 import { CHANNEL_LABELS, REASON_LABELS, TARGET_LABELS, reminderRank, type ReminderTargetValue } from "@/lib/utils/reminders";
 import { cn } from "@/lib/utils";
@@ -105,13 +104,74 @@ export function ReminderSummary({ panel }: { panel: ReminderPanel }) {
         </ul>
       )}
 
-      {panel.history.length > 0 && <ReminderHistoryCompact history={panel.history} />}
+      {panel.history.length > 0 && <ReminderHistoryCompact history={panel.history} names={{ OWNER: panel.owner?.name, TENANT: panel.tenant?.name }} />}
+    </div>
+  );
+}
+
+/** « 2 décembre à 11:35 », à l'heure de la personne qui regarde (affiché seulement après un clic). */
+const whenLabel = (iso: string) => {
+  const d = new Date(iso);
+  return `${d.toLocaleDateString("fr-FR", { day: "numeric", month: "long" })} à ${d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`;
+};
+
+/**
+ * Le détail d'une relance, en clair : ce qui a été fait et pour qui, quand et par qui, puis ce qui était
+ * demandé et le mot de l'équipe. Rien d'autre.
+ */
+function ReminderDetail({ item, names }: { item: ReminderPanel["history"][number]; names: Partial<Record<ReminderTargetValue, string>> }) {
+  const who = names[item.target] ?? (item.target === "OWNER" ? "le propriétaire" : "le locataire");
+  const title =
+    item.channel === "EMAIL"
+      ? `E-mail envoyé à ${who}`
+      : item.channel === "CALL"
+        ? `Appel avec ${who}`
+        : `Rappels à ${who} mis en pause${item.snoozeUntil ? ` jusqu'au ${fmtDate(item.snoozeUntil)}` : ""}`;
+  const noteLabel = item.channel === "EMAIL" ? "Mot ajouté à l'e-mail" : item.channel === "CALL" ? "Ce qui a été dit" : "Pourquoi";
+  return (
+    <div className="mb-1.5 mt-0.5 flex flex-col gap-2.5 rounded-lg border bg-muted/40 p-3 text-[12.5px]">
+      <div className="flex flex-col gap-0.5">
+        <p className="font-semibold leading-snug" title={item.recipientEmail ?? undefined}>
+          {title}
+        </p>
+        <p className="text-muted-foreground">
+          Le {whenLabel(item.createdAt)}
+          {item.createdByName ? `, par ${item.createdByName}` : ""}
+        </p>
+      </div>
+      {item.items.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <p className="text-[11.5px] font-medium text-muted-foreground">{item.channel === "EMAIL" ? "Ce qui était demandé" : "Au sujet de"}</p>
+          <ul className="flex flex-col gap-1">
+            {item.items.map((line, i) => (
+              <li key={i} className="flex gap-2 leading-snug">
+                <span aria-hidden className="mt-[0.45rem] size-1 shrink-0 rounded-full bg-muted-foreground/60" />
+                <span>{line}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {item.note && (
+        <div className="flex flex-col gap-1">
+          <p className="text-[11.5px] font-medium text-muted-foreground">{noteLabel}</p>
+          <p className="border-l-2 border-primary/30 pl-2.5 leading-snug">{item.note}</p>
+        </div>
+      )}
     </div>
   );
 }
 
 /** Ce qui a été fait, une ligne chacun : les 3 dernières, la flèche montre le reste. */
-function ReminderHistoryCompact({ history, visible = 3 }: { history: ReminderPanel["history"]; visible?: number }) {
+function ReminderHistoryCompact({
+  history,
+  names,
+  visible = 3,
+}: {
+  history: ReminderPanel["history"];
+  names: Partial<Record<ReminderTargetValue, string>>;
+  visible?: number;
+}) {
   const [all, setAll] = React.useState(false);
   const [openId, setOpenId] = React.useState<string | null>(null);
   const rows = all ? history : history.slice(0, visible);
@@ -139,18 +199,7 @@ function ReminderHistoryCompact({ history, visible = 3 }: { history: ReminderPan
                 <span className="shrink-0 tabular-nums text-muted-foreground">{fmtDate(item.createdAt)}</span>
                 <ChevronDown className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
               </button>
-              {open && (
-                <div className="mb-1 ml-[1.625rem] flex flex-col gap-0.5 border-l pl-2.5 text-[12px] text-muted-foreground">
-                  <span>
-                    {CHANNEL_LABELS[item.channel]} · <LocalDateTime value={item.createdAt} />
-                    {item.createdByName ? ` · par ${item.createdByName}` : ""}
-                  </span>
-                  {item.recipientEmail && <span className="break-all">{item.recipientEmail}</span>}
-                  {item.snoozeUntil && <span>Reporté jusqu&apos;au {fmtDate(item.snoozeUntil)}</span>}
-                  {item.items.length > 0 && <span className="text-foreground/80">{item.items.join(" · ")}</span>}
-                  {item.note && <span>« {item.note} »</span>}
-                </div>
-              )}
+              {open && <ReminderDetail item={item} names={names} />}
             </li>
           );
         })}
