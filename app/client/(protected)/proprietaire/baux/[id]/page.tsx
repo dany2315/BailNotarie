@@ -5,6 +5,7 @@ import { getClientFromUser, getCurrentUser } from "@/lib/auth-helpers";
 import { getClientBailDetails } from "@/lib/actions/client-space";
 import { BailPage } from "@/components/client-v2/bail-page";
 import { missingRentProofs } from "@/lib/rent-proofs";
+import { getMyOpenComplementRequests } from "@/lib/actions/complement-requests";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +31,11 @@ export default async function ProprietaireBailDetailPage({
 
   const { chat } = await searchParams;
   // Justificatifs du loyer attendus, seulement pour le propriétaire du bien.
-  const rentProofs = bail.property?.ownerId === client.id ? await missingRentProofs(client.id, bail.id) : [];
+  const [rentProofs, complementRequests] = await Promise.all([
+    bail.property?.ownerId === client.id ? missingRentProofs(client.id, bail.id) : Promise.resolve([]),
+    // Demandes de l'équipe ou du notaire sur ce bail : visibles ici, pas seulement à l'accueil.
+    getMyOpenComplementRequests(bail.id),
+  ]);
 
   // Le locataire, nommé comme le tiroir le faisait.
   const locataire = bail.parties?.find((party: any) => party.profilType === ProfilType.LOCATAIRE);
@@ -73,6 +78,7 @@ export default async function ProprietaireBailDetailPage({
       notaireName={bail.dossierAssignments?.[0]?.notaire?.name ?? null}
       openChat={chat === "1"}
       missingRentProofs={rentProofs[0]?.kinds ?? []}
+      complementRequests={complementRequests}
     />
   );
 }

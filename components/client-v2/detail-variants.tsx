@@ -218,6 +218,7 @@ function Bandeau({ model, chrome }: { model: DetailModel; chrome: boolean }) {
         )}
 
         <div className="mt-4 space-y-4 pb-16">
+          {model.notice}
           {model.status?.note && (
             <p className="px-1 text-[13px] leading-snug text-slate-500">{model.status.note}</p>
           )}
@@ -319,6 +320,7 @@ function Feuille({ model, chrome }: { model: DetailModel; chrome: boolean }) {
             </div>
           )}
 
+          {model.notice && <div className="mt-6">{model.notice}</div>}
           <div className="mt-8 space-y-8">
             {model.sections.map((section) => (
               <section key={section.id}>
@@ -355,6 +357,7 @@ function Rail({ model, chrome }: { model: DetailModel; chrome: boolean }) {
           </div>
         )}
 
+        {model.notice && <div className={cn("mb-4", chrome && "mt-5")}>{model.notice}</div>}
         <div className={cn("gap-6 lg:grid lg:grid-cols-[19rem_minmax(0,1fr)] lg:items-start", chrome && "mt-5")}>
           {/* Le résumé reste sous les yeux pendant qu'on lit le détail. */}
           <aside className="lg:sticky lg:top-5">
@@ -471,6 +474,7 @@ function Editorial({ model, chrome }: { model: DetailModel; chrome: boolean }) {
           </div>
         )}
 
+        {model.notice && <div className="mt-6">{model.notice}</div>}
         <div className="mt-10 space-y-10">
           {model.sections.map((section) => (
             <section key={section.id}>

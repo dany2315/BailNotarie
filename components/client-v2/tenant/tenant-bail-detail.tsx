@@ -40,6 +40,8 @@ import { TenantReconfirmCard } from "./tenant-reconfirm-card";
 import { agreementTerms } from "@/lib/bail/agreement-terms";
 import { BAIL_TYPE_LABELS, RECONFIRM_VIEW, STATUS_VIEW, STEP_INDEX, TERMINAL_STATUSES, needsTenantReconfirmation } from "./model";
 import { LocalDateTime } from "@/components/shared/local-date-time";
+import { ComplementRequestCards } from "../complement-requests";
+import type { ClientComplementRequest } from "@/lib/actions/complement-requests";
 
 /* =========================================================================
    La page d'un bail, côté locataire — rendu seul.
@@ -140,9 +142,12 @@ export function TenantBailDetail({
   hasProprietaire,
   notaire,
   openChat,
+  complementRequests = [],
   /** Dans la maquette, la messagerie n'est pas branchée. */
   demoChat = false,
 }: {
+  /** Demandes de pièces ou d'informations (équipe ou notaire) qui attendent le locataire sur ce bail. */
+  complementRequests?: ClientComplementRequest[];
   bail: TenantBailDetailData;
   bailId: string;
   proprietaireName: string | null;
@@ -239,6 +244,9 @@ export function TenantBailDetail({
         </header>
 
         <div className="space-y-4">
+          {/* ── Ce qu'on attend du locataire sur ce dossier ─────────────── */}
+          <ComplementRequestCards requests={complementRequests} space="locataire" />
+
           {/* ── Accord à renouveler : conditions modifiées depuis la confirmation ── */}
           {!terminal && !demoChat && bail.tenantReconfirmationRequestedAt && !bail.tenantConfirmedTermsAt && (
             <TenantReconfirmCard

@@ -5,6 +5,8 @@ import { FileText, Search } from "lucide-react";
 
 import { EmptyState, MicroLabel, OwnerCanvas, SectionHeading, Surface } from "../owner-ui";
 import { TenantBailLine } from "./tenant-bail-line";
+import { ComplementRequestsProvider } from "../complement-requests";
+import type { ClientComplementRequest } from "@/lib/actions/complement-requests";
 import { STEP_INDEX, TERMINAL_STATUSES, type TenantBail } from "./model";
 
 /* =========================================================================
@@ -21,11 +23,13 @@ import { STEP_INDEX, TERMINAL_STATUSES, type TenantBail } from "./model";
 
 export interface TenantBauxProps {
   baux: TenantBail[];
+  /** Demandes de pièces ou d'informations en attente : signalées sur la ligne du bail concerné. */
+  complementRequests?: ClientComplementRequest[];
   /** Fourni par la maquette uniquement. */
   onOpenDetail?: (bailId: string) => void;
 }
 
-export function TenantBaux({ baux, onOpenDetail }: TenantBauxProps) {
+export function TenantBaux({ baux, complementRequests = [], onOpenDetail }: TenantBauxProps) {
   const [query, setQuery] = React.useState("");
   const showSearch = baux.length > 6;
 
@@ -59,6 +63,14 @@ export function TenantBaux({ baux, onOpenDetail }: TenantBauxProps) {
               ? `${baux.length} ${baux.length > 1 ? "baux associés" : "bail associé"}`
               : "Consultez vos baux et échangez avec votre notaire"}
           </p>
+          {complementRequests.length > 0 && (
+            <p className="mt-1.5 text-[13px] font-semibold text-amber-700">
+              {complementRequests.length > 1
+                ? `${complementRequests.length} demandes vous attendent`
+                : "Une demande vous attend"}{" "}
+              — signalée sur le bail concerné
+            </p>
+          )}
         </header>
 
         {showSearch && (
@@ -95,29 +107,31 @@ export function TenantBaux({ baux, onOpenDetail }: TenantBauxProps) {
             Aucun bail ne correspond à « {query} ».
           </p>
         ) : (
-          <div className="space-y-8">
-            {running.length > 0 && (
-              <section className="space-y-3">
-                <SectionHeading title="En cours" count={running.length} />
-                <Surface tone="raised" className="divide-y divide-slate-200/60 overflow-hidden">
-                  {running.map((bail) => (
-                    <TenantBailLine key={bail.id} bail={bail} onOpenDetail={onOpenDetail} />
-                  ))}
-                </Surface>
-              </section>
-            )}
+          <ComplementRequestsProvider requests={complementRequests} space="locataire">
+            <div className="space-y-8">
+              {running.length > 0 && (
+                <section className="space-y-3">
+                  <SectionHeading title="En cours" count={running.length} />
+                  <Surface tone="raised" className="divide-y divide-slate-200/60 overflow-hidden">
+                    {running.map((bail) => (
+                      <TenantBailLine key={bail.id} bail={bail} onOpenDetail={onOpenDetail} />
+                    ))}
+                  </Surface>
+                </section>
+              )}
 
-            {closed.length > 0 && (
-              <section className="space-y-3">
-                <SectionHeading title="Terminés" count={closed.length} />
-                <Surface tone="raised" className="divide-y divide-slate-200/60 overflow-hidden">
-                  {closed.map((bail) => (
-                    <TenantBailLine key={bail.id} bail={bail} onOpenDetail={onOpenDetail} />
-                  ))}
-                </Surface>
-              </section>
-            )}
-          </div>
+              {closed.length > 0 && (
+                <section className="space-y-3">
+                  <SectionHeading title="Terminés" count={closed.length} />
+                  <Surface tone="raised" className="divide-y divide-slate-200/60 overflow-hidden">
+                    {closed.map((bail) => (
+                      <TenantBailLine key={bail.id} bail={bail} onOpenDetail={onOpenDetail} />
+                    ))}
+                  </Surface>
+                </section>
+              )}
+            </div>
+          </ComplementRequestsProvider>
         )}
       </div>
     </OwnerCanvas>

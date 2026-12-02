@@ -21,6 +21,8 @@ import {
   Surface,
 } from "../owner-ui";
 import { useDossiersController } from "./controller";
+import { ComplementRequestsProvider } from "../complement-requests";
+import type { ClientComplementRequest } from "@/lib/actions/complement-requests";
 import type { Locataire, PropertyWithBails } from "./model";
 import {
   VariantEtapes,
@@ -38,6 +40,8 @@ export interface OwnerDossiersProps {
   ownerId: string;
   /** La composition à rendre. La maquette les fait toutes essayer. */
   variant?: DossiersVariant;
+  /** Demandes de pièces ou d'informations en attente : signalées sur la ligne du bail concerné. */
+  complementRequests?: ClientComplementRequest[];
 }
 
 const LAYOUTS = {
@@ -47,7 +51,7 @@ const LAYOUTS = {
   liste: VariantListe,
 } as const;
 
-export function OwnerDossiers({ biens, ownerId, variant = "fiches" }: OwnerDossiersProps) {
+export function OwnerDossiers({ biens, ownerId, variant = "fiches", complementRequests = [] }: OwnerDossiersProps) {
   const controller = useDossiersController(biens);
   const propertyFormRef = React.useRef<CreatePropertyFormRef>(null);
   const Layout = LAYOUTS[variant];
@@ -70,6 +74,14 @@ export function OwnerDossiers({ biens, ownerId, variant = "fiches" }: OwnerDossi
                     controller.totalBaux
                   } ${controller.totalBaux > 1 ? "baux" : "bail"}`}
             </p>
+            {complementRequests.length > 0 && (
+              <p className="mt-1.5 text-[13px] font-semibold text-amber-700">
+                {complementRequests.length > 1
+                  ? `${complementRequests.length} demandes vous attendent`
+                  : "Une demande vous attend"}{" "}
+                — signalée sur le dossier concerné
+              </p>
+            )}
           </div>
           {/* L'ajout d'un bien vit à côté du titre, à sa place d'action de
               page — et nulle part ailleurs. */}
@@ -119,7 +131,9 @@ export function OwnerDossiers({ biens, ownerId, variant = "fiches" }: OwnerDossi
             Aucun bien ne correspond à « {controller.query} ».
           </p>
         ) : (
-          <Layout controller={controller} />
+          <ComplementRequestsProvider requests={complementRequests} space="proprietaire">
+            <Layout controller={controller} />
+          </ComplementRequestsProvider>
         )}
 
       </div>

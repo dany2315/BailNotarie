@@ -42,5 +42,7 @@ export type DetailModel = {
   /** Les trois ou quatre chiffres qu'on vient chercher en premier. */
   stats: DetailStat[];
   actions?: React.ReactNode;
+  /** Ce qu'on attend du client sur ce dossier (demande de pièces…) : affiché avant tout le reste. */
+  notice?: React.ReactNode;
   sections: DetailSection[];
 };

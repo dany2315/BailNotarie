@@ -30,6 +30,8 @@ import { AddTenantDialog } from "./add-tenant-dialog";
 import type { DetailModel } from "./detail-model";
 import { DetailVariant } from "./detail-variants";
 import { BAIL_TYPE_LABELS, STATUS_VIEW } from "./owner-bail-card";
+import { ComplementRequestCards } from "./complement-requests";
+import type { ClientComplementRequest } from "@/lib/actions/complement-requests";
 
 /* =========================================================================
    La page d'un bail, côté propriétaire.
@@ -125,8 +127,11 @@ export function BailPage({
   notaireName,
   openChat,
   missingRentProofs = [],
+  complementRequests = [],
 }: {
   bail: BailPageData;
+  /** Demandes de pièces ou d'informations (équipe ou notaire) qui attendent le propriétaire sur ce bail. */
+  complementRequests?: ClientComplementRequest[];
   /** Justificatifs du loyer encore attendus (relocation en zone tendue). */
   missingRentProofs?: string[];
   tenantName: string | null;
@@ -218,6 +223,10 @@ export function BailPage({
         )}
       </>
     ),
+    notice:
+      complementRequests.length > 0 ? (
+        <ComplementRequestCards requests={complementRequests} space="proprietaire" />
+      ) : undefined,
     sections: [
       {
         id: "contrat",
