@@ -6,7 +6,6 @@ import {
   AlertTriangle,
   Check,
   ChevronDown,
-  Copy,
   ExternalLink,
   Eye,
   FileText,
@@ -15,7 +14,6 @@ import {
   MoreHorizontal,
   Paperclip,
   RefreshCw,
-  Send,
   Upload,
   X,
 } from "lucide-react";
@@ -35,8 +33,7 @@ import { assessDpe } from "@/lib/utils/dpe";
 import { DocumentUploadButton, uploadToStorage, ACCEPT } from "@/components/documents/document-upload-button";
 import { documentKindLabels } from "@/lib/utils/document-labels";
 import { decideDiagnosticItem, requestDiagnosticAnalysis, revokeDiagnosticDecision } from "@/lib/actions/diagnostic-analysis";
-import { sendDiagnosticsToOwner } from "@/lib/actions/reminders";
-import { displayFileName, isToFix, type DiagnosticItemView, type ItemStatus } from "@/lib/diagnostics/items";
+import { displayFileName, type DiagnosticItemView, type ItemOwner, type ItemStatus } from "@/lib/diagnostics/items";
 import type { DiagnosticFileView, DiagnosticStateView } from "@/lib/diagnostics/state";
 import type { DiagnosticExtraction } from "@/lib/diagnostics/schema";
 import { cn } from "@/lib/utils";
@@ -141,9 +138,9 @@ function ExtractedData({ extraction, notFound }: { extraction: DiagnosticExtract
     ["Type", property.type ? property.type.toLowerCase() : null],
     ["Surface", property.surfaceM2 != null ? `${String(property.surfaceM2).replace(".", ",")} m²` : null],
     ["Année de construction", property.constructionYear != null ? String(property.constructionYear) : null],
-    ["Consommation", dpe.energyKwhM2 != null ? `${dpe.energyKwhM2} kWh/m²/an` : null],
-    ["Émissions", dpe.emissionsKgM2 != null ? `${dpe.emissionsKgM2} kg CO₂/m²/an` : null],
-    ["Numéro ADEME", dpe.ademeNumber],
+    ["Consommation d'énergie", dpe.energyKwhM2 != null ? `${dpe.energyKwhM2} kWh/m²/an` : null],
+    ["Émissions de CO₂", dpe.emissionsKgM2 != null ? `${dpe.emissionsKgM2} kg CO₂/m²/an` : null],
+    ["Numéro officiel du DPE", dpe.ademeNumber],
     ["Diagnostiqueur", [diagnostician.name, diagnostician.company].filter(Boolean).join(" · ") || null],
     ["Certification", diagnostician.certification],
   ];
@@ -151,7 +148,7 @@ function ExtractedData({ extraction, notFound }: { extraction: DiagnosticExtract
     <details className="group">
       <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[13px] font-medium text-primary">
         <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" />
-        Toutes les données lues
+        Détails techniques lus dans les fichiers
       </summary>
       <dl className="mt-1.5 grid grid-cols-1 gap-x-3 text-[13px] @sm:grid-cols-[150px_minmax(0,1fr)] @sm:gap-y-0.5">
         {rows.map(([label, value]) => (
@@ -229,7 +226,7 @@ function DecisionDialog({ mode, bailId, propertyId, onClose }: { mode: DialogMod
             {mode.item.label} : {conforme ? "marquer conforme" : "non concerné"}
           </DialogTitle>
           <DialogDescription>
-            Constat : {mode.item.text}. {conforme ? "Votre décision et son motif seront visibles du notaire." : "Le notaire verra ce motif."}
+            {mode.item.plain} {conforme ? "Votre décision et son motif seront visibles du notaire." : "Le notaire verra ce motif."}
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-4">
@@ -393,14 +390,11 @@ function ItemRow({
   return (
     <li className="flex flex-col gap-2 py-2.5 @xl:flex-row @xl:items-start @xl:justify-between @xl:gap-4">
       <div className="grid min-w-0 grid-cols-[18px_minmax(0,1fr)] gap-x-2">
-        <span className="mt-[3px] flex size-[18px] items-center justify-center">{status.icon}</span>
+        <span className="mt-[3px] flex size-[18px] items-center justify-center">
+          {item.who === "owner" ? STATUS.missing.icon : item.who === "team" ? STATUS.check.icon : status.icon}
+        </span>
         <div className="flex min-w-0 flex-col gap-0.5">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-            <span className="text-[14px] font-semibold">{item.label}</span>
-            {item.status !== "valid" && (
-              <span className={cn("inline-flex h-5 items-center rounded px-1.5 text-[11.5px] font-semibold", status.chip)}>{status.label}</span>
-            )}
-          </div>
+          <span className="text-[14px] font-semibold">{item.label}</span>
           {dpe && (dpe.dpeClass || dpe.dpeDate) && !item.unverified ? (
             <span className="flex flex-col gap-1 text-[13.5px]">
               <DpeSummary
@@ -409,27 +403,27 @@ function ItemRow({
                 dpeDate={dpe.dpeDate}
                 assessment={assessDpe(dpe.dpeClass, dpe.dpeDate, undefined, { commercial: dpe.commercial })}
               />
-              {item.status !== "valid" && (
-                <span className="font-medium text-amber-900">
-                  {item.text.replace(/^Classe [A-G](, GES [A-G])? · (valable jusqu'au|expire le) [\d/]+ · /, "").replace(/^./, (c) => c.toUpperCase())}
-                </span>
-              )}
+              {item.status !== "valid" && <span>{item.plain}</span>}
             </span>
           ) : (
-            <span className={cn("text-[13.5px]", item.status === "na" && "text-muted-foreground")}>{item.text}</span>
+            <span className={cn("text-[13.5px]", item.who === "done" && "text-muted-foreground")}>{item.plain}</span>
           )}
           {item.decision && (
             <span className="text-[12.5px] text-muted-foreground">
               Par {item.decision.byName || "l'équipe"} le {shortDay(item.decision.at)}
               {item.decision.note ? ` : « ${item.decision.note} »` : ""}
-              {item.finding ? ` · constat : ${item.finding}` : ""}
+              {item.finding ? ` · constat d'origine : ${item.finding}` : ""}
             </span>
           )}
-          {item.origin?.split("\n").map((line) => (
-            <span key={line} className={cn("text-[12px] text-muted-foreground", /^(Lu dans|Nouveau fichier)/.test(line) && "truncate")} title={line}>
-              {line}
-            </span>
-          ))}
+          {/* Seulement ce qui a changé à la main (nouveau fichier, date saisie) : le reste est dans les détails techniques. */}
+          {item.origin
+            ?.split("\n")
+            .filter((line) => /^(Nouveau fichier|Date saisie)/.test(line))
+            .map((line) => (
+              <span key={line} className="truncate text-[12px] text-muted-foreground" title={line}>
+                {line}
+              </span>
+            ))}
           {(item.decision || item.manualDateId) && (
             <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px]">
               {proof && (
@@ -499,41 +493,11 @@ function ItemRow({
   );
 }
 
-function OwnerButtons({ bailId, state, locked }: { bailId: string; state: DiagnosticStateView; locked: boolean }) {
-  const [sending, startSending] = React.useTransition();
-  const lines = [
-    ...state.items.filter((item) => (isToFix(item.status)) && item.message).map((item) => item.message!),
-    ...state.items.filter((item) => item.status === "check" && item.question).map((item) => item.question!),
-  ];
-  if (lines.length === 0) return null;
-  const send = () =>
-    startSending(async () => {
-      const result = await sendDiagnosticsToOwner({ bailId });
-      if (result.success) toast.success(`E-mail envoyé à ${result.data.email}`);
-      else toast.error(result.error);
-    });
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(lines.join("\n"));
-      toast.success("Texte copié");
-    } catch {
-      toast.error("Copie impossible");
-    }
-  };
-  return (
-    <span className="inline-flex gap-1.5">
-      {!locked && (
-        <Button type="button" size="sm" variant="outline" className="h-9 gap-1.5" onClick={send} disabled={sending} title={lines.join("\n")}>
-          {sending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
-          Prévenir le propriétaire
-        </Button>
-      )}
-      <Button type="button" size="sm" variant="ghost" className="h-9 w-9 p-0" onClick={copy} aria-label="Copier le texte pour le propriétaire" title="Copier le texte (appel, message)">
-        <Copy className="size-4" />
-      </Button>
-    </span>
-  );
-}
+/** Groupes de lignes, selon qui doit agir. */
+const GROUPS: Array<{ who: Exclude<ItemOwner, "done">; title: string; className: string }> = [
+  { who: "owner", title: "À demander au propriétaire", className: "text-red-800" },
+  { who: "team", title: "À contrôler par vous", className: "text-amber-900" },
+];
 
 /**
  * Diagnostics du bien, une ligne par diagnostic : statut, constat, et une action.
@@ -579,16 +543,23 @@ export function DiagnosticsPanel({
     });
 
   const noFiles = state.files.length === 0;
-  const { toFix, toCheck } = state.counts;
+  const { toAsk, toControl } = state.counts;
+  // Le détail est dans les titres des groupes : en tête, seulement « tout est en ordre ».
   const summary =
-    state.items.length === 0
-      ? null
-      : toFix + toCheck === 0
-        ? { text: "Tout est en ordre", className: "text-green-800" }
-        : {
-            text: [toFix ? `${toFix} à remplacer` : null, toCheck ? `${toCheck} à vérifier` : null].filter(Boolean).join(" · "),
-            className: toFix ? "text-red-800" : "text-amber-900",
-          };
+    state.items.length > 0 && toAsk + toControl === 0 ? { text: "Tous les diagnostics sont en ordre", className: "text-green-800" } : null;
+  const done = state.items.filter((item) => item.who === "done");
+  const row = (item: DiagnosticItemView) => (
+    <ItemRow
+      key={item.id}
+      item={item}
+      bailId={bailId}
+      propertyId={propertyId}
+      state={state}
+      locked={locked}
+      onDecide={setDialog}
+      dpe={item.id === "dpe" ? dpe : undefined}
+    />
+  );
   const rereadButton = !locked && configured && !noFiles && (
     <Button type="button" size="sm" variant="ghost" className="h-7 gap-1 px-1.5 text-[12.5px]" onClick={reread} disabled={starting || running}>
       <RefreshCw className={cn("size-3.5", (starting || running) && "animate-spin")} />
@@ -600,10 +571,7 @@ export function DiagnosticsPanel({
     <div className="@container flex flex-col gap-2 whitespace-normal">
       <div className="flex flex-wrap items-center justify-between gap-2">
         {summary ? <span className={cn("text-[14px] font-semibold", summary.className)}>{summary.text}</span> : <span />}
-        <div className="flex flex-wrap gap-1.5">
-          <ViewFilesButton files={state.files} />
-          <OwnerButtons bailId={bailId} state={state} locked={locked} />
-        </div>
+        <ViewFilesButton files={state.files} />
       </div>
 
       {noFiles ? (
@@ -634,32 +602,33 @@ export function DiagnosticsPanel({
         </p>
       ) : null}
 
-      {state.items.length > 0 && (
-        <ul className="flex flex-col divide-y rounded-lg border bg-background px-3">
-          {state.items.map((item) => (
-            <ItemRow
-              key={item.id}
-              item={item}
-              bailId={bailId}
-              propertyId={propertyId}
-              state={state}
-              locked={locked}
-              onDecide={setDialog}
-              dpe={item.id === "dpe" ? dpe : undefined}
-            />
-          ))}
-        </ul>
+      {GROUPS.map((group) => {
+        const items = state.items.filter((item) => item.who === group.who);
+        if (items.length === 0) return null;
+        return (
+          <section key={group.who} className="flex flex-col gap-1">
+            <h4 className={cn("text-[13.5px] font-semibold", group.className)}>
+              {group.title} ({items.length})
+            </h4>
+            <ul className="flex flex-col divide-y rounded-lg border bg-background px-3">{items.map(row)}</ul>
+          </section>
+        );
+      })}
+
+      {/* En ordre ou non exigé : repliés quand il reste quelque chose à faire, pour ne montrer que l'utile. */}
+      {done.length > 0 && (
+        <details className="group" open={toAsk + toControl === 0}>
+          <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[13px] font-semibold text-green-800">
+            <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" />
+            {done.length} en ordre ou non exigé{done.length > 1 ? "s" : ""}
+          </summary>
+          <ul className="mt-1 flex flex-col divide-y rounded-lg border bg-background px-3">{done.map(row)}</ul>
+        </details>
       )}
 
       {state.items.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          {state.lastRead && (
-            <span className="text-[11.5px] text-muted-foreground">
-              Lu par l&apos;IA le {when(state.lastRead.at)}
-              {state.lastRead.byName ? ` (${state.lastRead.byName})` : " (automatique)"}
-              {state.lastRead.costUsd != null ? ` · ${state.lastRead.costUsd.toFixed(2).replace(".", ",")} $` : ""}
-            </span>
-          )}
+          {state.lastRead && <span className="text-[11.5px] text-muted-foreground">Fichiers lus le {when(state.lastRead.at)}</span>}
           {!running && !state.filesChanged && state.reading === "ready" && rereadButton}
         </div>
       )}

@@ -14,6 +14,9 @@ export type ItemStatus = "replace" | "missing" | "check" | "valid" | "na";
 /** Le premier est le bouton principal de la ligne. */
 export type ItemAction = "upload" | "conforme" | "na" | "erp" | "date" | "files";
 
+/** Qui doit agir sur la ligne : le propriétaire (pièce ou réponse à demander), l'équipe (fichier à contrôler), personne. */
+export type ItemOwner = "owner" | "team" | "done";
+
 /** Lignes à régler (en rouge). */
 export const isToFix = (status: ItemStatus) => status === "replace" || status === "missing";
 
@@ -67,6 +70,10 @@ export interface DiagnosticItemView {
   label: string;
   status: ItemStatus;
   text: string;
+  /** Le constat en une phrase simple (affichée à l'équipe). */
+  plain: string;
+  /** Qui doit agir. */
+  who: ItemOwner;
   /** Constat d'origine, quand une décision de l'équipe s'applique. */
   finding: string | null;
   /** Phrase pour le propriétaire (ce qui bloque). */
@@ -182,6 +189,12 @@ function statusOf(check: DiagnosticCheck): ItemStatus {
   }
 }
 
+function whoOf(check: DiagnosticCheck, status: ItemStatus): ItemOwner {
+  if (status === "valid" || status === "na") return "done";
+  if (isToFix(status) || check.group === "ask") return "owner";
+  return "team";
+}
+
 function actionsOf(check: DiagnosticCheck, status: ItemStatus): ItemAction[] {
   const replaceable = isDiagnosticItemKey(check.id);
   const erp = check.id === "erp" ? (["erp"] as ItemAction[]) : [];
@@ -251,6 +264,8 @@ export function buildItems(
       label: check.label,
       status: baseStatus,
       text: check.text,
+      plain: check.plain,
+      who: whoOf(check, baseStatus),
       finding: null,
       message: check.message ?? null,
       question: check.question ?? null,
@@ -265,12 +280,15 @@ export function buildItems(
       unreadFile,
     };
     if (unreadFile && key && baseStatus !== "valid") {
+      view.who = "team";
       view.actions = DATE_ONLY_ITEMS.includes(key) ? ["date", "upload", "conforme"] : ["conforme", "upload"];
     }
     if (decision) {
       view.status = decision.kind === "CONFORME" ? "valid" : "na";
       view.finding = check.text.replace(/ : vérifiez.*$/, "");
       view.text = decision.kind === "CONFORME" ? "Déclaré conforme" : "Non concerné";
+      view.plain = decision.kind === "CONFORME" ? "Marqué conforme par l'équipe." : "Marqué non concerné par l'équipe.";
+      view.who = "done";
       view.actions = [];
       view.decision = {
         id: decision.id,
@@ -296,14 +314,6 @@ export function overallOfItems(items: DiagnosticItemView[]): DiagnosticsOverall 
   if (items.some((item) => isToFix(item.status))) return "non_conforme";
   if (items.some((item) => item.status === "check")) return "a_verifier";
   return "conforme";
-}
-
-/** Lignes à envoyer au propriétaire : ce qui bloque, puis les questions. */
-export function ownerLines(items: DiagnosticItemView[]): { blocking: string[]; questions: string[] } {
-  return {
-    blocking: items.filter((item) => (isToFix(item.status)) && item.message).map((item) => item.message!),
-    questions: items.filter((item) => item.status === "check" && item.question).map((item) => item.question!),
-  };
 }
 
 export { formatDay };

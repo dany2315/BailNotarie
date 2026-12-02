@@ -960,14 +960,14 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
       ),
     });
   }
-  if (!pastVerification && diagnosticState && diagnosticState.counts.toFix + diagnosticState.counts.toCheck > 0) {
+  if (!pastVerification && diagnosticState && diagnosticState.counts.toAsk + diagnosticState.counts.toControl > 0) {
     todoRows.push({
       key: "diagnostics",
       tone: "action",
       text: "Diagnostics",
       meta: [
-        diagnosticState.counts.toFix ? `${diagnosticState.counts.toFix} à remplacer` : null,
-        diagnosticState.counts.toCheck ? `${diagnosticState.counts.toCheck} à vérifier` : null,
+        diagnosticState.counts.toAsk ? `${diagnosticState.counts.toAsk} à demander au propriétaire` : null,
+        diagnosticState.counts.toControl ? `${diagnosticState.counts.toControl} à contrôler` : null,
       ]
         .filter(Boolean)
         .join(" · "),

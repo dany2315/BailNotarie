@@ -37,7 +37,8 @@ export interface DiagnosticStateView {
   filesChanged: boolean;
   items: DiagnosticItemView[];
   overall: DiagnosticsOverall;
-  counts: { toFix: number; toCheck: number; valid: number };
+  /** toAsk : à demander au propriétaire ; toControl : à contrôler par l'équipe. */
+  counts: { toFix: number; toCheck: number; valid: number; toAsk: number; toControl: number };
   notFound: string[];
   dpeToApply: { dpeClass: EnergyLetter; gesClass: EnergyLetter | null; dpeDate: string } | null;
   extraction: DiagnosticExtraction | null;
@@ -166,6 +167,8 @@ export async function loadDiagnosticState(propertyId: string, commercial: boolea
         toFix: built.items.filter((item) => isToFix(item.status)).length,
         toCheck: built.items.filter((item) => item.status === "check").length,
         valid: built.items.filter((item) => item.status === "valid").length,
+        toAsk: built.items.filter((item) => item.who === "owner").length,
+        toControl: built.items.filter((item) => item.who === "team").length,
       },
       notFound: built.notFound,
       dpeToApply: built.dpeToApply,

@@ -32,8 +32,10 @@ export interface DiagnosticCheck {
   label: string;
   tone: CheckTone;
   group: CheckGroup;
-  /** Ce que l'équipe lit (court). */
+  /** Constat court. Sert aussi de clé aux décisions de l'équipe (« basis ») : ne pas le reformuler. */
   text: string;
+  /** Le même constat en une phrase simple, pour l'équipe : ce qu'on a trouvé et ce que ça veut dire. */
+  plain: string;
   /** « blocking » : la phrase à dire ou à écrire au propriétaire. */
   message?: string;
   /** « ask » : la question à poser au propriétaire. */
@@ -158,14 +160,17 @@ export function assessDiagnostics(extraction: DiagnosticExtraction, context: Ass
   const place = context.commercial ? "local" : "logement";
   let dpeToApply: DiagnosticAssessment["dpeToApply"] = null;
 
-  const blocking = (id: string, label: string, text: string, message: string, absent = false) =>
-    checks.push({ id, label, tone: "missing", group: "blocking", text, message, absent });
-  const ask = (id: string, label: string, text: string, question: string) =>
-    checks.push({ id, label, tone: "warn", group: "ask", text, question, absent: true });
-  const team = (id: string, label: string, text: string, action: TeamAction, absent = false) =>
-    checks.push({ id, label, tone: "warn", group: "team", text, action, absent });
-  const ok = (id: string, label: string, text: string, tone: CheckTone = "ok") => checks.push({ id, label, tone, group: "ok", text });
-  const na = (id: string, label: string, text: string) => checks.push({ id, label, tone: "ok", group: "na", text });
+  // `text` reste tel quel (clé des décisions déjà enregistrées) ; `plain` est la phrase affichée à l'équipe.
+  const blocking = (id: string, label: string, text: string, plain: string, message: string, absent = false) =>
+    checks.push({ id, label, tone: "missing", group: "blocking", text, plain, message, absent });
+  const ask = (id: string, label: string, text: string, plain: string, question: string) =>
+    checks.push({ id, label, tone: "warn", group: "ask", text, plain, question, absent: true });
+  const team = (id: string, label: string, text: string, plain: string, action: TeamAction, absent = false) =>
+    checks.push({ id, label, tone: "warn", group: "team", text, plain, action, absent });
+  const ok = (id: string, label: string, text: string, plain: string, tone: CheckTone = "ok") =>
+    checks.push({ id, label, tone, group: "ok", text, plain });
+  const na = (id: string, label: string, text: string, plain: string) => checks.push({ id, label, tone: "ok", group: "na", text, plain });
+  const soonPlain = (until: Date) => `Expire bientôt, le ${day(until)} : vérifiez qu'il sera encore valable le jour de la signature.`;
 
   // 1. DPE (logement et local) : présence et validité (10 ans, durée plus courte pour les DPE d'avant juillet 2021),
   // et classe interdite à la location pour un logement (G depuis 2025, F à partir de 2028).
@@ -175,42 +180,60 @@ export function assessDiagnostics(extraction: DiagnosticExtraction, context: Ass
   const dpeClass = dpe.energyClass;
   const gesClass = dpe.gesClass;
   const dpeDate = dpe.date;
+  const DPE = "DPE (performance énergétique)";
   if (!dpe.found) {
-    blocking("dpe", "DPE", "Absent", `Il nous manque le DPE du ${place} : merci de nous l'envoyer, ou de le faire réaliser par un diagnostiqueur certifié.`, true);
+    blocking(
+      "dpe",
+      DPE,
+      "Absent",
+      "Aucun DPE dans les fichiers. Il est obligatoire pour louer.",
+      `Il nous manque le DPE du ${place} : merci de nous l'envoyer, ou de le faire réaliser par un diagnostiqueur certifié.`,
+      true,
+    );
   } else if (!dpeDate) {
-    team("dpe", "DPE", "Date non lue : à vérifier dans le fichier", "file");
+    team("dpe", DPE, "Date non lue : à vérifier dans le fichier", "La date du DPE n'a pas pu être lue. Ouvrez le fichier pour la trouver : un DPE est valable 10 ans.", "file");
   } else {
     const validUntil = dpeValidUntil(dpeDate);
     const summary = dpeClass ? `Classe ${dpeClass}${gesClass ? `, GES ${gesClass}` : ""} · ` : "";
+    const classPlain = dpeClass ? `Classe ${dpeClass}. ` : "";
     if (validUntil && validUntil < now) {
       blocking(
         "dpe",
-        "DPE",
+        DPE,
         `${summary}expiré le ${day(validUntil)}`,
+        `${classPlain}Plus valable depuis le ${day(validUntil)} : il faut un nouveau DPE, fait par un diagnostiqueur.`,
         `Votre DPE n'est plus valable depuis le ${day(validUntil)} : il faut en faire réaliser un nouveau par un diagnostiqueur certifié.`,
       );
     } else if (dpeClass && !context.commercial && assessDpe(dpeClass, dpeDate, now).blocking) {
       blocking(
         "dpe",
-        "DPE",
+        DPE,
         assessDpe(dpeClass, dpeDate, now).message || `Classe ${dpeClass} : logement interdit à la location`,
+        `Classé ${dpeClass} : le logement ne peut plus être loué en l'état. Si des travaux ont été faits depuis ce DPE, il en faut un plus récent.`,
         `Votre logement est classé ${dpeClass} au DPE : il ne peut plus être loué. Des travaux de rénovation énergétique sont nécessaires avant de signer un bail.`,
       );
     } else if (validUntil) {
       const soon = validUntil.getTime() - now.getTime() < SOON_MS;
-      ok("dpe", "DPE", `${summary}${soon ? "expire" : "valable jusqu'"}${soon ? " le" : "au"} ${day(validUntil)}`, soon ? "warn" : "ok");
+      ok(
+        "dpe",
+        DPE,
+        `${summary}${soon ? "expire" : "valable jusqu'"}${soon ? " le" : "au"} ${day(validUntil)}`,
+        soon ? `${classPlain}${soonPlain(validUntil)}` : `${classPlain}Valable jusqu'au ${day(validUntil)}.`,
+        soon ? "warn" : "ok",
+      );
     } else {
-      team("dpe", "DPE", "Date de validité inconnue : à vérifier dans le fichier", "file");
+      team("dpe", DPE, "Date de validité inconnue : à vérifier dans le fichier", "La durée de validité n'a pas pu être calculée. Ouvrez le fichier pour vérifier sa date.", "file");
     }
 
     // Vérifications faites dans la ligne DPE elle-même (pas de ligne à part) : un DPE valable passe « à vérifier ».
     const dpeLine = checks.find((check) => check.id === "dpe");
-    const toCheck = (reason: string) => {
+    const toCheck = (reason: string, plain: string) => {
       if (!dpeLine || dpeLine.group !== "ok") return;
       dpeLine.group = "team";
       dpeLine.tone = "warn";
       dpeLine.action = "file";
       dpeLine.text = `${dpeLine.text} · ${reason}`;
+      dpeLine.plain = plain;
     };
     const ademe = dpe.ademe;
     // Pas dans la base officielle : « à vérifier » (peut-être pas un vrai DPE). Un DPE déjà expiré reste « expiré ».
@@ -223,23 +246,37 @@ export function assessDiagnostics(extraction: DiagnosticExtraction, context: Ass
         ademe.status === "no_number"
           ? "Numéro ADEME absent du document : vérifiez que c'est un vrai DPE"
           : `DPE n° ${ademe.number} introuvable dans la base officielle de l'ADEME : vérifiez que c'est un vrai DPE`;
+      dpeLine.plain =
+        ademe.status === "no_number"
+          ? "Le document n'a pas de numéro officiel. Ouvrez-le pour vérifier que c'est bien un DPE fait par un diagnostiqueur."
+          : `Le numéro ${ademe.number} n'existe pas dans la base officielle des DPE. Ouvrez le fichier pour vérifier que c'est bien un vrai DPE.`;
       dpeLine.question = `Pouvez-vous nous envoyer le DPE officiel du ${place}, avec son numéro ADEME ?`;
     } else if (official && official.postalCode && fiche?.postalCode && official.postalCode !== fiche.postalCode) {
-      toCheck(`selon la base de l'ADEME, ce DPE concerne un autre bien (${official.address || official.postalCode})`);
+      const where = official.address || official.postalCode;
+      toCheck(
+        `selon la base de l'ADEME, ce DPE concerne un autre bien (${where})`,
+        `D'après la base officielle des DPE, ce DPE concerne une autre adresse (${where}). Vérifiez l'adresse écrite dans le fichier.`,
+      );
     } else if (
       official &&
       ((official.energyClass && dpe.energyClass && official.energyClass !== dpe.energyClass) ||
         (official.gesClass && dpe.gesClass && official.gesClass !== dpe.gesClass))
     ) {
+      const updated = official.updatedAt ? ` (mis à jour le ${official.updatedAt.split("-").reverse().join("/")})` : "";
       toCheck(
         `la base officielle de l'ADEME indique énergie ${official.energyClass ?? "?"}, climat (GES) ${official.gesClass ?? "?"}${
           official.updatedAt ? ` (DPE mis à jour le ${official.updatedAt.split("-").reverse().join("/")})` : ""
         } · n° ${official.number}`,
+        `La base officielle des DPE n'indique pas la même classe : ${official.energyClass ?? "?"} pour l'énergie, ${official.gesClass ?? "?"} pour le climat${updated}. Comparez avec le fichier : le DPE a peut-être été refait.`,
       );
     } else if (!official) {
       // Lettre de l'étiquette recalculée à partir de la consommation et des émissions (sans valeurs officielles).
       const expected = expectedDpeLetter(extraction);
-      if (dpe.energyClass && expected && expected !== dpe.energyClass) toCheck(`les valeurs du DPE donnent la classe ${expected} : vérifiez l'étiquette`);
+      if (dpe.energyClass && expected && expected !== dpe.energyClass)
+        toCheck(
+          `les valeurs du DPE donnent la classe ${expected} : vérifiez l'étiquette`,
+          `Les chiffres du DPE correspondent à la classe ${expected}, pas ${dpe.energyClass}. Vérifiez l'étiquette dans le fichier.`,
+        );
     }
 
     // Un DPE non reconnu par l'ADEME n'est pas reporté dans la fiche du bien.
@@ -253,70 +290,109 @@ export function assessDiagnostics(extraction: DiagnosticExtraction, context: Ass
 
   // 2. État des risques et pollutions (logement et local) : moins de 6 mois à la signature. L'équipe peut le refaire.
   const erpDate = toDate(extraction.erp.date);
+  const ERP = "État des risques (ERP)";
   if (!extraction.erp.found) {
-    team("erp", "État des risques (ERP)", "Absent", "erp", true);
+    team("erp", ERP, "Absent", "Aucun état des risques dans les fichiers. Il est obligatoire et doit avoir moins de 6 mois à la signature.", "erp", true);
   } else if (!erpDate) {
-    team("erp", "État des risques (ERP)", "Date non lue : il doit avoir moins de 6 mois à la signature", "erp");
+    team(
+      "erp",
+      ERP,
+      "Date non lue : il doit avoir moins de 6 mois à la signature",
+      "La date n'a pas pu être lue. Il doit avoir moins de 6 mois à la signature : vérifiez-la dans le fichier.",
+      "erp",
+    );
   } else {
     const v = validity(erpDate, 6, now);
-    if (v.state === "valid") ok("erp", "État des risques (ERP)", `Valable jusqu'au ${day(v.until)}`);
-    else team("erp", "État des risques (ERP)", v.state === "expired" ? `Expiré le ${day(v.until)}` : `Expire le ${day(v.until)}`, "erp");
+    if (v.state === "valid") ok("erp", ERP, `Valable jusqu'au ${day(v.until)}`, `Valable jusqu'au ${day(v.until)}.`);
+    else
+      team(
+        "erp",
+        ERP,
+        v.state === "expired" ? `Expiré le ${day(v.until)}` : `Expire le ${day(v.until)}`,
+        v.state === "expired"
+          ? `Trop ancien depuis le ${day(v.until)} : il doit avoir moins de 6 mois à la signature. Il faut en refaire un.`
+          : `Ne sera plus valable après le ${day(v.until)} (6 mois maximum) : si la signature a lieu après, il faudra le refaire.`,
+        "erp",
+      );
   }
 
   if (context.commercial) {
     // 3. Local : amiante (dossier technique amiante) si permis de construire avant le 1er juillet 1997.
     const before1997 = builtBefore(1997, year, fiche?.constructionPeriod);
     const asbestos = extraction.asbestos;
+    const DTA = "Dossier amiante (DTA)";
     if (asbestos.found) {
-      ok("amiante", "Amiante (DTA)", "Présent");
+      ok("amiante", DTA, "Présent", "Fourni.");
     } else if (before1997 === true) {
       blocking(
         "amiante",
-        "Amiante (DTA)",
+        DTA,
         "Absent : obligatoire, local d'avant juillet 1997",
+        "Absent, alors que le local a été construit avant juillet 1997 : ce dossier est obligatoire.",
         "Le local a été construit avant juillet 1997 : le dossier technique amiante (DTA) est obligatoire. Merci de nous l'envoyer.",
         true,
       );
     } else if (before1997 === null) {
-      ask("amiante", "Amiante (DTA)", "Absent : obligatoire si le permis de construire date d'avant juillet 1997", "Le permis de construire du local date-t-il d'avant juillet 1997 ?");
+      ask(
+        "amiante",
+        DTA,
+        "Absent : obligatoire si le permis de construire date d'avant juillet 1997",
+        "Absent. Il n'est obligatoire que si le permis de construire date d'avant juillet 1997, et on ne connaît pas cette date.",
+        "Le permis de construire du local date-t-il d'avant juillet 1997 ?",
+      );
     } else {
-      na("amiante", "Amiante (DTA)", "Permis de construire de juillet 1997 ou après : non exigé");
+      na("amiante", DTA, "Permis de construire de juillet 1997 ou après : non exigé", "Pas exigé : le permis de construire date de juillet 1997 ou après.");
     }
   } else {
     // 3. Logement : plomb (CREP) si construit avant 1949 ; illimité sans plomb, 6 ans avec ; peintures dégradées = travaux.
     const before1949 = builtBefore(1949, year, fiche?.constructionPeriod);
     const lead = extraction.lead;
     const leadDate = toDate(lead.date);
+    const CREP = "Constat plomb (CREP)";
     if (before1949 === false && !lead.found) {
-      na("plomb", "Plomb (CREP)", "Construit en 1949 ou après : non exigé");
+      na("plomb", CREP, "Construit en 1949 ou après : non exigé", "Pas exigé : le logement a été construit en 1949 ou après.");
     } else if (!lead.found) {
       if (before1949 === true) {
         blocking(
           "plomb",
-          "Plomb (CREP)",
+          CREP,
           "Absent : obligatoire, logement d'avant 1949",
+          "Absent, alors que le logement a été construit avant 1949 : ce constat est obligatoire.",
           "Le logement a été construit avant 1949 : un constat de risque d'exposition au plomb (CREP) est obligatoire. Merci de nous l'envoyer, ou de le faire réaliser.",
           true,
         );
       } else {
-        ask("plomb", "Plomb (CREP)", "Absent : obligatoire si le logement date d'avant 1949", "Le logement a-t-il été construit avant 1949 ?");
+        ask(
+          "plomb",
+          CREP,
+          "Absent : obligatoire si le logement date d'avant 1949",
+          "Absent. Il n'est obligatoire que si le logement a été construit avant 1949, et on ne connaît pas l'année.",
+          "Le logement a-t-il été construit avant 1949 ?",
+        );
       }
     } else if (lead.presence === "NON") {
-      ok("plomb", "Plomb (CREP)", "Sans plomb : valable sans limite");
+      ok("plomb", CREP, "Sans plomb : valable sans limite", "Pas de plomb trouvé : le constat reste valable sans limite de durée.");
     } else if (lead.presence === "OUI" && leadDate) {
       const v = validity(leadDate, 72, now);
       if (v.state === "expired") {
         blocking(
           "plomb",
-          "Plomb (CREP)",
+          CREP,
           `Avec plomb · expiré le ${day(v.until)}`,
+          `Du plomb a été trouvé et le constat a plus de 6 ans (plus valable depuis le ${day(v.until)}) : il faut le refaire.`,
           "Le constat plomb signale du plomb et a plus de 6 ans : il faut le faire refaire par un diagnostiqueur certifié.",
         );
       } else {
-        ok("plomb", "Plomb (CREP)", `Avec plomb · ${v.state === "soon" ? "expire le" : "valable jusqu'au"} ${day(v.until)}`, v.state === "soon" ? "warn" : "ok");
+        ok(
+          "plomb",
+          CREP,
+          `Avec plomb · ${v.state === "soon" ? "expire le" : "valable jusqu'au"} ${day(v.until)}`,
+          v.state === "soon" ? `Du plomb a été trouvé. ${soonPlain(v.until)}` : `Du plomb a été trouvé ; le constat est valable jusqu'au ${day(v.until)}.`,
+          v.state === "soon" ? "warn" : "ok",
+        );
       }
     } else {
-      team("plomb", "Plomb (CREP)", "Résultat ou date non lu : à vérifier dans le fichier", "file");
+      team("plomb", CREP, "Résultat ou date non lu : à vérifier dans le fichier", "Le résultat ou la date du constat n'a pas pu être lu. Ouvrez le fichier pour les vérifier.", "file");
     }
 
     // 4. Électricité et gaz : si l'installation a plus de 15 ans ; valables 6 ans.
@@ -324,17 +400,19 @@ export function assessDiagnostics(extraction: DiagnosticExtraction, context: Ass
     const installation = [
       {
         id: "electricite",
-        label: "Électricité",
+        label: "Diagnostic électricité",
         item: extraction.electricity,
         old: extraction.electricity.installationOver15Years ?? null,
         notRequired: "Installation de moins de 15 ans : non exigé",
+        notRequiredPlain: "Pas exigé : l'installation électrique a moins de 15 ans.",
+        askPlain: "Absent. Il n'est obligatoire que si l'installation électrique a plus de 15 ans, et on ne le sait pas.",
         question: "L'installation électrique a-t-elle plus de 15 ans ?",
         required: "L'installation électrique a plus de 15 ans : un diagnostic électricité est obligatoire. Merci de nous l'envoyer, ou de le faire réaliser.",
         redo: "Le diagnostic électricité a plus de 6 ans : il faut le faire refaire par un diagnostiqueur certifié.",
       },
       {
         id: "gaz",
-        label: "Gaz",
+        label: "Diagnostic gaz",
         item: extraction.gas,
         // Pas d'installation de gaz d'après le DPE : non requis.
         old: extraction.gas.installationPresent === false ? false : null,
@@ -342,6 +420,11 @@ export function assessDiagnostics(extraction: DiagnosticExtraction, context: Ass
           extraction.gas.installationPresent === false
             ? "Chauffage et eau chaude sans gaz d'après le DPE : non exigé"
             : "Installation de moins de 15 ans : non exigé",
+        notRequiredPlain:
+          extraction.gas.installationPresent === false
+            ? "Pas exigé : d'après le DPE, ni le chauffage ni l'eau chaude ne marchent au gaz."
+            : "Pas exigé : l'installation de gaz a moins de 15 ans.",
+        askPlain: "Absent. Il n'est obligatoire que s'il y a une installation de gaz de plus de 15 ans, et on ne le sait pas.",
         question: "Le logement a-t-il une installation de gaz de plus de 15 ans ?",
         required: "Le logement a une installation de gaz de plus de 15 ans : un diagnostic gaz est obligatoire. Merci de nous l'envoyer, ou de le faire réaliser.",
         redo: "Le diagnostic gaz a plus de 6 ans : il faut le faire refaire par un diagnostiqueur certifié.",
@@ -351,16 +434,37 @@ export function assessDiagnostics(extraction: DiagnosticExtraction, context: Ass
       const itemDate = toDate(entry.item.date);
       if (entry.item.found && itemDate) {
         const v = validity(itemDate, 72, now);
-        if (v.state === "expired") blocking(entry.id, entry.label, `Expiré le ${day(v.until)}`, entry.redo);
-        else ok(entry.id, entry.label, `${v.state === "soon" ? "Expire le" : "Valable jusqu'au"} ${day(v.until)}`, v.state === "soon" ? "warn" : "ok");
+        if (v.state === "expired")
+          blocking(entry.id, entry.label, `Expiré le ${day(v.until)}`, `Plus valable depuis le ${day(v.until)} (il dure 6 ans) : il en faut un nouveau.`, entry.redo);
+        else
+          ok(
+            entry.id,
+            entry.label,
+            `${v.state === "soon" ? "Expire le" : "Valable jusqu'au"} ${day(v.until)}`,
+            v.state === "soon" ? soonPlain(v.until) : `Valable jusqu'au ${day(v.until)}.`,
+            v.state === "soon" ? "warn" : "ok",
+          );
       } else if (entry.item.found) {
-        team(entry.id, entry.label, "Date non lue : valable 6 ans, à vérifier dans le fichier", "file");
+        team(
+          entry.id,
+          entry.label,
+          "Date non lue : valable 6 ans, à vérifier dans le fichier",
+          "La date du diagnostic n'a pas pu être lue. Il est valable 6 ans : vérifiez-la dans le fichier.",
+          "file",
+        );
       } else if (entry.old === true) {
-        blocking(entry.id, entry.label, "Absent : installation de plus de 15 ans", entry.required, true);
+        blocking(
+          entry.id,
+          entry.label,
+          "Absent : installation de plus de 15 ans",
+          "Absent, alors que l'installation a plus de 15 ans : ce diagnostic est obligatoire.",
+          entry.required,
+          true,
+        );
       } else if (entry.old === null) {
-        ask(entry.id, entry.label, "Absent : obligatoire si l'installation a plus de 15 ans", entry.question);
+        ask(entry.id, entry.label, "Absent : obligatoire si l'installation a plus de 15 ans", entry.askPlain, entry.question);
       } else {
-        na(entry.id, entry.label, entry.notRequired);
+        na(entry.id, entry.label, entry.notRequired, entry.notRequiredPlain);
       }
     }
   }

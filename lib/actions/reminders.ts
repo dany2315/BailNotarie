@@ -13,8 +13,6 @@ import { getActorName, getClientDisplayName, getClientGreetingName } from "@/lib
 import { describeMissingItems } from "@/lib/utils/missing-items";
 import { assessRentCap, rentCapOverLines } from "@/lib/rent-cap";
 import { documentKindLabels } from "@/lib/utils/document-labels";
-import { ownerLines } from "@/lib/diagnostics/items";
-import { loadDiagnosticState } from "@/lib/diagnostics/state";
 import { NOTAIRE_FORM_REASONS, notaireFormWaits, notaireReminderLine } from "@/lib/notaire/form-reminders";
 import {
   computeReminderNeeds,
@@ -510,73 +508,4 @@ function revalidateBail(bailId: string) {
   revalidatePath("/interface");
   revalidatePath("/interface/baux");
   revalidatePath(`/interface/baux/${bailId}`);
-}
-
-/* ------------------------------------------------------------------ */
-/* Diagnostics : prévenir le propriétaire, ou lui poser les questions   */
-/* ------------------------------------------------------------------ */
-
-const diagnosticsSchema = z.object({ bailId: z.string().min(1) });
-
-/**
- * « Prévenir le propriétaire » : ce qui bloque la location, puis les questions dont la réponse
- * n'est pas dans les diagnostics. Mêmes lignes que la fiche (décisions de l'équipe comprises) ;
- * l'envoi est tracé dans les relances.
- */
-export async function sendDiagnosticsToOwner(data: unknown): Promise<{ success: true; data: { email: string } } | Fail> {
-  const user = await requireRole([Role.ADMINISTRATEUR]);
-  const parsed = diagnosticsSchema.safeParse(data);
-  if (!parsed.success) return { success: false, error: parsed.error.issues[0]?.message || "Données invalides" };
-  const { bailId } = parsed.data;
-
-  const bail = await loadBail(bailId);
-  if (!bail?.propertyId) return { success: false, error: "Dossier introuvable" };
-  const { owner } = contextOf(bail);
-  if (!owner) return { success: false, error: "Propriétaire absent du dossier" };
-  if (!owner.email) return { success: false, error: `${owner.name} n'a pas d'adresse e-mail` };
-
-  const family = await prisma.bail.findUnique({ where: { id: bailId }, select: { bailFamily: true } });
-  const state = await loadDiagnosticState(bail.propertyId, family?.bailFamily === "COMMERCIAL");
-  if (!state || state.items.length === 0) return { success: false, error: "Les diagnostics de ce bien n'ont pas encore été lus" };
-  const lines = ownerLines(state.items);
-  const items = [...lines.blocking, ...lines.questions];
-  if (items.length === 0) return { success: false, error: "Rien à demander au propriétaire" };
-  const kind = lines.blocking.length > 0 ? "blocking" : "ask";
-
-  const address = bail.property?.fullAddress || bail.property?.label || "votre bien";
-  try {
-    const result = await resendSendEmail({
-      from: "BailNotarie – Équipe <contact@bailnotarie.fr>",
-      to: owner.email,
-      subject: kind === "blocking" ? "Vos diagnostics à mettre à jour avant la signature" : "Une petite question sur vos diagnostics",
-      react: MailRelance({
-        reason: "DIAGNOSTICS",
-        name: owner.greetingName || "",
-        address,
-        actionUrl: `${BASE_URL()}/client/proprietaire/baux/${bailId}`,
-        items,
-      }),
-    });
-    if (result.error) throw new Error(result.error.message);
-  } catch (error) {
-    console.error("[sendDiagnosticsToOwner]", error);
-    return { success: false, error: `Envoi impossible à ${owner.email}` };
-  }
-
-  await prisma.bailReminder.create({
-    data: {
-      bailId,
-      clientId: owner.id,
-      target: ReminderTarget.OWNER,
-      reason: ReminderReason.DIAGNOSTICS,
-      channel: ReminderChannel.EMAIL,
-      recipientEmail: owner.email,
-      items,
-      note: kind === "blocking" ? "Diagnostics à mettre à jour" : "Questions sur les diagnostics",
-      createdById: user.id,
-      createdByName: getActorName(user),
-    },
-  });
-  revalidateBail(bailId);
-  return { success: true, data: { email: owner.email } };
 }
