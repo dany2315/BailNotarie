@@ -108,6 +108,8 @@ export function PieceSheet({
   const [pdfFailed, setPdfFailed] = React.useState(false);
   const { downloadFile, isFileDownloading } = useDownloadFile();
   const canUpload = editable && !!row.upload && !locked;
+  // Dossier chez le notaire : on peut encore valider, redemander et suivre ses demandes (pas d'envoi de fichier ni de saisie).
+  const actionsLocked = locked && !revocable;
 
   React.useEffect(() => {
     setFileIndex(0);
@@ -299,7 +301,7 @@ export function PieceSheet({
                   <p className="font-semibold">● Nouvelle pièce envoyée en réponse{claim.submittedAt ? ` le ${day(claim.submittedAt)}` : ""}</p>
                   <p>{claim.origin === "NOTAIRE" ? "Demandée par le notaire : c'est lui qui la contrôle." : "Regardez-la puis acceptez-la, ou redemandez-la."}</p>
                 </div>
-                {claim.origin === "TEAM" && <ComplementItemReview item={claim.item} locked={locked} canArchive />}
+                {claim.origin === "TEAM" && <ComplementItemReview item={claim.item} locked={actionsLocked} canArchive />}
               </div>
             )}
             {claim?.status === "PENDING" && (
@@ -311,7 +313,7 @@ export function PieceSheet({
                 <p>
                   {REASON_LABELS[claim.reason]} · pas encore de réponse{claim.sentCount > 1 ? ` · relancée ${claim.sentCount - 1} fois` : ""}
                 </p>
-                {!locked && claim.origin === "TEAM" && claim.requestStatus === "OPEN" && (
+                {!actionsLocked && claim.origin === "TEAM" && claim.requestStatus === "OPEN" && (
                   <RemindRequestButton requestId={claim.requestId} email={claim.email} className="mt-2 bg-white" />
                 )}
               </div>
@@ -357,7 +359,7 @@ export function PieceSheet({
             )}
 
             {/* La réponse */}
-            {(!locked || revocable) && point && state !== "received" && (
+            {!actionsLocked && point && state !== "received" && (
               <div className="flex flex-col gap-2">
                 {(row.linkedPoints ?? []).length > 0 && (
                   <p className="text-[12.5px] text-muted-foreground">
@@ -373,25 +375,22 @@ export function PieceSheet({
                     </button>
                   </p>
                 ) : (
-                  <div className={cn("grid gap-2", locked ? "grid-cols-1" : "grid-cols-2")}>
+                  <div className="grid grid-cols-2 gap-2">
                     <Button type="button" className="h-12 gap-1.5 bg-green-700 text-[15px] hover:bg-green-800" disabled={pending} onClick={() => setVerified(true)}>
                       {pending ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" strokeWidth={3} />}
                       La pièce est bonne
                     </Button>
-                    {/* Dossier déjà chez le notaire : on ne redemande plus la pièce d'ici. */}
-                    {!locked && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="h-12 gap-1.5 border-2 border-red-200 text-[15px] text-red-700 hover:bg-red-50 hover:text-red-800"
-                        disabled={!complement || !requestKey || state === "sent"}
-                        title={state === "sent" ? "Déjà réclamée : relancez plutôt" : undefined}
-                        onClick={() => setRedo(true)}
-                      >
-                        <X className="size-4" strokeWidth={3} />
-                        À redemander
-                      </Button>
-                    )}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="h-12 gap-1.5 border-2 border-red-200 text-[15px] text-red-700 hover:bg-red-50 hover:text-red-800"
+                      disabled={!complement || !requestKey || state === "sent"}
+                      title={state === "sent" ? "Déjà réclamée : relancez plutôt" : undefined}
+                      onClick={() => setRedo(true)}
+                    >
+                      <X className="size-4" strokeWidth={3} />
+                      À redemander
+                    </Button>
                   </div>
                 )}
               </div>
@@ -452,7 +451,7 @@ export function PieceSheet({
               </div>
             )}
             {/* Pièce manquante : la demander au client (fenêtre « Demander », motif « manquante »), ou l'ajouter soi-même */}
-            {row.documents.length === 0 && !locked && state !== "sent" && (
+            {row.documents.length === 0 && !actionsLocked && state !== "sent" && (
               <div className="flex flex-col gap-2 rounded-xl border border-red-200 bg-red-50/60 p-3.5">
                 <p className="text-[14px] font-semibold text-red-900">{row.required ? "Cette pièce manque au dossier." : "Pièce facultative, pas encore fournie."}</p>
                 {complement && requestKey ? (
@@ -479,7 +478,7 @@ export function PieceSheet({
                 ) : null}
                 <p className="text-[12.5px] text-muted-foreground">
                   {complement && requestKey ? "Vous relisez l'e-mail avant l'envoi. " : ""}
-                  Vous l&apos;avez reçue par un autre moyen ? Ajoutez-la ci-dessous.
+                  {canUpload && <>Vous l&apos;avez reçue par un autre moyen ? Ajoutez-la ci-dessous.</>}
                 </p>
               </div>
             )}

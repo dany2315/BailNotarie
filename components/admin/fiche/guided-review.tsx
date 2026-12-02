@@ -153,6 +153,7 @@ export function GuidedReview({
           index={index}
           total={total}
           locked={!!item.group.verification?.locked}
+          revocable={!!item.group.verification?.revocable}
           editable={item.group.editable}
           complement={item.group.complement}
           bailId={item.group.verification?.bailId ?? item.group.complement?.bailId ?? bailId}
@@ -386,7 +387,7 @@ function Recap({
         <div className="flex flex-col gap-0.5">
           <h3 className="text-[17px] font-semibold">Faut-il demander quelque chose au client ?</h3>
           <p className="text-[13.5px] text-muted-foreground">
-            {audience === "notaire"
+            {audience === "notaire" || !sendButton
               ? "Des pièces, ou des informations à compléter ou corriger. Si tout est bon, votre vérification est terminée."
               : "Des pièces, ou des informations à compléter ou corriger. Si rien ne manque, passez directement à la transmission."}
           </p>
@@ -497,7 +498,7 @@ function Recap({
       {basket.length === 0 && missing.length === 0 && diagnostics.length === 0 && (
         <p className="flex items-center gap-2 text-[14.5px] font-medium text-green-800">
           <ClipboardCheck className="size-5" />
-          {audience === "notaire"
+          {audience === "notaire" || !sendButton
             ? toCheck === 0
               ? "Toutes les pièces sont vérifiées. Rien à demander ? Cliquez sur « Terminer »."
               : "Aucune pièce à redemander. Rien à demander ? Cliquez sur « Terminer »."

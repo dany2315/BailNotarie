@@ -35,6 +35,7 @@ export function ComplementRequestsPanel({
   canArchive = false,
   sentLabel,
   teamReadOnly = false,
+  lockNotaire = false,
 }: {
   requests: StaffComplementRequest[];
   locked?: boolean;
@@ -43,6 +44,8 @@ export function ComplementRequestsPanel({
   sentLabel?: (request: StaffComplementRequest) => string;
   /** Espace notaire : les demandes de l'équipe sont affichées en lecture seule, avec le badge « Par l'équipe BailNotarie ». */
   teamReadOnly?: boolean;
+  /** Fiche de l'équipe : les demandes du notaire sont affichées en lecture seule (c'est lui qui les contrôle). */
+  lockNotaire?: boolean;
 }) {
   return (
     <>
@@ -50,7 +53,7 @@ export function ComplementRequestsPanel({
         <RequestCard
           key={request.id}
           request={request}
-          locked={locked || (teamReadOnly && request.origin === "TEAM")}
+          locked={locked || (teamReadOnly && request.origin === "TEAM") || (lockNotaire && request.origin === "NOTAIRE")}
           teamBadge={teamReadOnly && request.origin === "TEAM"}
           canArchive={canArchive}
           sentLabel={sentLabel}

@@ -184,6 +184,7 @@ export function PieceCards({
           index={openIndex}
           total={cards.length}
           locked={locked}
+          revocable={!!verification?.revocable}
           editable={editable}
           complement={complement}
           bailId={verification?.bailId ?? complement?.bailId ?? null}
@@ -292,7 +293,8 @@ export function PieceCard({
           <span className="truncate">{attach.busy ? `envoi ${attach.progress} %` : meta}</span>
         </span>
       </span>
-      {!locked && (
+      {/* Dossier chez le notaire (« revocable ») : vérifier, redemander et relancer restent possibles. */}
+      {(!locked || !!verification?.revocable) && (
         <span className="ml-auto flex flex-wrap justify-end gap-1.5" onClick={stop} onKeyDown={stop}>
           {state === "todo" && point && (
             // Pas de « Bonne » sur la carte : on répond dans le panneau, la pièce sous les yeux.
@@ -322,7 +324,7 @@ export function PieceCard({
           {state === "ok" && !point && null}
         </span>
       )}
-      {locked && state === "sent" && (
+      {locked && !verification?.revocable && state === "sent" && (
         <span className="ml-auto flex justify-end">
           <Clock3 className="size-4 text-amber-700" />
         </span>

@@ -372,6 +372,9 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   // Une fois le dossier envoyé au notaire, ses points sont considérés comme
   // vérifiés et verrouillés.
   const pastVerification = stage.key === "notaire" || stage.key === "signe" || stage.key === "clos";
+  // Dossier chez le notaire (pas encore signé) : l'équipe peut encore retirer une validation et redemander
+  // une pièce, avec le même parcours et le même panier qu'avant l'envoi. Signé ou clos : tout est figé.
+  const teamFrozen = stage.key === "signe" || stage.key === "clos";
   const bailLocked = pastVerification;
   // La vérification est propre à chaque dossier : un client ou un bien déjà « Complété »
   // (par exemple pour un autre dossier) se revérifie ici. Seul l'envoi au notaire verrouille.
@@ -1054,7 +1057,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
             name: ownerName,
             rows: partyPieceRows(ownerPoints, ownerLocked, verifiedKeys, ownerKbisChecks),
             verification: verificationOf(ownerPoints.docKeys, ownerLocked),
-            complement: pastVerification ? undefined : { bailId: lease.id, target: "OWNER" as const },
+            complement: teamFrozen ? undefined : { bailId: lease.id, target: "OWNER" as const },
             editable: !ownerLocked,
           },
         ]
@@ -1067,7 +1070,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
             name: tenantName,
             rows: partyPieceRows(tenantPoints, tenantLocked, verifiedKeys, tenantKbisChecks),
             verification: verificationOf(tenantPoints.docKeys, tenantLocked),
-            complement: pastVerification ? undefined : { bailId: lease.id, target: "TENANT" as const },
+            complement: teamFrozen ? undefined : { bailId: lease.id, target: "TENANT" as const },
             editable: !tenantLocked,
           },
         ]
@@ -1082,7 +1085,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
               compare: row.kind === DocumentKind.TITLE_DEED && ownerName ? `Propriétaire déclaré : ${ownerName}` : undefined,
             })),
             verification: verificationOf(propertyDocKeys, propertyLocked),
-            complement: propertyLocked ? undefined : { bailId: lease.id, target: "OWNER" as const },
+            complement: teamFrozen ? undefined : { bailId: lease.id, target: "OWNER" as const },
             editable: !propertyLocked,
           },
         ]
@@ -1093,7 +1096,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
             id: "pieces-bail",
             title: "Le bail",
             rows: bailDocRows,
-            complement: pastVerification ? undefined : { bailId: lease.id, target: "OWNER" as const },
+            complement: teamFrozen ? undefined : { bailId: lease.id, target: "OWNER" as const },
             editable: true,
           },
         ]
@@ -1408,7 +1411,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   );
   const legalPending = bailLocked ? 0 : summarize(rulesStates.filter((st) => !movedRuleKeys.has(st.key))).pendingKeys.length;
   // Réponses du parcours : informations reçues (les pièces reçues sont des étapes « pièce »).
-  const answers = pastVerification
+  const answers = teamFrozen
     ? []
     : complementRequests
         .filter((request) => request.origin === "TEAM")
@@ -1418,7 +1421,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
             .map((item) => ({ target: request.target as "OWNER" | "TENANT", item })),
         );
   // Relances du parcours : demandes de l'équipe encore sans réponse.
-  const relances = pastVerification
+  const relances = teamFrozen
     ? []
     : complementRequests
         .filter((request) => request.origin === "TEAM" && request.status === "OPEN" && request.items.some((item) => item.status === "PENDING"))
@@ -1591,7 +1594,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
                   {overall.verified} / {overall.total}
                 </span>
               </div>
-              {!pastVerification && <StartReviewButton started={reviewStarted} className="h-10 w-full sm:h-9 sm:w-auto" />}
+              {!teamFrozen && <StartReviewButton started={reviewStarted} className="h-10 w-full sm:h-9 sm:w-auto" />}
             </div>
             <div className="h-2 overflow-hidden rounded-full bg-muted">
               <div className="h-full rounded-full bg-primary" style={{ width: `${progress}%` }} />
@@ -1632,7 +1635,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
             groups={pieceGroups}
             bailId={lease.id}
             guided={
-              pastVerification
+              teamFrozen
                 ? undefined
                 : {
                     legalChecks,
@@ -2006,7 +2009,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
                 </span>
               </summary>
               <div className="flex flex-col gap-4 px-4 pb-4">
-                <ComplementRequestsPanel requests={complementRequests} locked={pastVerification} canArchive />
+                <ComplementRequestsPanel requests={complementRequests} locked={teamFrozen} lockNotaire canArchive />
               </div>
             </details>
           )}
