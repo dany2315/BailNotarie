@@ -548,8 +548,19 @@ const sendSchema = z
     message: z.string().trim().max(COMPLEMENT_MESSAGE_MAX).optional(),
     items: z.array(itemSchema).max(40).default([]),
     fields: z.array(fieldItemSchema).max(40).default([]),
+    // Réponses reçues que l'équipe fait refaire : elles repartent dans la même demande, avec le même e-mail.
+    redo: z
+      .array(
+        z.object({
+          itemId: z.string().min(1),
+          reason: z.nativeEnum(ComplementReason),
+          note: z.string().trim().max(COMPLEMENT_NOTE_MAX).optional(),
+        }),
+      )
+      .max(40)
+      .default([]),
   })
-  .refine((data) => data.items.length + data.fields.length > 0, { message: "Choisissez au moins une pièce ou une information" });
+  .refine((data) => data.items.length + data.fields.length + data.redo.length > 0, { message: "Choisissez au moins une pièce ou une information" });
 
 /** Question demandée : elle existe pour cette personne, et sa cible appartient bien au dossier. */
 function resolveField(state: DossierState, field: z.infer<typeof fieldItemSchema>): { ref: QuestionRef; label: string; previousValue: Record<string, unknown> } | string {
@@ -643,7 +654,7 @@ function revalidateBail(bailId: string) {
 export async function sendComplementRequest(data: unknown): Promise<{ success: true; data: { requestId: string; email: string } } | Fail> {
   const parsed = sendSchema.safeParse(data);
   if (!parsed.success) return { success: false, error: parsed.error.issues[0]?.message || "Données invalides" };
-  const { bailId, target, message, items, fields } = parsed.data;
+  const { bailId, target, message, items, fields, redo } = parsed.data;
   const access = await allowed(() => requireRequester(bailId));
   if (!access) return { success: false, error: "Accès refusé" };
   const { user, origin } = access;
@@ -681,8 +692,18 @@ export async function sendComplementRequest(data: unknown): Promise<{ success: t
   const existing = await prisma.complementRequest.findFirst({
     where: { bailId, clientId: party.id, origin, status: { in: ACTIVE_STATUSES } },
     orderBy: { createdAt: "desc" },
-    include: { items: true },
+    include: { items: { include: { documents: { select: { id: true } } } } },
   });
+
+  // Réponses à redemander : reçues, dans la demande en cours de cette personne.
+  const redoItems = redo.map((line) => ({ line, item: existing?.items.find((item) => item.id === line.itemId) }));
+  for (const { item } of redoItems) {
+    if (!item || item.status !== ComplementItemStatus.PROVIDED) return { success: false, error: "Une des réponses à redemander n'est plus à vérifier : rechargez la page" };
+  }
+  for (const { line, item } of redoItems) {
+    const fieldReason = line.reason === "WRONG_VALUE" || line.reason === "TO_CONFIRM";
+    if ((item!.kind === ComplementItemKind.FIELD) !== fieldReason) return { success: false, error: `Motif invalide pour « ${item!.label} »` };
+  }
 
   // Une ligne déjà attendue n'est pas ajoutée deux fois.
   const pendingKeys = new Set(
@@ -690,7 +711,7 @@ export async function sendComplementRequest(data: unknown): Promise<{ success: t
   );
   const fresh = items.filter((item) => !pendingKeys.has(itemKey(item)));
   const freshFields = resolvedFields.filter(({ field }) => !pendingKeys.has(fieldComplementKey(field.question, field.target)));
-  if (existing && fresh.length === 0 && freshFields.length === 0) return { success: false, error: "Tout cela est déjà demandé" };
+  if (existing && fresh.length === 0 && freshFields.length === 0 && redoItems.length === 0) return { success: false, error: "Tout cela est déjà demandé" };
 
   const startAt = existing?.items.length ?? 0;
   const itemData = [
@@ -718,6 +739,51 @@ export async function sendComplementRequest(data: unknown): Promise<{ success: t
   let requestId: string;
   let createdItemIds: string[] = [];
   const previous = existing ? { status: existing.status, message: existing.message, sentCount: existing.sentCount, lastSentAt: existing.lastSentAt, submittedAt: existing.submittedAt } : null;
+  // Lignes redemandées : remises en attente (le fichier refusé reste dans le dossier jusqu'à ce que le
+  // nouveau soit accepté), comme « Redemander » sur une ligne, mais dans le même e-mail que le reste.
+  const redoBefore = redoItems.map(({ item }) => ({
+    id: item!.id,
+    documentIds: item!.documents.map((doc) => doc.id),
+    data: {
+      status: item!.status,
+      reason: item!.reason,
+      note: item!.note,
+      replacesDocumentIds: item!.replacesDocumentIds,
+      providedAt: item!.providedAt,
+      ...(sharedFileOf(item!) ? { providedValue: { sameFileAs: sharedFileOf(item!)! } } : {}),
+    },
+  }));
+  if (redoItems.length > 0) {
+    await prisma.$transaction(
+      redoItems.flatMap(({ line, item }) => {
+        const providedIds = item!.documents.map((doc) => doc.id);
+        return [
+          prisma.document.updateMany({ where: { id: { in: providedIds } }, data: { complementItemId: null } }),
+          prisma.complementRequestItem.update({
+            where: { id: item!.id },
+            data: {
+              status: ComplementItemStatus.PENDING,
+              reason: line.reason,
+              note: line.note || null,
+              replacesDocumentIds: Array.from(new Set([...item!.replacesDocumentIds, ...providedIds])),
+              providedAt: null,
+              ...(sharedFileOf(item!) ? { providedValue: Prisma.DbNull } : {}),
+            },
+          }),
+        ];
+      }),
+    );
+  }
+  const undoRedo = async () => {
+    if (redoBefore.length === 0) return;
+    await prisma.$transaction(
+      redoBefore.flatMap((before) => [
+        prisma.document.updateMany({ where: { id: { in: before.documentIds } }, data: { complementItemId: before.id } }),
+        prisma.complementRequestItem.update({ where: { id: before.id }, data: before.data }),
+      ]),
+    );
+  };
+
   if (existing) {
     const created = await prisma.$transaction(itemData.map((item) => prisma.complementRequestItem.create({ data: { ...item, requestId: existing.id }, select: { id: true } })));
     createdItemIds = created.map((item) => item.id);
@@ -755,6 +821,7 @@ export async function sendComplementRequest(data: unknown): Promise<{ success: t
   const sendError = await sendRequestEmail(requestId, false);
   if (sendError) {
     // Rien d'envoyé : on remet la demande dans l'état d'avant.
+    await undoRedo();
     if (existing && previous) {
       await prisma.complementRequestItem.deleteMany({ where: { id: { in: createdItemIds } } });
       await prisma.complementRequest.update({ where: { id: existing.id }, data: previous });
@@ -770,7 +837,7 @@ export async function sendComplementRequest(data: unknown): Promise<{ success: t
       notaireName: getActorName(user),
       clientName: getClientDisplayName(party),
       propertyLabel: bail.property?.label || bail.property?.fullAddress || null,
-      count: items.length + fields.length,
+      count: items.length + fields.length + redo.length,
     }).catch((error) => console.error("[complement-requests] notification notaire", error));
   }
   revalidateBail(bailId);

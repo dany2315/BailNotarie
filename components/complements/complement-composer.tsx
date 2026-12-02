@@ -36,6 +36,18 @@ export interface ComplementPreselect {
   keys?: string[];
   /** Réclamation préparée dans le contrôle guidé : chaque ligne avec son motif et sa précision. */
   items?: Array<{ key: string; reason: ComplementReasonValue; note?: string }>;
+  /** Réponses reçues mises de côté pour être refaites : elles repartent dans la même demande. */
+  redo?: RedoLine[];
+}
+
+/** Une réponse reçue (pièce ou information) que l'équipe fait refaire. */
+export interface RedoLine {
+  itemId: string;
+  key: string;
+  label: string;
+  type: "DOCUMENT" | "FIELD";
+  reason: ComplementReasonValue;
+  note: string;
 }
 
 interface Choice {
@@ -162,6 +174,8 @@ export function ComplementComposer({
   const [choices, setChoices] = React.useState<Map<string, Choice>>(() => new Map());
   const [extras, setExtras] = React.useState<ExtraPiece[]>([]);
   const [fieldChoices, setFieldChoices] = React.useState<Map<string, Choice>>(() => new Map());
+  // Réponses reçues à faire refaire (par id de ligne de demande).
+  const [redoChoices, setRedoChoices] = React.useState<Map<string, Choice>>(() => new Map());
   // Message : celui proposé par défaut (qui suit le contenu) tant que l'équipe ne l'a pas modifié.
   const [customMessage, setCustomMessage] = React.useState<string | null>(null);
   const [showOptional, setShowOptional] = React.useState(false);
@@ -177,6 +191,7 @@ export function ComplementComposer({
     setStep("pick");
     setChoices(new Map());
     setFieldChoices(new Map());
+    setRedoChoices(new Map(target === initialTarget ? (preselect?.redo ?? []).map((line) => [line.itemId, { reason: line.reason, note: line.note }]) : []));
     setExtras([]);
     setCustomMessage(null);
     setShowOtherFields(false);
@@ -236,7 +251,7 @@ export function ComplementComposer({
     return () => {
       cancelled = true;
     };
-  }, [bailId, target, initialTarget, preselect?.key, preselect?.keys?.join("|"), preselect?.items?.map((i) => `${i.key}:${i.reason}:${i.note ?? ""}`).join("|")]);
+  }, [bailId, target, initialTarget, preselect?.key, preselect?.keys?.join("|"), preselect?.items?.map((i) => `${i.key}:${i.reason}:${i.note ?? ""}`).join("|"), preselect?.redo?.map((i) => `${i.itemId}:${i.reason}:${i.note}`).join("|")]);
 
   const toggle = (row: ComposerRow, on: boolean) => {
     setChoices((current) => {
@@ -270,13 +285,18 @@ export function ComplementComposer({
       return next;
     });
 
-  const selectedRows = (data?.rows ?? []).filter((row) => choices.has(row.key));
-  const selectedFields = (data?.fields ?? []).filter((row) => fieldChoices.has(row.key));
+  // Une réponse à refaire n'apparaît pas une seconde fois dans les listes de la fenêtre.
+  const redoLines = target === initialTarget ? preselect?.redo ?? [] : [];
+  const redoKeys = new Set(redoLines.map((line) => line.key));
+  const selectedRedo = redoLines.filter((line) => redoChoices.has(line.itemId));
+  const selectedRows = (data?.rows ?? []).filter((row) => choices.has(row.key) && !redoKeys.has(row.key));
+  const selectedFields = (data?.fields ?? []).filter((row) => fieldChoices.has(row.key) && !redoKeys.has(row.key));
   const validExtras = extras.filter((extra) => extra.label.trim().length >= 2);
-  const count = selectedRows.length + validExtras.length + selectedFields.length;
+  const count = selectedRedo.length + selectedRows.length + validExtras.length + selectedFields.length;
 
   const previewItems = [
     ...(data?.openRequest?.pendingItems ?? []),
+    ...selectedRedo.map((line) => ({ label: line.label, reason: redoChoices.get(line.itemId)!.reason, note: redoChoices.get(line.itemId)!.note, kind: line.type })),
     ...selectedRows.map((row) => ({ label: row.label, reason: choices.get(row.key)!.reason, note: choices.get(row.key)!.note, kind: "DOCUMENT" as const })),
     ...validExtras.map((extra) => ({ label: extra.label.trim(), reason: "MISSING" as const, note: extra.note, kind: "DOCUMENT" as const })),
     ...selectedFields.map((row) => ({ label: row.label, reason: fieldChoices.get(row.key)!.reason, note: fieldChoices.get(row.key)!.note, kind: "FIELD" as const })),
@@ -284,6 +304,7 @@ export function ComplementComposer({
   const defaultMessage = defaultComplementMessage(previewItems.some((item) => item.kind === "FIELD"));
   const message = customMessage ?? defaultMessage;
   const newItems = [
+    ...selectedRedo.map((line) => ({ kind: line.type })),
     ...selectedRows.map(() => ({ kind: "DOCUMENT" as const })),
     ...validExtras.map(() => ({ kind: "DOCUMENT" as const })),
     ...selectedFields.map(() => ({ kind: "FIELD" as const })),
@@ -296,6 +317,10 @@ export function ComplementComposer({
       bailId,
       target,
       message: customMessage === null || message.trim() === defaultMessage ? undefined : message.trim(),
+      redo: selectedRedo.map((line) => {
+        const choice = redoChoices.get(line.itemId)!;
+        return { itemId: line.itemId, reason: choice.reason, note: choice.note.trim() || undefined };
+      }),
       fields: selectedFields.map((row) => {
         const choice = fieldChoices.get(row.key)!;
         return { question: row.question, reason: choice.reason, note: choice.note.trim() || undefined, target: row.target };
@@ -331,7 +356,7 @@ export function ComplementComposer({
       return;
     }
     toast.success("Demande envoyée", { description: `E-mail envoyé à ${result.data.email}` });
-    onSent?.([...selectedRows.map((row) => row.key), ...selectedFields.map((row) => row.key)]);
+    onSent?.([...selectedRedo.map((line) => line.key), ...selectedRows.map((row) => row.key), ...selectedFields.map((row) => row.key)]);
     onOpenChange(false);
     router.refresh();
   };
@@ -341,14 +366,14 @@ export function ComplementComposer({
   const match = (label: string) => !q || label.toLowerCase().includes(q);
   const ORDER = { party: 0, property: 1, bail: 2 } as const;
   const byGroup = <T extends { group: ComposerRow["group"] }>(a: T, b: T) => ORDER[a.group] - ORDER[b.group];
-  const diagnosticRows = (data?.rows ?? []).filter((row) => row.diagnostic && match(row.label));
+  const diagnosticRows = (data?.rows ?? []).filter((row) => row.diagnostic && !redoKeys.has(row.key) && match(row.label));
   diagnosticRows.sort((a, b) => Number(b.diagnostic!.owner) - Number(a.diagnostic!.owner));
-  const mainRows = (data?.rows ?? []).filter((row) => !row.diagnostic && (row.level !== "optional" || row.documents.length > 0));
+  const mainRows = (data?.rows ?? []).filter((row) => !row.diagnostic && !redoKeys.has(row.key) && (row.level !== "optional" || row.documents.length > 0));
   const missingPieces = mainRows.filter((row) => row.documents.length === 0 && match(row.label)).sort(byGroup);
   const receivedPieces = mainRows.filter((row) => row.documents.length > 0 && match(row.label)).sort(byGroup);
   const optionalRows = (data?.rows ?? []).filter((row) => !row.diagnostic && row.level === "optional" && row.documents.length === 0 && match(row.label));
-  const missingFields = (data?.fields ?? []).filter((row) => row.missing.length > 0 && match(row.label)).sort(byGroup);
-  const otherFields = (data?.fields ?? []).filter((row) => row.missing.length === 0 && match(row.label)).sort(byGroup);
+  const missingFields = (data?.fields ?? []).filter((row) => row.missing.length > 0 && !redoKeys.has(row.key) && match(row.label)).sort(byGroup);
+  const otherFields = (data?.fields ?? []).filter((row) => row.missing.length === 0 && !redoKeys.has(row.key) && match(row.label)).sort(byGroup);
   const missingCount = missingPieces.length + missingFields.length;
   const fixCount = receivedPieces.length + otherFields.length;
   const who = target === "OWNER" ? "au propriétaire" : "au locataire";
@@ -421,6 +446,16 @@ export function ComplementComposer({
   );
   // Récapitulatif de la demande, en bas de la fenêtre : on voit ce qui part, on peut retirer une ligne.
   const summaryChips = [
+    ...selectedRedo.map((line) => ({
+      key: line.key,
+      label: line.label,
+      remove: () =>
+        setRedoChoices((current) => {
+          const next = new Map(current);
+          next.delete(line.itemId);
+          return next;
+        }),
+    })),
     ...selectedRows.map((row) => ({ key: row.key, label: row.label, remove: () => toggle(row, false) })),
     ...validExtras.map((extra) => ({ key: extra.id, label: extra.label.trim(), remove: () => setExtras((list) => list.filter((e) => e.id !== extra.id)) })),
     ...selectedFields.map((row) => ({ key: row.key, label: row.label, remove: () => toggleField(row, false) })),
@@ -512,6 +547,47 @@ export function ComplementComposer({
                   className="h-10 w-full rounded-lg border bg-background pl-9 pr-3 text-[14px] outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
                 />
               </label>
+
+              {/* Réponses reçues mises de côté pendant le contrôle : elles repartent avec cette demande. */}
+              {redoLines.length > 0 && (
+                <section className="flex flex-col gap-2">
+                  <div className="flex flex-col">
+                    <h2 className="text-[15px] font-semibold">Réponses à refaire</h2>
+                    <span className="text-[12.5px] text-muted-foreground">Mises de côté pendant le contrôle. Le fichier ou la valeur reçus restent dans le dossier.</span>
+                  </div>
+                  <ul className="flex flex-col divide-y overflow-hidden rounded-xl border">
+                    {redoLines.map((line) => (
+                      <ChoiceRow
+                        key={line.itemId}
+                        id={`redo-${line.itemId}`}
+                        label={line.label}
+                        where={line.type === "FIELD" ? "Réponse reçue" : "Pièce reçue"}
+                        kind={line.type === "FIELD" ? "Information" : "Pièce"}
+                        status={{ text: "À refaire", tone: "font-semibold text-red-700" }}
+                        pending={false}
+                        choice={redoChoices.get(line.itemId)}
+                        reasons={line.type === "FIELD" ? FIELD_REDO_REASONS : REDO_REASONS}
+                        onToggle={(on) =>
+                          setRedoChoices((current) => {
+                            const next = new Map(current);
+                            if (on) next.set(line.itemId, { reason: line.reason, note: line.note });
+                            else next.delete(line.itemId);
+                            return next;
+                          })
+                        }
+                        onChange={(patch) =>
+                          setRedoChoices((current) => {
+                            const next = new Map(current);
+                            const choice = next.get(line.itemId);
+                            if (choice) next.set(line.itemId, { ...choice, ...patch });
+                            return next;
+                          })
+                        }
+                      />
+                    ))}
+                  </ul>
+                </section>
+              )}
 
               {/* 1. Ce qui manque */}
               <section className="flex flex-col gap-2">

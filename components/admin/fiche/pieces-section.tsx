@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { useFiche } from "./fiche-context";
 import { PieceCard, pieceInfos, type PieceInfo, type PieceState } from "./piece-cards";
 import { PieceSheet } from "./piece-sheet";
+import { useComplementBasket } from "@/components/complements/complement-basket";
 import { GuidedReview, reviewButtonLabel, START_REVIEW_EVENT, type AnswerInfo, type BasketEntry, type DiagnosticAsk, type RelanceInfo } from "./guided-review";
 
 export interface PieceGroup {
@@ -73,7 +74,11 @@ export function PiecesSection({
   const [optionalFor, setOptionalFor] = React.useState<string | null>(null);
   // Parcours guidé : pièces figées au départ ; ce qui est mis de côté part en une demande à la fin.
   const [review, setReview] = React.useState<string[] | null>(null);
-  const [basket, setBasket] = React.useState<BasketEntry[]>([]);
+  // Panier de la fiche (partagé avec la section « Demandes ») ; à défaut, celui de cette section.
+  const shared = useComplementBasket();
+  const [localBasket, setLocalBasket] = React.useState<BasketEntry[]>([]);
+  const basket = shared?.basket ?? localBasket;
+  const setBasket = shared?.setBasket ?? setLocalBasket;
 
   const perGroup = groups.map((group) => {
     const infos = pieceInfos(group.rows, group.verification, group.complement, fiche?.claims, group.name ? `${group.title} · ${group.name}` : group.title);

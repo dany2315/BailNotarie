@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowRight, Check, ChevronRight, ClipboardCheck, Play, Send 
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { ComplementComposer } from "@/components/complements/complement-composer";
+import { basketPreselect, type BasketEntry } from "@/components/complements/complement-basket";
 import { CheckList } from "@/components/admin/check-list";
 import { ComplementItemReview } from "@/components/complements/complement-requests-panel";
 import type { StaffComplementItem } from "@/lib/actions/complement-requests";
@@ -55,14 +56,8 @@ export interface AnswerInfo {
   item: StaffComplementItem;
 }
 
-/** Une chose mise de côté pendant la vérification, demandée au client à la fin. */
-export interface BasketEntry {
-  key: string;
-  target: "OWNER" | "TENANT";
-  label: string;
-  reason: ComplementReasonValue;
-  note: string;
-}
+// Une chose mise de côté pendant la vérification, demandée au client à la fin (panier partagé avec la fiche).
+export type { BasketEntry };
 
 /** Diagnostic à demander au propriétaire (même clé que la ligne de la fenêtre « Demander »). */
 export interface DiagnosticAsk {
@@ -167,7 +162,8 @@ export function GuidedReview({
           extra={item.info.row.kind === "DIAGNOSTICS" ? diagnostics : undefined}
           guided={{
             stepLabel: label,
-            inBasket: entry ? { reason: entry.reason, note: entry.note } : null,
+            // Réponse reçue à refaire : c'est la ligne de la demande qui le montre.
+            inBasket: entry && !entry.itemId ? { reason: entry.reason, note: entry.note } : null,
             addToBasket: (reason, note) => {
               if (!key || !item.group.complement) return;
               const target = item.group.complement.target;
@@ -202,7 +198,7 @@ export function GuidedReview({
               <p className="text-[12px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
                 Réponse {target === "OWNER" ? "du propriétaire" : "du locataire"}
               </p>
-              <ComplementItemReview item={item} canArchive />
+              <ComplementItemReview item={item} target={target} canArchive />
             </div>
           ))}
         </div>
@@ -374,7 +370,7 @@ function EndStep({
   const linesFor = (target: "OWNER" | "TENANT"): AskLine[] => {
     const lines: AskLine[] = basket
       .filter((b) => b.target === target)
-      .map((b) => ({ key: b.key, label: b.label, detail: [REASON_LABELS[b.reason].toLowerCase(), b.note ? `« ${b.note} »` : ""].filter(Boolean).join(" · "), entry: b }));
+      .map((b) => ({ key: b.key, label: b.label, detail: [b.itemId ? "à refaire" : null, REASON_LABELS[b.reason].toLowerCase(), b.note ? `« ${b.note} »` : ""].filter(Boolean).join(" · "), entry: b }));
     for (const m of items) {
       const key = m.info.requestKey;
       // Diagnostics incomplets : chaque diagnostic manquant part déjà, nommé, avec les diagnostics à demander.
@@ -525,7 +521,7 @@ function EndStep({
           target={composer}
           open
           onOpenChange={(open) => !open && setComposer(null)}
-          preselect={{ items: entriesFor(composer).map((entry) => ({ key: entry.key, reason: entry.reason, note: entry.note })) }}
+          preselect={basketPreselect(entriesFor(composer))}
           onSent={(keys) => {
             setBasket((current) => current.filter((b) => !keys.includes(b.key)));
             setSent((current) => new Set([...current, ...keys]));

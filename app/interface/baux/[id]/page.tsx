@@ -16,6 +16,7 @@ import { getReminderPanel, type ReminderPanel } from "@/lib/actions/reminders";
 import { getBailComplementHistory, getBailComplementRequests, getMissingFieldCounts } from "@/lib/actions/complement-requests";
 import { complementCountLabel } from "@/lib/utils/complement";
 import { ComplementRequestsPanel } from "@/components/complements/complement-requests-panel";
+import { ComplementBasketProvider } from "@/components/complements/complement-basket";
 import { AskFieldsButton, ComplementRequestButton } from "@/components/complements/complement-composer";
 import { describeRentCapZone, rentCapBlocking, rentCapOverLines } from "@/lib/rent-cap";
 import { assessRentRules } from "@/lib/rent-rules";
@@ -1614,6 +1615,8 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
 
   return (
     <FicheProvider claims={claims}>
+    {/* Panier des demandes : ce qui est mis de côté (pièce manquante, réponse à refaire), envoyé en une fois. */}
+    <ComplementBasketProvider bailId={lease.id}>
     <FicheAutoRefresh />
     <div className="flex flex-col gap-5 pb-10">
       {/* En-tête collant (statique sur téléphone) : qui, quoi, contacter, agir */}
@@ -2366,6 +2369,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
         </aside>
       </div>
     </div>
+    </ComplementBasketProvider>
     </FicheProvider>
   );
 }

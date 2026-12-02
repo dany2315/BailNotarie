@@ -307,7 +307,7 @@ export function PieceSheet({
                   <p className="font-semibold">● Nouvelle pièce envoyée en réponse{claim.submittedAt ? ` le ${day(claim.submittedAt)}` : ""}</p>
                   <p>{claim.origin === "NOTAIRE" ? "Demandée par le notaire : c'est lui qui la contrôle." : "Regardez-la puis acceptez-la, ou redemandez-la."}</p>
                 </div>
-                {claim.origin === "TEAM" && <ComplementItemReview item={claim.item} locked={actionsLocked} canArchive />}
+                {claim.origin === "TEAM" && <ComplementItemReview item={claim.item} target={claim.target} locked={actionsLocked} canArchive />}
               </div>
             )}
             {claim?.status === "PENDING" && (

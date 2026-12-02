@@ -128,6 +128,7 @@ function buildState(bail: AnswerBail, party: AnswerBail["parties"][number], targ
     clientType: party.type,
     isTightZone: tightZone,
     hasTenant: bail.parties.some((p) => p.profilType === ProfilType.LOCATAIRE),
+    signed: bail.status === "SIGNED" || bail.status === "TERMINATED",
   };
 
   if (target === "OWNER") {

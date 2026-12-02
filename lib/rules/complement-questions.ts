@@ -72,6 +72,8 @@ export interface QuestionContext {
   isTightZone?: boolean | null;
   /** Un locataire est déjà rattaché au bail. */
   hasTenant?: boolean;
+  /** Bail signé (ou clos). */
+  signed?: boolean;
 }
 
 /** Une question, et la personne visée (rang dans le formulaire) pour les questions de personne. */
@@ -456,7 +458,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export function dossierIssues(values: any, ctx: QuestionContext): FieldIssue[] {
   const issues: FieldIssue[] =
     ctx.target === "OWNER"
-      ? ownerFieldIssues(values, { isTightZone: ctx.isTightZone, hasTenant: ctx.hasTenant })
+      ? ownerFieldIssues(values, { isTightZone: ctx.isTightZone, hasTenant: ctx.hasTenant, signed: ctx.signed })
       : tenantFieldIssues(values, { bailFamily: ctx.bailFamily });
   return issues.filter((issue) => issue.level === "blocking");
 }
