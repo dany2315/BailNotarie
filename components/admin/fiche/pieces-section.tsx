@@ -26,6 +26,8 @@ export interface PieceGroup {
 
 /** Ouvre une pièce (clé de sa ligne en `detail`) : un fichier tout juste rangé, à valider. */
 export const OPEN_PIECE_EVENT = "fiche:open-piece";
+/** `detail` d'OPEN_PIECE_EVENT : la première pièce à contrôler (réponse reçue, pièce à vérifier, puis pièce réclamée). */
+export const NEXT_TO_CHECK = "next-to-check";
 
 interface Item {
   info: PieceInfo;
@@ -107,10 +109,19 @@ export function PiecesSection({
     window.addEventListener(START_REVIEW_EVENT, onStart);
     return () => window.removeEventListener(START_REVIEW_EVENT, onStart);
   }, []);
+  const itemsRef = React.useRef(items);
+  itemsRef.current = items;
   React.useEffect(() => {
     const onOpenPiece = (event: Event) => {
-      const key = (event as CustomEvent<string>).detail;
+      let key = (event as CustomEvent<string>).detail;
       if (typeof key !== "string") return;
+      if (key === NEXT_TO_CHECK) {
+        const next = (["received", "todo", "sent"] as PieceState[])
+          .map((state) => itemsRef.current.find((item) => item.info.state === state))
+          .find(Boolean);
+        if (!next) return;
+        key = next.info.row.key;
+      }
       setReview(null);
       setOpenKey(key);
     };

@@ -1085,11 +1085,19 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
       ]
         .filter(Boolean)
         .join(" · "),
-      action: (
-        <a href={`#${section.id}`} className="inline-flex h-9 items-center px-2 text-[13px] font-semibold text-primary hover:underline">
-          Vérifier →
-        </a>
-      ),
+      action:
+        section.id === "bloc-pieces" && section.summary.remaining > 0 ? (
+          // Ouvre directement la première pièce à contrôler ; « Suivante » mène aux autres.
+          <OpenPieceButton
+            pieceKey="next-to-check"
+            label="Vérifier →"
+            className="border-0 px-2 text-primary hover:bg-transparent hover:underline"
+          />
+        ) : (
+          <a href={`#${section.id}`} className="inline-flex h-9 items-center px-2 text-[13px] font-semibold text-primary hover:underline">
+            Vérifier →
+          </a>
+        ),
     });
   }
   const verificationOf = (keys: Record<string, string>, locked: boolean) => ({

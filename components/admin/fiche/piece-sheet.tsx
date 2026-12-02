@@ -569,10 +569,18 @@ export function PieceSheet({
                 <ArrowLeft className="size-4" />
                 Précédente
               </Button>
-              <Button type="button" variant="outline" className="h-10 gap-1.5" disabled={!onNext} onClick={onNext}>
-                Suivante
-                <ArrowRight className="size-4" />
-              </Button>
+              {onNext ? (
+                <Button type="button" variant="outline" className="h-10 gap-1.5" onClick={onNext}>
+                  Suivante
+                  <ArrowRight className="size-4" />
+                </Button>
+              ) : (
+                // Dernière pièce du dossier : rien après, on referme plutôt qu'un bouton grisé.
+                <Button type="button" className="h-10 gap-1.5" onClick={onClose}>
+                  <Check className="size-4" />
+                  Terminer
+                </Button>
+              )}
             </div>
             </div>
           </div>
