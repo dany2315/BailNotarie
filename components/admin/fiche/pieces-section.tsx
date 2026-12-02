@@ -44,9 +44,12 @@ export function PiecesSection({
   bailId,
   diagnostics,
   guided,
+  startButton = true,
 }: {
   groups: PieceGroup[];
   bailId: string;
+  /** Bouton « Commencer / Continuer la vérification » dans l'en-tête (masqué quand la fiche l'a déjà ailleurs). */
+  startButton?: boolean;
   /** « Commencer la vérification » : contrôles légaux, relances et transmission repris dans le parcours. */
   guided?: {
     legalChecks?: React.ReactNode;
@@ -98,8 +101,9 @@ export function PiecesSection({
       items.filter((item) => item.info.state === state && !(state === "missing" && !item.group.complement)).map((item) => item.info.row.key),
     );
   /**
-   * Ouvre une pièce. Avec la vérification guidée, on entre dans le même parcours que « Commencer la
-   * vérification », à cette pièce : « Suivante » mène aux autres pièces à traiter puis à la fin du parcours.
+   * Ouvre une pièce. Avec la vérification guidée, on entre dans le parcours à cette pièce : « Suivante » passe
+   * par toutes les pièces qui suivent, puis la fin du parcours. Seul « Commencer / Continuer la vérification »
+   * ne retient que ce qui reste à faire (non vérifié, incomplet ou manquant).
    */
   const openPiece = (key: string) => {
     if (!guided) {
@@ -107,9 +111,9 @@ export function PiecesSection({
       setOpenKey(key);
       return;
     }
-    const keys = reviewKeys();
+    // Entrée par une pièce : toutes les pièces, dans l'ordre des cartes ; on démarre à celle-ci.
     setOpenKey(null);
-    setReview(keys.includes(key) ? keys : [key, ...keys]);
+    setReview(items.map((item) => item.info.row.key));
     setStartKey(key);
     setRun((n) => n + 1);
   };
@@ -166,7 +170,7 @@ export function PiecesSection({
             </p>
           </div>
         </div>
-        {guided && (
+        {guided && startButton && (
           <Button type="button" className="h-10 gap-1.5" onClick={startReview}>
             <Play className="size-4" />
             {reviewButtonLabel(guided.started)}

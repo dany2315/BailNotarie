@@ -1088,7 +1088,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
         .join(" · "),
       action:
         section.id === "bloc-pieces" && section.summary.remaining > 0 ? (
-          // Ouvre directement la première pièce à contrôler ; « Suivante » mène aux autres.
+          // Ouvre directement la première pièce à contrôler ; « Suivante » mène aux pièces qui suivent.
           <OpenPieceButton
             pieceKey="next-to-check"
             label="Vérifier →"
@@ -1759,6 +1759,8 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
           <PiecesSection
             groups={pieceGroups}
             bailId={lease.id}
+            // Un seul bouton « Commencer / Continuer la vérification » : celui de « À faire », en haut.
+            startButton={false}
             guided={
               teamFrozen
                 ? undefined
@@ -1797,7 +1799,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
                     finish: followUp.notaire
                       ? {
                           title: `Notifier ${followUp.notaire.name ? `Maître ${followUp.notaire.name}` : "le notaire"}`,
-                          hint: "Un e-mail avec tout le dossier : le bail, le bien, le propriétaire et le locataire. Vous le relisez avant l'envoi.",
+                          hint: "Un e-mail court : où en est le dossier, avec le bien, le propriétaire et le locataire. Vous le relisez avant l'envoi.",
                         }
                       : undefined,
                   }

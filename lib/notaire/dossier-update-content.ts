@@ -1,14 +1,9 @@
 import type { NotaireDossierView } from "@/lib/notaire/dossier-view";
 
 /**
- * E-mail « dossier complet » au notaire déjà assigné : le même contenu pour l'aperçu de l'équipe et pour
- * l'e-mail envoyé. Les données reprennent la fiche du notaire (bail, bien, propriétaire, locataire).
+ * E-mail court au notaire déjà assigné : où en est le dossier, et juste de quoi le reconnaître (le bien, le
+ * propriétaire, le locataire). Le détail est dans son espace. Même contenu pour l'aperçu et pour l'e-mail.
  */
-export interface NotaireUpdateGroup {
-  title: string;
-  sections: Array<{ title: string; hint?: string; rows: Array<{ label: string; value: string }> }>;
-}
-
 export interface NotaireUpdateContent {
   subject: string;
   preview: string;
@@ -16,9 +11,8 @@ export interface NotaireUpdateContent {
   complete: boolean;
   title: string;
   lead: string;
-  /** « 12 pièces déposées », « 3 à valider de votre côté ». */
-  status: string[];
-  groups: NotaireUpdateGroup[];
+  /** De quel dossier on parle : le bien, le propriétaire, le locataire. */
+  refs: Array<{ label: string; value: string }>;
   dossierUrl: string;
 }
 
@@ -28,37 +22,27 @@ export interface NotaireUpdateContent {
  */
 export function notaireUpdateContent(view: NotaireDossierView, baseUrl: string, awaited: string[] = []): NotaireUpdateContent {
   const missing = (view.review?.missing ?? 0) + awaited.length;
-  const toVerify = view.review?.toVerify ?? 0;
   const complete = missing === 0;
-  const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? "s" : ""}`;
-
-  const groups: NotaireUpdateGroup[] = [];
-  if (view.bail.length) groups.push({ title: "Le bail", sections: view.bail.map(({ title, rows }) => ({ title, rows })) });
-  if (view.property.length) groups.push({ title: "Le bien", sections: view.property.map(({ title, rows }) => ({ title, rows })) });
-  for (const party of view.parties) {
-    groups.push({
-      title: `${party.role === "OWNER" ? "Propriétaire" : "Locataire"} · ${party.name}`,
-      sections: party.sections.map(({ title, hint, rows }) => ({ title, hint, rows })),
-    });
-  }
-
-  const status = [
-    plural(view.documentCount, "pièce") + (view.documentCount > 1 ? " déposées" : " déposée"),
-    missing > 0 ? `${plural(missing, "pièce")} encore attendue${missing > 1 ? "s" : ""}${awaited.length ? ` (dont ${awaited.join(", ")})` : ""}` : null,
-    toVerify > 0 ? `${toVerify} à valider de votre côté` : null,
-  ].filter((line): line is string => !!line);
+  const owner = view.parties.filter((p) => p.role === "OWNER").map((p) => p.name).join(", ");
+  const tenant = view.parties.filter((p) => p.role === "TENANT").map((p) => p.name).join(", ");
+  const refs = [
+    { label: "Bien", value: view.address },
+    { label: "Propriétaire", value: owner },
+    { label: "Locataire", value: tenant },
+  ].filter((ref) => ref.value);
+  // Les pièces encore attendues, nommées quand on les connaît.
+  const what = awaited.length === missing ? awaited.join(", ") : `${missing} pièce${missing > 1 ? "s" : ""}`;
 
   return {
     subject: `${complete ? "Dossier complet" : "Dossier mis à jour"} : ${view.address}`,
-    preview: complete ? "Toutes les pièces et les informations sont réunies." : `Il manque encore ${plural(missing, "pièce")}.`,
+    preview: complete ? "Toutes les pièces et les informations sont réunies." : `Il manque encore : ${what}.`,
     address: view.address,
     complete,
     title: complete ? "Le dossier est complet" : "Le dossier a avancé",
     lead: complete
-      ? "Maître, toutes les pièces et les informations du dossier sont réunies. Vous pouvez préparer le bail. Voici le dossier en entier :"
-      : `Maître, le dossier a été mis à jour. Il manque encore ${plural(missing, "pièce")} : nous vous prévenons dès réception. Voici le dossier à ce jour :`,
-    status,
-    groups,
+      ? "Maître, toutes les pièces et les informations du dossier sont réunies. Vous pouvez préparer le bail."
+      : `Maître, le dossier a avancé. Il manque encore : ${what}. Nous vous prévenons dès réception.`,
+    refs,
     dossierUrl: `${baseUrl}/notaire/dossiers?dossierId=${view.assignmentId}`,
   };
 }

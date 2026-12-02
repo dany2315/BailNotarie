@@ -9,7 +9,6 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import {
   EditableEmailText,
   EmailPreviewButton,
-  EmailPreviewCard,
   EmailPreviewFrame,
   EmailPreviewSign,
   EmailPreviewText,
@@ -22,8 +21,8 @@ import { cn } from "@/lib/utils";
 type Draft = { notaire: { name: string | null; email: string }; content: NotaireUpdateContent };
 
 /**
- * Notaire déjà assigné : « Notifier le notaire » ouvre l'e-mail tel qu'il le recevra (tout le dossier : bail,
- * bien, propriétaire, locataire), avec un mot facultatif de l'équipe, puis l'envoie.
+ * Notaire déjà assigné : « Notifier le notaire » ouvre l'e-mail tel qu'il le recevra (où en est le dossier, et
+ * juste de quoi le reconnaître : le bien, le propriétaire, le locataire), avec un mot facultatif, puis l'envoie.
  */
 export function NotifyNotaireButton({ bailId, notaireName, className }: { bailId: string; notaireName?: string | null; className?: string }) {
   const router = useRouter();
@@ -89,8 +88,15 @@ export function NotifyNotaireButton({ bailId, notaireName, className }: { bailId
               >
                 <EmailPreviewTitle>{draft.content.title}</EmailPreviewTitle>
                 <EmailPreviewText>{draft.content.lead}</EmailPreviewText>
-                <EmailPreviewCard label={draft.content.complete ? "Dossier complet" : "Dossier en cours"}>{draft.content.status.join(" · ")}</EmailPreviewCard>
-                <div className="mb-[18px] mt-2">
+                <dl className="mb-[18px] overflow-hidden rounded-xl border border-slate-200 text-[14px]">
+                  {draft.content.refs.map((ref, i) => (
+                    <div key={ref.label} className={cn("grid grid-cols-[140px_minmax(0,1fr)]", i > 0 && "border-t border-slate-200")}>
+                      <dt className="bg-slate-50 px-3.5 py-2.5 font-bold text-slate-500">{ref.label}</dt>
+                      <dd className="break-words px-3.5 py-2.5 text-slate-900">{ref.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <div className="mb-[18px]">
                   <EditableEmailText
                     boxed
                     caption="Un mot de l'équipe (facultatif)"
@@ -101,31 +107,6 @@ export function NotifyNotaireButton({ bailId, notaireName, className }: { bailId
                     maxLength={1000}
                   />
                 </div>
-                {draft.content.groups.map((group) => (
-                  <div key={group.title} className="mb-4 flex flex-col gap-2">
-                    <p className="text-[15px] font-bold text-slate-900">{group.title}</p>
-                    {group.sections.map((section, index) => (
-                      <div key={index} className="flex flex-col gap-1.5">
-                        {group.sections.length > 1 && (
-                          <p className="text-[14px] font-bold text-slate-700">
-                            {section.title}
-                            {section.hint ? ` · ${section.hint}` : ""}
-                          </p>
-                        )}
-                        {section.rows.length > 0 && (
-                          <dl className="overflow-hidden rounded-xl border border-slate-200 text-[14px]">
-                            {section.rows.map((row, i) => (
-                              <div key={i} className={cn("grid grid-cols-[140px_minmax(0,1fr)]", i > 0 && "border-t border-slate-200")}>
-                                <dt className="bg-slate-50 px-3.5 py-2.5 font-bold text-slate-500">{row.label}</dt>
-                                <dd className="break-words px-3.5 py-2.5 text-slate-900">{row.value}</dd>
-                              </div>
-                            ))}
-                          </dl>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                ))}
                 <EmailPreviewButton>Ouvrir le dossier</EmailPreviewButton>
                 <EmailPreviewSign closing="Bien cordialement," />
               </EmailPreviewFrame>
