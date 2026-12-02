@@ -2,9 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { RotateCcw } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { ComplementRemindDialog } from "@/components/complements/complement-remind-dialog";
+import { QuickRemind } from "@/components/complements/complement-remind-dialog";
 import { REASON_LABELS, type ComplementReasonValue } from "@/lib/utils/complement";
 import type { StaffComplementItem } from "@/lib/actions/complement-requests";
 import { cn } from "@/lib/utils";
@@ -87,18 +85,9 @@ export function RuleTag({ tone, children }: { tone: "ok" | "warn" | "bad" | "neu
   );
 }
 
-/** « Relancer » d'une demande de pièces en attente : l'aperçu de l'e-mail de rappel, modifiable, avant l'envoi. */
+/** « Relancer » d'une demande en attente : ce qui a été fait et ce qui est attendu, puis le rappel prévu en un clic. */
 export function RemindRequestButton({ requestId, className }: { requestId: string; email?: string; className?: string }) {
-  const [open, setOpen] = React.useState(false);
-  return (
-    <>
-      <Button type="button" variant="outline" size="sm" className={cn("h-9 gap-1.5", className)} onClick={() => setOpen(true)}>
-        <RotateCcw className="size-3.5" />
-        Relancer
-      </Button>
-      {open && <ComplementRemindDialog requestId={requestId} open onOpenChange={setOpen} />}
-    </>
-  );
+  return <QuickRemind requestId={requestId} className={className} />;
 }
 
 const TIME_FORMAT = new Intl.DateTimeFormat("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" });

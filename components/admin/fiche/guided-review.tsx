@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ArrowLeft, ArrowRight, Check, ClipboardCheck, Play, Send, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ChevronRight, ClipboardCheck, Play, Send, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { ComplementComposer } from "@/components/complements/complement-composer";
@@ -215,30 +215,17 @@ export function GuidedReview({
       )}
       {step.kind === "relances" && (
         <div className="flex flex-col gap-3">
-          <p className="text-[14px] text-muted-foreground">Ce que le client n&apos;a pas encore envoyé. Relancez si besoin, puis continuez.</p>
-          {remind && <div className="rounded-xl border bg-card p-3.5">{remind}</div>}
-          {relances.map((relance) => (
-            <div key={relance.requestId} className="flex flex-col gap-2 rounded-xl border bg-card p-3.5">
-              <p className="text-[14.5px] font-semibold">
-                {relance.what} {WHO[relance.target]}
-              </p>
-              <p className="text-[13px] text-muted-foreground">
-                envoyée <Since iso={relance.createdAt} />
-                {relance.sentCount > 1 ? (
-                  <>
-                    {` · relancée ${relance.sentCount - 1} fois, dernière `}
-                    <Since iso={relance.lastSentAt} />
-                  </>
-                ) : null}
-              </p>
-              <ul className="flex flex-col gap-0.5 text-[13.5px]">
-                {relance.labels.map((itemLabel) => (
-                  <li key={itemLabel}>· {itemLabel}</li>
-                ))}
-              </ul>
-              <RemindRequestButton requestId={relance.requestId} email={relance.email} className="w-fit" />
-            </div>
-          ))}
+          <p className="text-[14px] text-muted-foreground">
+            Ce que le client n&apos;a pas encore envoyé. Cliquez sur une ligne pour le détail ; « Relancer » envoie le rappel prévu, sans rien réécrire.
+          </p>
+          {remind && <div className="rounded-xl border bg-card px-4 py-3">{remind}</div>}
+          {relances.length > 0 && (
+            <ul className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
+              {relances.map((relance) => (
+                <RelanceRow key={relance.requestId} relance={relance} />
+              ))}
+            </ul>
+          )}
         </div>
       )}
       {step.kind === "recap" && (
@@ -253,6 +240,52 @@ export function GuidedReview({
         />
       )}
     </StepSheet>
+  );
+}
+
+/** Une demande sans réponse : une ligne (quoi, à qui, ce qui a été fait), le détail au clic, « Relancer » à droite. */
+function RelanceRow({ relance }: { relance: RelanceInfo }) {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <li className="flex flex-col">
+      <div className="flex items-center gap-3 px-4 py-3">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+          className="flex min-w-0 flex-1 items-start gap-2.5 rounded-md text-left hover:opacity-80"
+        >
+          <ChevronRight className={cn("mt-1 size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} />
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <span className="text-[14.5px] font-semibold">
+              {relance.what} {WHO[relance.target]}
+            </span>
+            <span className="text-[12.5px] text-muted-foreground">
+              Demandée <Since iso={relance.createdAt} />
+              {relance.sentCount > 1 ? (
+                <>
+                  {` · relancée ${relance.sentCount - 1} fois, la dernière `}
+                  <Since iso={relance.lastSentAt} />
+                </>
+              ) : (
+                " · jamais relancée"
+              )}
+            </span>
+          </span>
+        </button>
+        <RemindRequestButton requestId={relance.requestId} email={relance.email} />
+      </div>
+      {open && (
+        <ul className="flex flex-col gap-1 border-t bg-muted/30 py-2.5 pl-[42px] pr-4 text-[13.5px]">
+          {relance.labels.map((itemLabel) => (
+            <li key={itemLabel} className="flex gap-1.5">
+              <span aria-hidden className="text-muted-foreground">·</span>
+              {itemLabel}
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
   );
 }
 

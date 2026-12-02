@@ -259,7 +259,9 @@ function ItemRow({
   locked,
   onDecide,
   dpe,
+  index,
 }: {
+  index: number;
   item: DiagnosticItemView;
   bailId: string;
   propertyId: string;
@@ -330,31 +332,62 @@ function ItemRow({
   // Bouton principal visible ; les autres dans « ⋯ » (sauf l'ajout de fichier, qui a besoin de son propre bouton).
   const [primary, ...others] = locked ? [] : item.actions;
   const dpeEditor =
-    dpe && !locked && !item.unverified ? <DpeEditor propertyId={propertyId} dpeClass={dpe.dpeClass} gesClass={dpe.gesClass} dpeDate={dpe.dpeDate} /> : null;
+    dpe && !locked && !item.unverified ? <DpeEditor propertyId={propertyId} dpeClass={dpe.dpeClass} gesClass={dpe.gesClass} dpeDate={dpe.dpeDate} link /> : null;
   const inline = others.filter((action) => action === "upload" || action === "erp");
   const menu = others.filter((action) => action === "conforme" || action === "na");
+  // Qui doit agir d'abord (manque, à contrôler), puis le statut : la couleur du numéro et de la valeur.
+  const tone = item.who === "owner" ? "bad" : item.who === "team" ? "warn" : item.status === "na" ? "muted" : "ok";
 
   return (
-    <li className="flex flex-col gap-2 py-2.5 @xl:flex-row @xl:items-start @xl:justify-between @xl:gap-4">
-      <div className="grid min-w-0 grid-cols-[18px_minmax(0,1fr)] gap-x-2">
-        <span className="mt-[3px] flex size-[18px] items-center justify-center">
-          {item.who === "owner" ? STATUS.missing.icon : item.who === "team" ? STATUS.check.icon : status.icon}
+    <li className="grid grid-cols-[22px_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 px-3.5 py-2.5">
+      <span
+        className={cn(
+          "mt-0.5 flex size-[22px] items-center justify-center rounded-full text-[11.5px] font-bold",
+          tone === "bad" && "bg-red-100 text-red-800",
+          tone === "warn" && "bg-amber-100 text-amber-900",
+          tone === "ok" && "bg-green-100 text-green-800",
+          tone === "muted" && "bg-muted text-muted-foreground",
+        )}
+        aria-hidden
+      >
+        {index}
+      </span>
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span className="flex flex-wrap items-center gap-x-1.5 text-[12px] text-muted-foreground">
+          {item.label}
+          <span
+            className={cn(
+              "font-semibold",
+              tone === "bad" && "text-red-700",
+              tone === "warn" && "text-amber-800",
+              tone === "ok" && "text-green-700",
+            )}
+          >
+            · {item.who === "owner" ? (item.status === "missing" ? "manquant" : "à remplacer") : item.who === "team" ? "à contrôler" : status.label.toLowerCase()}
+          </span>
         </span>
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-[14px] font-semibold">{item.label}</span>
-          {dpe && (dpe.dpeClass || dpe.dpeDate) && !item.unverified ? (
-            <span className="flex flex-col gap-1 text-[13.5px]">
-              <DpeSummary
-                dpeClass={dpe.dpeClass}
-                gesClass={dpe.gesClass}
-                dpeDate={dpe.dpeDate}
-                assessment={assessDpe(dpe.dpeClass, dpe.dpeDate, undefined, { commercial: dpe.commercial })}
-              />
-              {item.status !== "valid" && <span>{item.plain}</span>}
-            </span>
-          ) : (
-            <span className={cn("text-[13.5px]", item.who === "done" && "text-muted-foreground")}>{item.plain}</span>
-          )}
+        {dpe && (dpe.dpeClass || dpe.dpeDate) && !item.unverified ? (
+          <span className="flex flex-col gap-1 text-[14px]">
+            <DpeSummary
+              dpeClass={dpe.dpeClass}
+              gesClass={dpe.gesClass}
+              dpeDate={dpe.dpeDate}
+              assessment={assessDpe(dpe.dpeClass, dpe.dpeDate, undefined, { commercial: dpe.commercial })}
+            />
+            {item.status !== "valid" && <span className="font-semibold leading-snug">{item.plain}</span>}
+          </span>
+        ) : (
+          <span
+            className={cn(
+              "break-words text-[15px] font-semibold leading-snug",
+              tone === "bad" && "text-red-700",
+              tone === "warn" && "text-amber-900",
+              tone === "muted" && "font-medium text-muted-foreground",
+            )}
+          >
+            {item.plain}
+          </span>
+        )}
           {item.decision && (
             <span className="text-[12.5px] text-muted-foreground">
               Par {item.decision.byName || "l'équipe"} le {shortDay(item.decision.at)}
@@ -410,13 +443,13 @@ function ItemRow({
               {item.actions.includes("date") ? " : saisissez la date du diagnostic." : " : vérifiez-le, puis marquez conforme."}
             </span>
           )}
-        </div>
       </div>
-      {(primary || dpeEditor) && (
-        <div className="flex shrink-0 flex-wrap items-center gap-1.5 pl-[26px] @xl:pl-0">
-          {primary && button(primary, true)}
+      {/* « Corriger » du DPE à droite, comme les données d'une pièce d'identité ; les autres actions sous la ligne. */}
+      {dpeEditor ?? <span />}
+      {primary && (
+        <div className="col-start-2 col-end-4 flex flex-wrap items-center gap-1.5">
+          {button(primary, true)}
           {inline.map((action) => button(action, false))}
-          {dpeEditor}
           {menu.length > 0 && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -491,13 +524,13 @@ export function DiagnosticsPanel({
 
   const noFiles = state.files.length === 0;
   const { toAsk, toControl } = state.counts;
-  // Le détail est dans les titres des groupes : en tête, seulement « tout est en ordre ».
-  const summary =
-    state.items.length > 0 && toAsk + toControl === 0 ? { text: "Tous les diagnostics sont en ordre", className: "text-green-800" } : null;
-  const done = state.items.filter((item) => item.who === "done");
-  const row = (item: DiagnosticItemView) => (
+  // Une seule liste numérotée, comme les données d'une pièce d'identité : d'abord ce qui manque, puis ce qui
+  // est à contrôler, puis ce qui est en ordre. La ligne 1 : les réponses du propriétaire (installations).
+  const ordered = [...GROUPS.flatMap((group) => state.items.filter((item) => item.who === group.who)), ...state.items.filter((item) => item.who === "done")];
+  const row = (item: DiagnosticItemView, index: number) => (
     <ItemRow
       key={item.id}
+      index={index + 2}
       item={item}
       bailId={bailId}
       propertyId={propertyId}
@@ -516,8 +549,16 @@ export function DiagnosticsPanel({
 
   return (
     <div className="@container flex flex-col gap-2 whitespace-normal">
-      {summary && <span className={cn("text-[14px] font-semibold", summary.className)}>{summary.text}</span>}
-      <InstallationsEditor propertyId={propertyId} installations={state.installations} locked={locked} />
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+        <p className="text-[12px] font-bold uppercase tracking-[0.07em] text-muted-foreground">Lecture des diagnostics</p>
+        {state.items.length > 0 && (
+          <span className={cn("text-[12.5px] font-semibold", toAsk + toControl === 0 ? "text-green-700" : toAsk > 0 ? "text-red-700" : "text-amber-800")}>
+            {toAsk + toControl === 0
+              ? "✓ Tout est en ordre"
+              : [toAsk ? `${toAsk} à demander au propriétaire` : null, toControl ? `${toControl} à contrôler` : null].filter(Boolean).join(" · ")}
+          </span>
+        )}
+      </div>
 
       {noFiles ? (
         <p className="text-[13px] text-muted-foreground">
@@ -547,29 +588,10 @@ export function DiagnosticsPanel({
         </p>
       ) : null}
 
-      {GROUPS.map((group) => {
-        const items = state.items.filter((item) => item.who === group.who);
-        if (items.length === 0) return null;
-        return (
-          <section key={group.who} className="flex flex-col gap-1">
-            <h4 className={cn("text-[13.5px] font-semibold", group.className)}>
-              {group.title} ({items.length})
-            </h4>
-            <ul className="flex flex-col divide-y rounded-lg border bg-background px-3">{items.map(row)}</ul>
-          </section>
-        );
-      })}
-
-      {/* En ordre ou non exigé : repliés quand il reste quelque chose à faire, pour ne montrer que l'utile. */}
-      {done.length > 0 && (
-        <details className="group" open={toAsk + toControl === 0}>
-          <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[13px] font-semibold text-green-800">
-            <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" />
-            {done.length} en ordre ou non exigé{done.length > 1 ? "s" : ""}
-          </summary>
-          <ul className="mt-1 flex flex-col divide-y rounded-lg border bg-background px-3">{done.map(row)}</ul>
-        </details>
-      )}
+      <ol className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
+        <InstallationsEditor propertyId={propertyId} installations={state.installations} locked={locked} row={1} />
+        {ordered.map(row)}
+      </ol>
 
       {state.items.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

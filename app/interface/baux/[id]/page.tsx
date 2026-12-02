@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ArrowUpRight, BellRing, Check, CreditCard, Euro, FileUp, Lock, MessageSquarePlus, ShieldCheck, Trash2, UserPlus, X } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, BellRing, Check, ChevronDown, CreditCard, Euro, FileUp, Lock, MessageSquarePlus, ShieldCheck, Trash2, UserPlus, X } from "lucide-react";
 import { BailStatus, CompletionStatus, DocumentKind } from "@prisma/client";
 import { getLease, getBailMissingData } from "@/lib/actions/leases";
 import { getDocuments } from "@/lib/actions/documents";
@@ -13,7 +13,7 @@ import { BailMoreMenu } from "@/components/leases/bail-more-menu";
 import { SendToNotaryButton } from "@/components/leases/send-to-notary-dialog";
 import { RemindButton, ReminderSummary } from "@/components/reminders/remind-button";
 import { getReminderPanel, type ReminderPanel } from "@/lib/actions/reminders";
-import { getBailComplementRequests, getMissingFieldCounts } from "@/lib/actions/complement-requests";
+import { getBailComplementHistory, getBailComplementRequests, getMissingFieldCounts } from "@/lib/actions/complement-requests";
 import { complementCountLabel } from "@/lib/utils/complement";
 import { ComplementRequestsPanel } from "@/components/complements/complement-requests-panel";
 import { AskFieldsButton, ComplementRequestButton } from "@/components/complements/complement-composer";
@@ -56,7 +56,8 @@ import { PropertyDetailsEditor, PropertyFurnitureEditor } from "@/components/adm
 import { commercialComplianceRules, commercialDepositWarning, type RuleTone, type RuleView } from "@/lib/utils/commercial-compliance";
 import { asksBoughtDuringMarriage, commercialPaymentText, commercialTermsToForm, commercialVatText, complexTypeValue } from "@/lib/utils/commercial-terms";
 import { CommercialTermsInline, EditTermsLink } from "@/components/admin/commercial-terms-editor";
-import { FicheAutoRefresh, FicheProvider, RemindRequestButton, RuleTag, Since, type FicheClaim } from "@/components/admin/fiche/fiche-context";
+import { ClaimTag, FicheAutoRefresh, FicheProvider, RemindRequestButton, RuleTag, Since, type FicheClaim } from "@/components/admin/fiche/fiche-context";
+import { DataGroup, DataRow, DataSection } from "@/components/admin/fiche/data-card";
 import { ContactCard } from "@/components/admin/fiche/contact-card";
 import { PiecesSection, type PieceGroup } from "@/components/admin/fiche/pieces-section";
 import { StartReviewButton } from "@/components/admin/fiche/guided-review";
@@ -157,6 +158,9 @@ function partyDisplayName(party: any): string {
 }
 
 /** Ligne « libellé : valeur » des encadrés de la colonne et des détails. */
+/** Une donnée affichée dans « Le bien » et « Le bail » (présentation de l'espace notaire). */
+type DataLine = { label: string; value: string | null | undefined | false; missing?: boolean };
+
 function KV({ label, children }: { label: string; children: ReactNode }) {
   return (
     <>
@@ -319,10 +323,11 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
     getBailFollowUp(lease.id),
     prisma.bailVerificationCheck.findMany({ where: { bailId: lease.id }, select: { pointKey: true } }),
   ]);
-  const [reminderPanel, complementRequests, missingFieldCounts] = await Promise.all([
+  const [reminderPanel, complementRequests, missingFieldCounts, complementHistory] = await Promise.all([
     getReminderPanel(lease.id),
     getBailComplementRequests(lease.id),
     getMissingFieldCounts(lease.id),
+    getBailComplementHistory(lease.id),
   ]);
   const verifiedKeys = new Set(verificationChecks.map((c) => c.pointKey));
   // Vérification déjà commencée par l'équipe : un point validé, ou une demande de pièces en cours.
@@ -398,6 +403,12 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
       key: pointKey("bail:type", [lease.bailType, lease.bailFamily, lease.effectiveDate, lease.endDate]),
       label: "Type et durée",
       missing: ["effectiveDate"].filter((f) => bailMissing.has(f)),
+      rows: [
+        { label: "Type de bail", value: BAIL_TYPE_LABELS[lease.bailType] || lease.bailType },
+        { label: "Usage", value: BAIL_FAMILY_LABELS[lease.bailFamily] || lease.bailFamily },
+        { label: "Prise d'effet", value: lease.effectiveDate ? formatDate(lease.effectiveDate) : null, missing: bailMissing.has("effectiveDate") },
+        ...(lease.endDate ? [{ label: "Fin", value: formatDate(lease.endDate) }] : []),
+      ] as DataLine[],
       fields: [
         { field: "bailType", label: "Type de bail", value: lease.bailType },
         { field: "bailFamily", label: "Usage", value: lease.bailFamily },
@@ -414,6 +425,22 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
       key: pointKey("bail:loyer", [lease.rentAmount, lease.monthlyCharges, lease.paymentDay]),
       label: "Loyer et charges",
       missing: ["rentAmount", "paymentDay"].filter((f) => bailMissing.has(f)),
+      rows: (isCommercial
+        ? [
+            {
+              label: "Loyer hors taxes et hors charges",
+              value: lease.rentAmount > 0 ? `${formatCurrency(lease.rentAmount)} par mois · ${formatCurrency(lease.rentAmount * 12)} par an` : null,
+              missing: bailMissing.has("rentAmount"),
+            },
+            { label: "Provision pour charges", value: `${formatCurrency(lease.monthlyCharges)} par mois` },
+            { label: "Paiement", value: commercialPaymentText((lease as any).commercialTerms, lease.paymentDay) || null, missing: bailMissing.has("paymentDay") },
+            ...(commercialVatText((lease as any).commercialTerms) ? [{ label: "TVA", value: commercialVatText((lease as any).commercialTerms) }] : []),
+          ]
+        : [
+            { label: "Loyer hors charges", value: lease.rentAmount > 0 ? `${formatCurrency(lease.rentAmount)} par mois` : null, missing: bailMissing.has("rentAmount") },
+            { label: "Charges", value: `${formatCurrency(lease.monthlyCharges)} par mois` },
+            { label: "Paiement", value: lease.paymentDay ? `Le ${lease.paymentDay} de chaque mois` : null, missing: bailMissing.has("paymentDay") },
+          ]) as DataLine[],
       fields: [
         { field: "rentAmount", label: isCommercial ? "Loyer mensuel hors taxes et hors charges" : "Loyer hors charges", value: lease.rentAmount > 0 ? String(lease.rentAmount) : "", missing: bailMissing.has("rentAmount") },
         { field: "monthlyCharges", label: isCommercial ? "Provision mensuelle pour charges" : "Charges mensuelles", value: String(lease.monthlyCharges ?? 0) },
@@ -442,6 +469,13 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
       key: pointKey("bail:depot", [lease.securityDeposit, lease.rentAmount, lease.bailType]),
       label: "Dépôt de garantie",
       missing: ["securityDeposit"].filter((f) => bailMissing.has(f)),
+      rows: [
+        {
+          label: "Montant",
+          value: `${formatCurrency(lease.securityDeposit)}${months !== null ? ` · ${String(months).replace(".", ",")} mois de loyer hors charges` : ""}`,
+          missing: bailMissing.has("securityDeposit"),
+        },
+      ] as DataLine[],
       fields: [
         {
           field: "securityDeposit",
@@ -990,7 +1024,9 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
       ),
     });
   }
-  if (!pastVerification && diagnosticState && diagnosticState.counts.toAsk + diagnosticState.counts.toControl > 0) {
+  // Jusqu'à la signature : un diagnostic encore manquant (demande acceptée mais mauvaise pièce, par exemple)
+  // reste dans « À faire », même une fois le dossier chez le notaire.
+  if (!teamFrozen && diagnosticState && diagnosticState.counts.toAsk + diagnosticState.counts.toControl > 0) {
     todoRows.push({
       key: "diagnostics",
       tone: "action",
@@ -1442,6 +1478,41 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   const receivedCount = complementRequests.reduce((n, r) => n + r.items.filter((item) => item.status === "PROVIDED").length, 0);
   const waitingCount = complementRequests.reduce((n, r) => n + r.items.filter((item) => item.status === "PENDING").length, 0);
 
+  // « Le bien » : une ligne par donnée, comme dans l'espace notaire.
+  const propertyMissing = new Set(missingData?.property?.missingFields ?? []);
+  const propertyRows: DataLine[] = property
+    ? [
+        { label: "Adresse", value: property.fullAddress, missing: propertyMissing.has("fullAddress") },
+        ...(property.label ? [{ label: "Désignation", value: property.label }] : []),
+        { label: "Type", value: property.type && (PROPERTY_TYPE_LABELS[property.type] || property.type), missing: propertyMissing.has("type") },
+        { label: "Surface", value: surface ? formatSurface(surface) : null, missing: propertyMissing.has("surfaceM2") },
+        {
+          label: "Régime juridique",
+          value: property.legalStatus && (LEGAL_STATUS_LABELS[property.legalStatus] || property.legalStatus),
+          missing: propertyMissing.has("legalStatus"),
+        },
+        { label: "Occupation", value: property.status === "LOUER" ? "Loué" : "Non loué" },
+        ...(property.legalStatus === "CO_PROPRIETE"
+          ? [{ label: "Syndic", value: [property.syndicName, property.syndicEmail, property.syndicPhone].filter(Boolean).join(" · ") || null }]
+          : []),
+        ...(property.legalStatus === "LOTISSEMENT" && property.subdivisionOver10Years
+          ? [{ label: "Lotissement", value: SUBDIVISION_AGE_LABELS[property.subdivisionOver10Years] ?? null }]
+          : []),
+        ...(property.inShoppingCenter
+          ? [
+              {
+                label: "Situation",
+                value:
+                  property.complexType === "ESTATE_COMPLEX"
+                    ? "Dans un ensemble immobilier (parc d'activités, association syndicale…)"
+                    : "Dans un centre commercial",
+              },
+            ]
+          : []),
+        ...(property.outbuildings ? [{ label: "Dépendances", value: property.outbuildings }] : []),
+      ]
+    : [];
+
   return (
     <FicheProvider claims={claims}>
     <FicheAutoRefresh />
@@ -1754,7 +1825,8 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
             verifiedKeys={verifiedKeys}
             locked={ownerLocked}
             formNote={formNote(ownerIntake)}
-            complement={pastVerification ? undefined : { bailId: lease.id, target: "OWNER", commercial: isCommercial }}
+            dataLocked={teamFrozen}
+            complement={teamFrozen ? undefined : { bailId: lease.id, target: "OWNER", commercial: isCommercial }}
           />
           <PartyCheckSection
             id="bloc-locataire"
@@ -1766,215 +1838,184 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
             verifiedKeys={verifiedKeys}
             locked={tenantLocked}
             formNote={formNote(tenantIntake)}
-            complement={pastVerification ? undefined : { bailId: lease.id, target: "TENANT", commercial: isCommercial }}
+            dataLocked={teamFrozen}
+            complement={teamFrozen ? undefined : { bailId: lease.id, target: "TENANT", commercial: isCommercial }}
             emptyAction={pastVerification ? undefined : <TenantCreateButton bailId={lease.id} variant="default" className="h-10" />}
             emptyHint="Ajoutez-le si le propriétaire vous l'a communiqué : il recevra son formulaire par e-mail. Sinon, relancez le propriétaire avec le bouton en haut de la fiche."
           />
 
-          {/* Le bien */}
-          <CheckSection
+          {/* Le bien : une ligne par donnée (présentation de l'espace notaire), modifiable jusqu'à la signature. */}
+          <DataSection
             id="bloc-bien"
-            number={3}
             title="Le bien"
             subtitle={
               property ? (
-                <>
-                  {[
-                    property.type && (PROPERTY_TYPE_LABELS[property.type] || property.type),
-                    property.legalStatus && (LEGAL_STATUS_LABELS[property.legalStatus] || property.legalStatus).toLowerCase(),
-                    surface && formatSurface(surface),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}{" "}
-                  <Link href={`/interface/properties/${property.id}`} className="ml-1 inline-flex items-center gap-0.5 font-medium text-primary hover:underline">
-                    Fiche du bien
-                    <ArrowUpRight className="size-3.5" />
-                  </Link>
-                </>
+                <Link href={`/interface/properties/${property.id}`} className="inline-flex items-center gap-0.5 font-medium text-primary hover:underline">
+                  Fiche du bien
+                  <ArrowUpRight className="size-3.5" />
+                </Link>
               ) : (
                 "Aucun bien associé"
               )
             }
-            headerRight={
-              // Description exigée par le formulaire, pièces dans « Pièces du dossier » : seul un manque est signalé ici.
+            actions={
               property ? (
                 <>
                   {propertyDescMissing && <StateChip tone="missing">Information manquante</StateChip>}
-                  {owner && !propertyLocked && (
+                  {owner && !teamFrozen && (
                     <ComplementRequestButton bailId={lease.id} target="OWNER" label="Demander" icon={<MessageSquarePlus className="size-4" />} />
                   )}
                 </>
               ) : undefined
             }
-            footer={
-              property &&
-              !isCommercial && (
-                <div className="flex flex-col gap-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-sm font-semibold">Équipements du meublé</span>
-                    <span className="flex items-center gap-2">
-                      <StateChip tone={isMeuble ? (furniturePresent === FURNITURE.length ? "ok" : "missing") : "neutral"}>
-                        {isMeuble ? `${furniturePresent} / ${FURNITURE.length} présents` : "Non concerné · bail nu"}
-                      </StateChip>
-                      {!propertyLocked && (
+          >
+            {property ? (
+              <>
+                <DataGroup
+                  title="Le logement"
+                  note={propertyMissing.size > 0 ? `Manquant : ${[...propertyMissing].map((f) => (f === "fullAddress" ? "adresse" : f)).join(", ")}` : undefined}
+                  tags={propertyClaimKeys.length > 0 ? <ClaimTag keys={propertyClaimKeys} /> : undefined}
+                  actions={
+                    !teamFrozen && (
+                      <>
+                        {propertyDescMissing && owner && (
+                          <AskFieldsButton
+                            bailId={lease.id}
+                            target="OWNER"
+                            scope="property"
+                            targetId={property.id}
+                            fields={missingData?.property?.missingFields ?? []}
+                            commercial={isCommercial}
+                          />
+                        )}
+                        <PropertyDetailsEditor
+                          propertyId={property.id}
+                          missing={propertyDescMissing}
+                          commercial={isCommercial}
+                          values={{
+                            label: property.label,
+                            fullAddress: property.fullAddress,
+                            type: property.type,
+                            surfaceM2: surface,
+                            legalStatus: property.legalStatus,
+                            syndicName: property.syndicName,
+                            syndicEmail: property.syndicEmail,
+                            syndicPhone: property.syndicPhone,
+                            subdivisionOver10Years: property.subdivisionOver10Years,
+                            complexType: complexTypeValue(property.inShoppingCenter, property.complexType),
+                            outbuildings: property.outbuildings,
+                          }}
+                        />
+                      </>
+                    )
+                  }
+                >
+                  {propertyRows.map((row) => (
+                    <DataRow key={row.label} label={row.label} value={row.value || null} missing={row.missing} />
+                  ))}
+                </DataGroup>
+                {!isCommercial && (
+                  <DataGroup
+                    title="Équipements du meublé"
+                    tags={
+                      <RuleTag tone={isMeuble ? (furniturePresent === FURNITURE.length ? "ok" : "bad") : "neutral"}>
+                        {isMeuble
+                          ? furniturePresent === FURNITURE.length
+                            ? `✓ ${furniturePresent} / ${FURNITURE.length} présents`
+                            : `${FURNITURE.length - furniturePresent} non coché${FURNITURE.length - furniturePresent > 1 ? "s" : ""} sur ${FURNITURE.length}`
+                          : "Non concerné · bail nu"}
+                      </RuleTag>
+                    }
+                    actions={
+                      !teamFrozen && (
                         <PropertyFurnitureEditor
                           propertyId={property.id}
                           items={FURNITURE.map((item) => ({ key: item.key, label: item.label, present: !!property[item.key] }))}
                         />
-                      )}
-                    </span>
-                  </div>
-                  <ul className="grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-x-3.5 gap-y-1.5">
-                    {FURNITURE.map((item) => {
-                      const ok = !!property[item.key];
-                      return (
-                        <li
-                          key={item.key}
-                          className={cn("flex items-center gap-1.5 text-[13px]", isMeuble ? (ok ? "" : "text-red-700") : "text-muted-foreground")}
-                        >
-                          {isMeuble &&
-                            (ok ? (
-                              <Check className="size-3.5 shrink-0 text-green-700" strokeWidth={3} aria-label="présent" />
-                            ) : (
-                              <X className="size-3.5 shrink-0" aria-label="absent" />
-                            ))}
-                          {item.label}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              )
-            }
-          >
-            {property ? (
-              <>
-                <CheckList>
-                  <CheckPoint
-                    state={propertyDescMissing ? "missing" : "info"}
-                    label="Adresse et description"
-                    claimKeys={propertyClaimKeys}
-                    note={
-                      missingData?.property?.missingFields.length
-                        ? `Manquant : ${missingData.property.missingFields.map((f) => (f === "fullAddress" ? "adresse" : f)).join(", ")}`
-                        : null
-                    }
-                    actions={
-                      !propertyLocked && (
-                        <>
-                          {propertyDescMissing && owner && (
-                            <AskFieldsButton
-                              bailId={lease.id}
-                              target="OWNER"
-                              scope="property"
-                              targetId={property.id}
-                              fields={missingData?.property?.missingFields ?? []}
-                              commercial={isCommercial}
-                            />
-                          )}
-                          <PropertyDetailsEditor
-                            propertyId={property.id}
-                            missing={propertyDescMissing}
-                            commercial={isCommercial}
-                            values={{
-                              label: property.label,
-                              fullAddress: property.fullAddress,
-                              type: property.type,
-                              surfaceM2: surface,
-                              legalStatus: property.legalStatus,
-                              syndicName: property.syndicName,
-                              syndicEmail: property.syndicEmail,
-                              syndicPhone: property.syndicPhone,
-                              subdivisionOver10Years: property.subdivisionOver10Years,
-                              complexType: complexTypeValue(property.inShoppingCenter, property.complexType),
-                              outbuildings: property.outbuildings,
-                            }}
-                          />
-                        </>
                       )
                     }
                   >
-                    {[
-                      [property.fullAddress, property.label && `« ${property.label} »`].filter(Boolean).join(" · "),
-                      [
-                        property.type && (PROPERTY_TYPE_LABELS[property.type] || property.type),
-                        surface && formatSurface(surface),
-                        property.legalStatus && (LEGAL_STATUS_LABELS[property.legalStatus] || property.legalStatus),
-                        property.status === "LOUER" ? "loué" : "non loué",
-                      ]
-                        .filter(Boolean)
-                        .join(" · "),
-                      property.legalStatus === "CO_PROPRIETE" && property.syndicName
-                        ? `Syndic : ${[property.syndicName, property.syndicEmail, property.syndicPhone].filter(Boolean).join(" · ")}`
-                        : null,
-                      property.legalStatus === "LOTISSEMENT" && property.subdivisionOver10Years
-                        ? SUBDIVISION_AGE_LABELS[property.subdivisionOver10Years] ?? null
-                        : null,
-                      property.inShoppingCenter
-                        ? property.complexType === "ESTATE_COMPLEX"
-                          ? "Dans un ensemble immobilier (parc d'activités, association syndicale…)"
-                          : "Dans un centre commercial"
-                        : null,
-                      property.outbuildings ? `Dépendances : ${property.outbuildings}` : null,
-                    ]
-                      .filter(Boolean)
-                      .join("\n")}
-                  </CheckPoint>
-                </CheckList>
+                    {isMeuble && (
+                      <ul className="grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-x-3.5 gap-y-1 px-5 py-1.5">
+                        {FURNITURE.map((item) => {
+                          const ok = !!property[item.key];
+                          return (
+                            <li key={item.key} className={cn("flex items-center gap-1.5 text-[13px]", ok ? "" : "font-medium text-red-700")}>
+                              {ok ? (
+                                <Check className="size-3.5 shrink-0 text-green-700" strokeWidth={3} aria-label="présent" />
+                              ) : (
+                                <X className="size-3.5 shrink-0" aria-label="absent" />
+                              )}
+                              {item.label}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </DataGroup>
+                )}
               </>
             ) : (
-              <p className="px-5 py-4 text-sm text-muted-foreground">Aucun bien associé à ce dossier.</p>
+              <p className="px-5 py-3 text-sm text-muted-foreground">Aucun bien associé à ce dossier.</p>
             )}
-          </CheckSection>
+          </DataSection>
 
-          {/* Le bail */}
-          <CheckSection
+          {/* Le bail : conditions saisies par le propriétaire, une ligne par donnée, puis les contrôles légaux. */}
+          <DataSection
             id="bloc-bail"
-            number={4}
             title="Le bail"
             subtitle="Conditions saisies par le propriétaire"
-            headerRight={
+            actions={
               <>
                 {(bailAndRules.missing > 0 || bailAndRules.pendingKeys.length > 0) && (
                   <StateChip tone={summaryChip(bailAndRules).tone}>{summaryChip(bailAndRules).label}</StateChip>
                 )}
                 {!bailLocked && <ValidateAllButton bailId={lease.id} pointKeys={bailAndRules.pendingKeys} />}
-                {owner && !bailLocked && (
+                {owner && !teamFrozen && (
                   <ComplementRequestButton bailId={lease.id} target="OWNER" label="Demander" icon={<MessageSquarePlus className="size-4" />} />
                 )}
               </>
             }
           >
-            <CheckList>
-              {bailPoints.map((point) => {
-                const missing = point.missing.length > 0;
-                const verified = !missing && isVerified(point.key, bailLocked);
-                return (
-                  <CheckPoint
-                    key={point.key}
-                    tags={point.label === "Loyer et charges" ? rentTags : point.label === "Dépôt de garantie" ? depositTags : undefined}
-                    claimKeys={bailClaimKeys(point.fields.map((f) => f.field))}
-                    state={missing ? "missing" : "info"}
-                    label={point.label}
-                    note={missing ? `Manquant : ${point.missing.map((f) => (BAIL_FIELD_LABELS[f] || f).toLowerCase()).join(", ")}` : null}
-                    actions={
-                      !bailLocked && (
-                        <>
-                          {missing && owner && (
-                            <AskFieldsButton bailId={lease.id} target="OWNER" scope="bail" targetId={lease.id} fields={point.missing} commercial={isCommercial} />
-                          )}
-                          <BailTermsEditor bailId={lease.id} title={point.label} fields={point.fields} />
-                        </>
-                      )
-                    }
-                  >
-                    {point.text.filter(Boolean).join("\n")}
-                  </CheckPoint>
-                );
-              })}
-              {legalChecks}
-            </CheckList>
-          </CheckSection>
+            {bailPoints.map((point) => {
+              const missing = point.missing.length > 0;
+              const tags = point.label === "Loyer et charges" ? rentTags : point.label === "Dépôt de garantie" ? depositTags : null;
+              return (
+                <DataGroup
+                  key={point.key}
+                  title={point.label}
+                  note={missing ? `Manquant : ${point.missing.map((f) => (BAIL_FIELD_LABELS[f] || f).toLowerCase()).join(", ")}` : undefined}
+                  tags={
+                    <>
+                      {tags}
+                      <ClaimTag keys={bailClaimKeys(point.fields.map((f) => f.field))} />
+                    </>
+                  }
+                  actions={
+                    !teamFrozen && (
+                      <>
+                        {missing && owner && (
+                          <AskFieldsButton bailId={lease.id} target="OWNER" scope="bail" targetId={lease.id} fields={point.missing} commercial={isCommercial} />
+                        )}
+                        <BailTermsEditor bailId={lease.id} title={point.label} fields={point.fields} />
+                      </>
+                    )
+                  }
+                >
+                  {point.rows.map((row) => (
+                    <DataRow key={row.label} label={row.label} value={row.value || null} missing={row.missing} />
+                  ))}
+                </DataGroup>
+              );
+            })}
+            {(!isCommercial || rulesStates.some((st) => !movedRuleKeys.has(st.key))) && (
+              <DataGroup title="Contrôles légaux">
+                <div className="mt-1 border-t">
+                  <CheckList>{legalChecks}</CheckList>
+                </div>
+              </DataGroup>
+            )}
+          </DataSection>
 
           {isCommercial && (
             <CheckSection
@@ -1998,18 +2039,34 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
 
 
 
-          {complementRequests.length > 0 && (
+          {complementRequests.length + complementHistory.length > 0 && (
             <details id="demandes" open={receivedCount > 0} className="group scroll-mt-64 overflow-hidden rounded-xl border bg-card">
               <summary className="flex min-h-14 cursor-pointer list-none flex-wrap items-center justify-between gap-x-3 gap-y-1 px-5 py-3 text-[15px] font-semibold">
-                Demandes de pièces
+                Demandes au client
                 <span className="text-[13px] font-medium text-muted-foreground">
-                  {[receivedCount ? `${receivedCount} reçue${receivedCount > 1 ? "s" : ""} à contrôler` : null, waitingCount ? `${waitingCount} en attente` : null]
+                  {[
+                    receivedCount ? `${receivedCount} reçue${receivedCount > 1 ? "s" : ""} à contrôler` : null,
+                    waitingCount ? `${waitingCount} en attente` : null,
+                    complementHistory.length ? `${complementHistory.length} terminée${complementHistory.length > 1 ? "s" : ""}` : null,
+                  ]
                     .filter(Boolean)
                     .join(" · ")}
                 </span>
               </summary>
               <div className="flex flex-col gap-4 px-4 pb-4">
-                <ComplementRequestsPanel requests={complementRequests} locked={teamFrozen} lockNotaire canArchive />
+                {complementRequests.length > 0 && <ComplementRequestsPanel requests={complementRequests} locked={teamFrozen} lockNotaire canArchive />}
+                {/* Demandes terminées : gardées ici, repliées, pour voir ce qui a été demandé et accepté. */}
+                {complementHistory.length > 0 && (
+                  <details className="group/done flex flex-col" open={complementRequests.length === 0}>
+                    <summary className="flex cursor-pointer list-none items-center gap-1.5 px-1 py-1 text-[13.5px] font-semibold text-muted-foreground hover:text-foreground">
+                      <ChevronDown className="size-4 transition-transform group-open/done:rotate-180" />
+                      Demandes terminées ({complementHistory.length})
+                    </summary>
+                    <div className="mt-3 flex flex-col gap-4">
+                      <ComplementRequestsPanel requests={complementHistory} locked />
+                    </div>
+                  </details>
+                )}
               </div>
             </details>
           )}

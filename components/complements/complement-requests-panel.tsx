@@ -18,9 +18,92 @@ import {
 } from "@/lib/actions/complement-requests";
 import { COMPLEMENT_NOTE_MAX, FIELD_REDO_REASONS, REASON_LABELS, REDO_REASONS, type ComplementReasonValue } from "@/lib/utils/complement";
 import { cn } from "@/lib/utils";
-import { ComplementRemindDialog } from "@/components/complements/complement-remind-dialog";
+import { QuickRemind } from "@/components/complements/complement-remind-dialog";
+import { PieceThumb } from "@/components/admin/fiche/piece-thumb";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 const fmtDay = (iso: string) => new Date(iso).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", timeZone: "Europe/Paris" });
+
+/** Pour chaque ancien fichier : remplacé par la nouvelle pièce (corbeille du dossier) ou gardé. */
+type OldFileChoice = Record<string, "replace" | "keep">;
+type ReplaceableDoc = StaffComplementItem["replaceable"][number];
+const REPLACE_HINT = "Remplacée, l'ancienne pièce va dans la corbeille du dossier : rien n'est effacé, vous pourrez la rouvrir.";
+const allChosen = (docs: ReplaceableDoc[], choice: OldFileChoice) => docs.every((doc) => !!choice[doc.id]);
+const toReplace = (choice: OldFileChoice) => Object.entries(choice).filter(([, value]) => value === "replace").map(([id]) => id);
+
+/** L'ancien fichier en miniature (clic : l'ouvrir), avec sa date. */
+function OldFileLine({ doc, kind, index }: { doc: ReplaceableDoc; kind: string; index?: number }) {
+  return (
+    <span className="flex min-w-0 flex-1 items-center gap-3">
+      <DocumentViewer
+        document={{ id: doc.id, kind, fileKey: doc.fileKey, mimeType: doc.mimeType, label: doc.label } as any}
+        documentKindLabels={documentKindLabels}
+      >
+        <button
+          type="button"
+          className="relative block h-[52px] w-[40px] shrink-0 overflow-hidden rounded-md border bg-muted/40 hover:ring-2 hover:ring-primary/40"
+          aria-label="Voir l'ancien fichier"
+        >
+          <PieceThumb doc={doc as any} width={40} className="size-full" />
+        </button>
+      </DocumentViewer>
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate text-[13.5px] font-semibold">Ancien fichier{index != null ? ` ${index + 1}` : ""}</span>
+        <span className="truncate text-[12.5px] text-muted-foreground">
+          reçu le {fmtDay(doc.createdAt)}
+          {doc.suggested ? " · celui qui a été redemandé" : ""}
+        </span>
+      </span>
+    </span>
+  );
+}
+
+/** Plusieurs anciens fichiers : « Remplacer » ou « Garder » pour chacun, rien de choisi d'avance. */
+function OldFilesChoice({
+  docs,
+  kind,
+  value,
+  onChange,
+  disabled,
+}: {
+  docs: ReplaceableDoc[];
+  kind: string;
+  value: OldFileChoice;
+  onChange: React.Dispatch<React.SetStateAction<OldFileChoice>>;
+  disabled?: boolean;
+}) {
+  return (
+    <ul className="flex flex-col divide-y rounded-lg border">
+      {docs.map((doc, index) => (
+        <li key={doc.id} className="flex flex-wrap items-center gap-3 px-3 py-2">
+          <OldFileLine doc={doc} kind={kind} index={docs.length > 1 ? index : undefined} />
+          <span role="radiogroup" aria-label="Que faire de ce fichier" className="flex shrink-0 rounded-lg border bg-muted/40 p-0.5">
+            {(["replace", "keep"] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                role="radio"
+                aria-checked={value[doc.id] === option}
+                disabled={disabled}
+                onClick={() => onChange((current) => ({ ...current, [doc.id]: option }))}
+                className={cn(
+                  "h-8 rounded-md px-3 text-[13px] font-semibold transition-colors",
+                  value[doc.id] === option
+                    ? option === "replace"
+                      ? "bg-primary text-primary-foreground shadow-sm"
+                      : "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {option === "replace" ? "Remplacer" : "Garder"}
+              </button>
+            ))}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 type FieldConflict = Array<{ label: string; before: string; after: string }>;
 
@@ -104,7 +187,12 @@ function RequestCard({
   const router = useRouter();
   const [busy, setBusy] = React.useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = React.useState(false);
-  const [reminding, setReminding] = React.useState(false);
+  // « Tout accepter » : les nouvelles pièces qui ont d'anciens fichiers passent d'abord par le choix « Remplacer / Garder ».
+  const [acceptingAll, setAcceptingAll] = React.useState(false);
+  const [choices, setChoices] = React.useState<OldFileChoice>({});
+  const withOldFiles = canArchive
+    ? request.items.filter((item) => item.status === "PROVIDED" && item.type !== "FIELD" && item.replaceable.length > 0)
+    : [];
   const toReview = request.items.filter((item) => item.status === "PROVIDED").length;
   const waiting = request.items.filter((item) => item.status === "PENDING").length;
   const who = request.target === "OWNER" ? "propriétaire" : "locataire";
@@ -163,7 +251,11 @@ function RequestCard({
               type="button"
               className="h-10 gap-1.5 max-sm:flex-1"
               disabled={!!busy || toReview === 0}
-              onClick={() => run("accept-all", () => acceptComplementRequest({ requestId: request.id }), "Tout est accepté")}
+              onClick={() =>
+                withOldFiles.length > 0
+                  ? (setChoices({}), setAcceptingAll(true))
+                  : run("accept-all", () => acceptComplementRequest({ requestId: request.id }), "Tout est accepté")
+              }
             >
               {busy === "accept-all" ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
               Tout accepter
@@ -194,16 +286,7 @@ function RequestCard({
                 Annuler la demande
               </Button>
             )}
-            <Button
-              type="button"
-              variant="outline"
-              className="h-10 gap-1.5"
-              disabled={!!busy}
-              onClick={() => setReminding(true)}
-            >
-              {busy === "remind" ? <Loader2 className="size-4 animate-spin" /> : <RotateCcw className="size-4" />}
-              Relancer
-            </Button>
+            <QuickRemind requestId={request.id} className="h-10" />
           </div>
         )
       }
@@ -214,7 +297,63 @@ function RequestCard({
         ))}
       </ul>
     </CheckSection>
-    {reminding && <ComplementRemindDialog requestId={request.id} open onOpenChange={setReminding} />}
+    {acceptingAll && (
+      <Dialog open onOpenChange={(open) => !busy && setAcceptingAll(open)}>
+        <DialogContent className="flex max-h-[min(92dvh,760px)] flex-col gap-4 overflow-hidden sm:max-w-[560px]">
+          <DialogHeader>
+            <DialogTitle>Tout accepter</DialogTitle>
+            <DialogDescription>Pour chaque nouvelle pièce, dites si elle remplace l&apos;ancienne. {REPLACE_HINT}</DialogDescription>
+          </DialogHeader>
+          <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-1">
+            {withOldFiles.map((item) => (
+              <div key={item.id} className="flex flex-col gap-1.5">
+                <p className="text-[14px] font-semibold">{item.label}</p>
+                <OldFilesChoice docs={item.replaceable} kind={item.kind} value={choices} onChange={setChoices} disabled={!!busy} />
+              </div>
+            ))}
+            {toReview > withOldFiles.length && (
+              <p className="text-[12.5px] text-muted-foreground">
+                {toReview - withOldFiles.length === 1 ? "L'autre réponse est acceptée" : `Les ${toReview - withOldFiles.length} autres réponses sont acceptées`} en même temps.
+              </p>
+            )}
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="ghost" disabled={!!busy} onClick={() => setAcceptingAll(false)}>
+              Annuler
+            </Button>
+            <Button
+              type="button"
+              className="gap-1.5"
+              disabled={!!busy || !withOldFiles.every((item) => allChosen(item.replaceable, choices))}
+              onClick={() =>
+                run(
+                  "accept-all",
+                  async () => {
+                    const errors: string[] = [];
+                    for (const item of withOldFiles) {
+                      const ids = item.replaceable.filter((doc) => choices[doc.id] === "replace").map((doc) => doc.id);
+                      const result = await reviewComplementItem({ itemId: item.id, decision: "accept", archiveDocumentIds: ids });
+                      if (!result.success) errors.push(`${item.label} : ${result.error}`);
+                    }
+                    if (toReview > withOldFiles.length) {
+                      const rest = await acceptComplementRequest({ requestId: request.id });
+                      if (!rest.success) errors.push(rest.error);
+                    }
+                    if (errors.length > 0) return { success: false as const, error: errors.join(" ; ") };
+                    setAcceptingAll(false);
+                    return { success: true as const };
+                  },
+                  "Tout est accepté",
+                )
+              }
+            >
+              {busy === "accept-all" ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
+              {withOldFiles.every((item) => allChosen(item.replaceable, choices)) ? "Tout accepter" : "Choisissez pour chaque fichier"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    )}
     </>
   );
 }
@@ -238,10 +377,11 @@ function ItemRow({
   const [reason, setReason] = React.useState<ComplementReasonValue>(reasons[0]);
   const [note, setNote] = React.useState("");
   const provided = item.status === "PROVIDED";
-  // Pièce : choix des anciennes pièces à retirer (aucune cochée d'avance : sans choix, elles restent actives).
+  // Pièce : pour chaque ancien fichier, « Remplacer » (corbeille du dossier) ou « Garder ». Rien n'est choisi d'avance.
   const offersArchive = !field && canArchive && item.replaceable.length > 0;
   const [choosing, setChoosing] = React.useState(false);
-  const [toArchive, setToArchive] = React.useState<string[]>([]);
+  const [choice, setChoice] = React.useState<OldFileChoice>({});
+  const [picked, setPicked] = React.useState<"replace" | "keep" | null>(null);
   // Information : le dossier a changé depuis la réponse du client (valeur lors de la réponse → valeur actuelle).
   const [conflict, setConflict] = React.useState<FieldConflict | null>(null);
 
@@ -373,50 +513,61 @@ function ItemRow({
         )}
 
         {choosing && provided && !locked && (
-          <div className="flex flex-col gap-2.5 rounded-lg border bg-muted/30 p-3">
-            <p className="text-[13px] font-semibold">Anciennes pièces à retirer des pièces actives</p>
-            <p className="text-[13px] text-muted-foreground">
-              Cochez celles que la nouvelle pièce remplace. Elles sont archivées : le fichier est conservé et vous pourrez
-              toujours le rouvrir. Sans rien cocher, toutes restent actives.
-            </p>
-            <ul className="flex flex-col gap-1.5">
-              {item.replaceable.map((doc) => (
-                <li key={doc.id} className="flex flex-wrap items-center gap-2">
-                  <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-[13px]">
-                    <input
-                      type="checkbox"
-                      className="size-4 shrink-0 accent-blue-600"
-                      checked={toArchive.includes(doc.id)}
-                      disabled={!!busy}
-                      onChange={(event) => setToArchive((ids) => (event.target.checked ? [...ids, doc.id] : ids.filter((id) => id !== doc.id)))}
-                    />
-                    <span className="truncate">Ancien fichier{item.replaceable.length > 1 ? ` ${item.replaceable.indexOf(doc) + 1}` : ""}</span>
-                    <span className="shrink-0 text-muted-foreground">· reçue le {fmtDay(doc.createdAt)}</span>
-                    {doc.suggested && <span className="shrink-0 rounded-md bg-amber-100 px-1.5 py-0.5 text-[11.5px] font-semibold text-amber-900">visée par la demande</span>}
-                  </label>
-                  <DocumentViewer
-                    document={{ id: doc.id, kind: item.kind, fileKey: doc.fileKey, mimeType: doc.mimeType, label: doc.label } as any}
-                    documentKindLabels={documentKindLabels}
-                  >
-                    <Button type="button" variant="ghost" size="sm" className="h-8 gap-1">
-                      <Eye className="size-3.5" />
-                      Voir
-                    </Button>
-                  </DocumentViewer>
-                </li>
-              ))}
-            </ul>
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button type="button" size="sm" variant="ghost" className="h-9" disabled={!!busy} onClick={() => setChoosing(false)}>
-                Annuler
-              </Button>
-              <Button type="button" size="sm" className="h-9 gap-1.5" disabled={!!busy} onClick={() => accept({ archiveDocumentIds: toArchive })}>
-                {busy === `accept-${item.id}` ? <Loader2 className="size-3.5 animate-spin" /> : toArchive.length > 0 ? <Archive className="size-3.5" /> : <Check className="size-3.5" />}
-                {toArchive.length > 0
-                  ? `Accepter et archiver ${toArchive.length} ancienne${toArchive.length > 1 ? "s" : ""} pièce${toArchive.length > 1 ? "s" : ""}`
-                  : "Accepter sans rien retirer"}
-              </Button>
+          <div className="flex flex-col gap-3 rounded-xl border bg-card p-3.5 shadow-sm">
+            <div className="flex flex-col gap-0.5">
+              <p className="text-[14px] font-semibold">
+                {item.replaceable.length > 1 ? "Que faire des anciens fichiers ?" : "La nouvelle pièce remplace-t-elle l'ancienne ?"}
+              </p>
+              <p className="text-[12.5px] text-muted-foreground">{REPLACE_HINT}</p>
             </div>
+            {item.replaceable.length === 1 ? (
+              <>
+                <OldFileLine doc={item.replaceable[0]} kind={item.kind} />
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <Button
+                    type="button"
+                    className="h-10 gap-1.5"
+                    disabled={!!busy}
+                    onClick={() => {
+                      setPicked("replace");
+                      accept({ archiveDocumentIds: [item.replaceable[0].id] });
+                    }}
+                  >
+                    {busy && picked === "replace" ? <Loader2 className="size-4 animate-spin" /> : <Archive className="size-4" />}
+                    Oui, remplacer l&apos;ancienne
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-10 gap-1.5"
+                    disabled={!!busy}
+                    onClick={() => {
+                      setPicked("keep");
+                      accept({ archiveDocumentIds: [] });
+                    }}
+                  >
+                    {busy && picked === "keep" ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
+                    Non, garder les deux
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <>
+                <OldFilesChoice docs={item.replaceable} kind={item.kind} value={choice} onChange={setChoice} disabled={!!busy} />
+                <Button
+                  type="button"
+                  className="h-10 gap-1.5 sm:w-fit sm:self-end"
+                  disabled={!!busy || !allChosen(item.replaceable, choice)}
+                  onClick={() => accept({ archiveDocumentIds: toReplace(choice) })}
+                >
+                  {busy === `accept-${item.id}` ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
+                  {allChosen(item.replaceable, choice) ? "Accepter la nouvelle pièce" : "Choisissez pour chaque fichier"}
+                </Button>
+              </>
+            )}
+            <button type="button" className="w-fit text-[13px] font-medium text-muted-foreground hover:underline" disabled={!!busy} onClick={() => setChoosing(false)}>
+              Annuler
+            </button>
           </div>
         )}
 
