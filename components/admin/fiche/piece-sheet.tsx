@@ -93,7 +93,10 @@ export function PieceSheet({
   );
   const [fileIndex, setFileIndex] = React.useState(0);
   const doc = files[Math.min(fileIndex, Math.max(0, files.length - 1))];
-  const [url, setUrl] = React.useState<string | null>(null);
+  // L'adresse est rangée avec la clé du fichier : en passant d'un fichier à l'autre, l'ancienne adresse
+  // n'est jamais affichée sous le nom du nouveau (avant, l'ancien fichier restait un instant à l'écran).
+  const [signed, setSigned] = React.useState<{ key: string; url: string } | null>(null);
+  const url = doc && signed?.key === doc.fileKey ? signed.url : null;
   const [pending, startTransition] = React.useTransition();
   const [redo, setRedo] = React.useState(false);
   const [reason, setReason] = React.useState<ComplementReasonValue>("ILLEGIBLE");
@@ -114,8 +117,8 @@ export function PieceSheet({
   React.useEffect(() => {
     if (!doc) return;
     let cancelled = false;
-    setUrl(null);
-    signedUrl(doc.fileKey).then((value) => !cancelled && setUrl(value));
+    const key = doc.fileKey;
+    signedUrl(key).then((value) => !cancelled && setSigned({ key, url: value }));
     return () => {
       cancelled = true;
     };
@@ -480,9 +483,10 @@ export function PieceSheet({
               <div className="flex flex-wrap gap-2">
                 {doc ? (
                   <>
-                    <DocumentUploadButton target={row.upload!} kind={row.kind} replaceIds={[doc.id]} />
+                    {/* Une clé par fichier : un fichier supprimé ou remplacé ne laisse pas son état au suivant. */}
+                    <DocumentUploadButton key={`replace-${doc.id}`} target={row.upload!} kind={row.kind} replaceIds={[doc.id]} />
                     <DocumentUploadButton target={row.upload!} kind={row.kind} label="Ajouter un fichier" />
-                    <DocumentDeleteButton documentId={doc.id} fileName={name} />
+                    <DocumentDeleteButton key={`delete-${doc.id}`} documentId={doc.id} fileName={name} />
                   </>
                 ) : (
                   <DocumentUploadButton target={row.upload!} kind={row.kind} />

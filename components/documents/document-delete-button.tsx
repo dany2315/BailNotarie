@@ -37,19 +37,22 @@ export function DocumentDeleteButton({
 }) {
   const pathname = usePathname();
   const [open, setOpen] = React.useState(false);
-  const [deleting, setDeleting] = React.useState(false);
+  // L'état « en cours » est rangé avec le fichier qu'il concerne : quand le panneau passe au fichier
+  // suivant après une suppression réussie (même bouton, autre fichier), il ne reste pas « Suppression… ».
+  const [deletingId, setDeletingId] = React.useState<string | null>(null);
+  const deleting = deletingId === documentId;
 
   const confirm = async () => {
     // La fenêtre se ferme tout de suite : l'avancement se voit sur le fichier lui-même.
     setOpen(false);
-    setDeleting(true);
+    setDeletingId(documentId);
     onDeletingChange?.(documentId, true);
     const result = await deleteDocumentAdmin({ documentId, revalidate: pathname }).catch(() => ({
       success: false as const,
       error: "La suppression a échoué : réessayez.",
     }));
     if (!result.success) {
-      setDeleting(false);
+      setDeletingId(null);
       onDeletingChange?.(documentId, false);
       toast.error(result.error);
       return;

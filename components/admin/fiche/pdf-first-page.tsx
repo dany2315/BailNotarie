@@ -8,13 +8,28 @@ import * as React from "react";
  * (public/pdfjs), même version que la bibliothèque.
  */
 const WORKER_SRC = "/pdfjs/pdf.worker-6.4.299.min.mjs";
+/*
+ * Décodeurs et polices de pdf.js, servis par le site (public/pdfjs/6.4.299, copiés de pdfjs-dist) :
+ * sans eux, les PDF scannés (images JBIG2 ou JPEG 2000, fréquents chez les diagnostiqueurs et les
+ * notaires) s'affichaient en pages blanches, et les polices non incluses dans le fichier manquaient.
+ */
+const ASSETS = "/pdfjs/6.4.299";
+function documentOptions(url: string) {
+  return {
+    url,
+    // Lecture par morceaux : seul le nécessaire est téléchargé.
+    disableAutoFetch: true,
+    wasmUrl: `${ASSETS}/wasm/`,
+    standardFontDataUrl: `${ASSETS}/standard_fonts/`,
+    iccUrl: `${ASSETS}/iccs/`,
+  };
+}
 const cache = new Map<string, Promise<string>>();
 
 async function render(url: string, width: number): Promise<string> {
   const pdfjs = await import("pdfjs-dist");
   pdfjs.GlobalWorkerOptions.workerSrc = WORKER_SRC;
-  // Lecture par morceaux : seul le début du fichier est téléchargé pour la première page.
-  const task = pdfjs.getDocument({ url, disableAutoFetch: true });
+  const task = pdfjs.getDocument(documentOptions(url));
   const doc = await task.promise;
   try {
     const page = await doc.getPage(1);
@@ -78,7 +93,7 @@ export function PdfPages({ url, onFail }: { url: string; onFail: () => void }) {
       try {
         const pdfjs = await import("pdfjs-dist");
         pdfjs.GlobalWorkerOptions.workerSrc = WORKER_SRC;
-        task = pdfjs.getDocument({ url, disableAutoFetch: true });
+        task = pdfjs.getDocument(documentOptions(url));
         const loaded = await task.promise;
         if (!cancelled) setDoc(loaded);
       } catch {
