@@ -132,6 +132,10 @@ export function PieceSheet({
   const setVerified = (verified: boolean) =>
     startTransition(async () => {
       if (!point || !bailId) return;
+      if (verified && row.incomplete) {
+        toast.error(`${info.label} : ${row.incomplete.toLowerCase()}`);
+        return;
+      }
       // La pièce et les données qu'elle prouve (identité, société, situation familiale) : un seul geste.
       const pointKeys = [point.pointKey, ...(row.linkedPoints ?? []).map((linked) => linked.key)];
       const result = await setVerificationPoints({ bailId, pointKeys, verified });
@@ -358,7 +362,7 @@ export function PieceSheet({
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {doc && point && (
+                  {doc && point && !row.incomplete && (
                     <Button type="button" size="sm" className="h-9 gap-1.5 bg-green-700 hover:bg-green-800" disabled={pending} onClick={() => setVerified(true)}>
                       {pending ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" strokeWidth={3} />}
                       Finalement, la pièce est bonne
@@ -394,7 +398,16 @@ export function PieceSheet({
                     « La pièce est bonne » valide aussi : {(row.linkedPoints ?? []).map((linked) => linked.label.toLowerCase()).join(", ")}.
                   </p>
                 )}
-                {point.verified && (row.linkedPoints ?? []).every((linked) => linked.verified) ? (
+                {row.incomplete ? (
+                  // Diagnostics incomplets : la pièce ne peut pas être « bonne » tant qu'un diagnostic obligatoire manque.
+                  <div className="flex flex-col gap-1 rounded-xl border border-red-200 bg-red-50/70 px-3.5 py-3">
+                    <p className="text-[14.5px] font-semibold text-red-900">Incomplète · {row.incomplete.replace(/^Il manque : /, "il manque ")}</p>
+                    <p className="text-[13px] text-red-950">
+                      Impossible de la déclarer bonne tant qu&apos;ils manquent : ils partent dans la demande au propriétaire, à la fin de la vérification.
+                      Un diagnostic qui ne concerne pas ce logement se marque « non concerné » dans la lecture.
+                    </p>
+                  </div>
+                ) : point.verified && (row.linkedPoints ?? []).every((linked) => linked.verified) ? (
                   <p className="flex items-center gap-2 text-[14.5px] font-semibold text-green-800">
                     <Check className="size-4" strokeWidth={3} />
                     Vérifiée

@@ -48,7 +48,9 @@ export function PieceStateChip({ info, className }: { info: PieceInfo; className
     state === "ok"
       ? "✓ Vérifiée"
       : state === "missing"
-        ? "! Manquante"
+        ? info.row.incomplete
+          ? "! Incomplète"
+          : "! Manquante"
         : state === "received"
           ? "● Reçue · à contrôler"
           : state === "sent"
@@ -82,7 +84,9 @@ export function pieceInfos(
         ? "received"
         : claim?.status === "PENDING"
           ? "sent"
-          : verification?.locked && !point
+          : row.incomplete
+            ? "missing"
+            : verification?.locked && !point
             ? "ok"
             : !point
               ? "plain"
@@ -311,7 +315,13 @@ export function PieceCard({
           {state === "sent" && claim && claim.origin === "TEAM" && claim.requestStatus === "OPEN" && (
             <RemindRequestButton requestId={claim.requestId} email={claim.email} className="h-8" />
           )}
-          {state === "missing" && (
+          {state === "missing" && row.incomplete && (
+            // Diagnostics incomplets : ce qui manque se lit (et se demande) dans le panneau de la pièce.
+            <Button type="button" size="sm" variant="outline" className="h-8 px-3 text-[12.5px]" onClick={onOpen}>
+              Voir ce qui manque
+            </Button>
+          )}
+          {state === "missing" && !row.incomplete && (
             <>
               {complement && requestKey ? (
                 <ComplementRequestButton bailId={complement.bailId} target={complement.target} preselect={{ key: requestKey }} label="Demander" variant="default" className="h-8" />

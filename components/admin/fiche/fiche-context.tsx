@@ -90,6 +90,25 @@ export function RemindRequestButton({ requestId, className }: { requestId: strin
   return <QuickRemind requestId={requestId} className={className} />;
 }
 
+/**
+ * Ouvre une pièce de « Pièces du dossier » (son panneau de vérification) depuis ailleurs sur la fiche, par sa clé
+ * de ligne. La section écoute l'événement « fiche:open-piece » ; sans elle, on fait au moins défiler jusqu'à elle.
+ */
+export function OpenPieceButton({ pieceKey, label = "Voir", className }: { pieceKey: string; label?: string; className?: string }) {
+  return (
+    <button
+      type="button"
+      className={cn("inline-flex h-9 items-center rounded-md border px-3 text-[13px] font-semibold hover:bg-muted", className)}
+      onClick={() => {
+        document.getElementById("bloc-pieces")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        window.dispatchEvent(new CustomEvent("fiche:open-piece", { detail: pieceKey }));
+      }}
+    >
+      {label}
+    </button>
+  );
+}
+
 const TIME_FORMAT = new Intl.DateTimeFormat("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" });
 
 /** « le 18/11 à 14:32 » (heure de Paris). */

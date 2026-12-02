@@ -18,6 +18,7 @@ import { isPointVerified, pointKey, summarize, summaryChip, type VerificationPoi
 import { cn } from "@/lib/utils";
 import { ClaimTag, RuleTag } from "@/components/admin/fiche/fiche-context";
 import { DataGroup, DataRow, DataSection } from "@/components/admin/fiche/data-card";
+import { PartyDataRow } from "@/components/admin/fiche/data-edit-row";
 import { documentKindLabels } from "@/lib/utils/document-labels";
 import { questionsForDataFields } from "@/lib/rules/complement-questions";
 import { fieldComplementKey } from "@/lib/utils/complement";
@@ -220,7 +221,7 @@ export function docRowKeys(rows: ChecklistRow[]): Record<string, string> {
 export function docPoints(rows: ChecklistRow[], keys: Record<string, string>) {
   return rows
     .filter((row) => row.documents.length > 0 || row.required)
-    .map((row) => ({ key: keys[row.key], missing: row.documents.length === 0 }));
+    .map((row) => ({ key: keys[row.key], missing: row.documents.length === 0 || !!row.incomplete }));
 }
 
 /** Ajoute l'état « validé » aux points d'un bloc. */
@@ -578,7 +579,6 @@ export function PartyCheckSection({
             <DataGroup
               key={g.key}
               title={g.label}
-              note={missing ? `Manquant : ${g.missing.map((f) => MISSING_FIELD_LABELS[f] || f).join(", ")}` : undefined}
               tags={
                 proof || asked.length > 0 || notes.length > 0 ? (
                   <>
@@ -615,14 +615,14 @@ export function PartyCheckSection({
                     {g.registry && !proof && (
                       <CompanyRegistryButton entrepriseId={g.registry.entrepriseId} registration={g.registry.registration} representativeName={g.registry.representativeName} />
                     )}
-                    <GroupFieldEditor entity={g.editor.entity} id={g.editor.id} title={g.editor.title} fields={g.editor.fields} triggerLabel="Modifier" />
                   </>
                 )
               }
             >
+              {/* L'e-mail est celui de l'espace client : affiché, pas modifiable ici. */}
               {info && <DataRow label="E-mail" value={email} missing={g.missing.includes("email")} />}
               {g.editor.fields.map((f) => (
-                <DataRow key={f.field} label={f.label} value={fieldDisplay(f)} missing={f.missing} />
+                <PartyDataRow key={f.field} entity={g.editor.entity} id={g.editor.id} field={f} display={fieldDisplay(f)} locked={dataLocked} />
               ))}
             </DataGroup>
           );

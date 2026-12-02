@@ -11,7 +11,7 @@ import { TenantCreateButton } from "@/components/leases/tenant-create-button";
 import { BailAuditTimeline } from "@/components/leases/bail-audit-timeline";
 import { BailMoreMenu } from "@/components/leases/bail-more-menu";
 import { SendToNotaryButton } from "@/components/leases/send-to-notary-dialog";
-import { RemindButton, ReminderSummary } from "@/components/reminders/remind-button";
+import { ReminderSummary } from "@/components/reminders/remind-button";
 import { getReminderPanel, type ReminderPanel } from "@/lib/actions/reminders";
 import { getBailComplementHistory, getBailComplementRequests, getMissingFieldCounts } from "@/lib/actions/complement-requests";
 import { complementCountLabel } from "@/lib/utils/complement";
@@ -50,14 +50,16 @@ import {
 } from "@/lib/utils/bail-stage";
 import { cn } from "@/lib/utils";
 import { format } from "date-fns";
-import { BailTermsEditor, type BailTermInput } from "@/components/admin/bail-terms-editor";
+import type { BailTermInput } from "@/components/admin/bail-terms-editor";
 import { assessDpe } from "@/lib/utils/dpe";
-import { PropertyDetailsEditor, PropertyFurnitureEditor } from "@/components/admin/property-editors";
+import { PropertyFurnitureEditor } from "@/components/admin/property-editors";
 import { commercialComplianceRules, commercialDepositWarning, type RuleTone, type RuleView } from "@/lib/utils/commercial-compliance";
 import { asksBoughtDuringMarriage, commercialPaymentText, commercialTermsToForm, commercialVatText, complexTypeValue } from "@/lib/utils/commercial-terms";
 import { CommercialTermsInline, EditTermsLink } from "@/components/admin/commercial-terms-editor";
-import { ClaimTag, FicheAutoRefresh, FicheProvider, RemindRequestButton, RuleTag, Since, type FicheClaim } from "@/components/admin/fiche/fiche-context";
+import { ClaimTag, FicheAutoRefresh, FicheProvider, OpenPieceButton, RemindRequestButton, RuleTag, Since, type FicheClaim } from "@/components/admin/fiche/fiche-context";
+import { QuickFormRemind } from "@/components/reminders/quick-form-remind";
 import { DataGroup, DataRow, DataSection } from "@/components/admin/fiche/data-card";
+import { BailDataRow, PropertyDataRow, type PropertyDataField } from "@/components/admin/fiche/data-edit-row";
 import { ContactCard } from "@/components/admin/fiche/contact-card";
 import { PiecesSection, type PieceGroup } from "@/components/admin/fiche/pieces-section";
 import { StartReviewButton } from "@/components/admin/fiche/guided-review";
@@ -108,15 +110,6 @@ const LEGAL_STATUS_LABELS: Record<string, string> = {
   CO_PROPRIETE: "Copropriété",
   LOTISSEMENT: "Lotissement",
 };
-const BAIL_FIELD_LABELS: Record<string, string> = {
-  rentAmount: "Loyer",
-  effectiveDate: "Date de prise d'effet",
-  paymentDay: "Jour de paiement",
-  securityDeposit: "Dépôt de garantie",
-  tenant: "Locataire",
-  owner: "Propriétaire",
-  property: "Bien",
-};
 
 const FURNITURE: Array<{ key: string; label: string }> = [
   { key: "hasLiterie", label: "Literie avec couette ou couverture" },
@@ -159,7 +152,14 @@ function partyDisplayName(party: any): string {
 
 /** Ligne « libellé : valeur » des encadrés de la colonne et des détails. */
 /** Une donnée affichée dans « Le bien » et « Le bail » (présentation de l'espace notaire). */
-type DataLine = { label: string; value: string | null | undefined | false; missing?: boolean };
+// Une donnée de la fiche : « edit » = champ du bail modifiable sur la ligne ; « prop » = champ du bien.
+type DataLine = {
+  label: string;
+  value: string | null | undefined | false;
+  missing?: boolean;
+  edit?: BailTermInput["field"];
+  prop?: { field: PropertyDataField; value: string | null };
+};
 
 function KV({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -404,9 +404,9 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
       label: "Type et durée",
       missing: ["effectiveDate"].filter((f) => bailMissing.has(f)),
       rows: [
-        { label: "Type de bail", value: BAIL_TYPE_LABELS[lease.bailType] || lease.bailType },
+        { label: "Type de bail", value: BAIL_TYPE_LABELS[lease.bailType] || lease.bailType, edit: "bailType" },
         { label: "Usage", value: BAIL_FAMILY_LABELS[lease.bailFamily] || lease.bailFamily },
-        { label: "Prise d'effet", value: lease.effectiveDate ? formatDate(lease.effectiveDate) : null, missing: bailMissing.has("effectiveDate") },
+        { label: "Prise d'effet", value: lease.effectiveDate ? formatDate(lease.effectiveDate) : null, missing: bailMissing.has("effectiveDate"), edit: "effectiveDate" },
         ...(lease.endDate ? [{ label: "Fin", value: formatDate(lease.endDate) }] : []),
       ] as DataLine[],
       fields: [
@@ -431,15 +431,26 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
               label: "Loyer hors taxes et hors charges",
               value: lease.rentAmount > 0 ? `${formatCurrency(lease.rentAmount)} par mois · ${formatCurrency(lease.rentAmount * 12)} par an` : null,
               missing: bailMissing.has("rentAmount"),
+              edit: "rentAmount",
             },
-            { label: "Provision pour charges", value: `${formatCurrency(lease.monthlyCharges)} par mois` },
-            { label: "Paiement", value: commercialPaymentText((lease as any).commercialTerms, lease.paymentDay) || null, missing: bailMissing.has("paymentDay") },
+            { label: "Provision pour charges", value: `${formatCurrency(lease.monthlyCharges)} par mois`, edit: "monthlyCharges" },
+            {
+              label: "Paiement",
+              value: commercialPaymentText((lease as any).commercialTerms, lease.paymentDay) || null,
+              missing: bailMissing.has("paymentDay"),
+              edit: "paymentDay",
+            },
             ...(commercialVatText((lease as any).commercialTerms) ? [{ label: "TVA", value: commercialVatText((lease as any).commercialTerms) }] : []),
           ]
         : [
-            { label: "Loyer hors charges", value: lease.rentAmount > 0 ? `${formatCurrency(lease.rentAmount)} par mois` : null, missing: bailMissing.has("rentAmount") },
-            { label: "Charges", value: `${formatCurrency(lease.monthlyCharges)} par mois` },
-            { label: "Paiement", value: lease.paymentDay ? `Le ${lease.paymentDay} de chaque mois` : null, missing: bailMissing.has("paymentDay") },
+            {
+              label: "Loyer hors charges",
+              value: lease.rentAmount > 0 ? `${formatCurrency(lease.rentAmount)} par mois` : null,
+              missing: bailMissing.has("rentAmount"),
+              edit: "rentAmount",
+            },
+            { label: "Charges", value: `${formatCurrency(lease.monthlyCharges)} par mois`, edit: "monthlyCharges" },
+            { label: "Paiement", value: lease.paymentDay ? `Le ${lease.paymentDay} de chaque mois` : null, missing: bailMissing.has("paymentDay"), edit: "paymentDay" },
           ]) as DataLine[],
       fields: [
         { field: "rentAmount", label: isCommercial ? "Loyer mensuel hors taxes et hors charges" : "Loyer hors charges", value: lease.rentAmount > 0 ? String(lease.rentAmount) : "", missing: bailMissing.has("rentAmount") },
@@ -474,6 +485,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
           label: "Montant",
           value: `${formatCurrency(lease.securityDeposit)}${months !== null ? ` · ${String(months).replace(".", ",")} mois de loyer hors charges` : ""}`,
           missing: bailMissing.has("securityDeposit"),
+          edit: "securityDeposit",
         },
       ] as DataLine[],
       fields: [
@@ -547,6 +559,17 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
     optionalKinds: bailRules.map((rule) => rule.kind),
     extras: { [DocumentKind.DIAGNOSTICS]: <DiagnosticsLegend key="diagnostics-legend" /> },
   });
+  // Diagnostics lus par l'IA, une ligne par diagnostic avec les décisions de l'équipe (null si tables absentes).
+  const diagnosticState = property ? await loadDiagnosticState(property.id, isCommercial) : null;
+  // Un diagnostic obligatoire manque ou est à refaire : la pièce « Diagnostics » est incomplète. Elle compte comme
+  // manquante (jamais « dossier complet ») et ne peut pas être déclarée bonne tant que c'est le cas.
+  const diagnosticsMissing = diagnosticState ? diagnosticState.items.filter((item) => item.who === "owner") : [];
+  if (diagnosticsMissing.length > 0) {
+    const text = `Il manque : ${diagnosticsMissing.map((item) => item.label).join(", ")}`;
+    for (const row of propertyDocRows) if (row.kind === DocumentKind.DIAGNOSTICS && row.documents.length > 0) row.incomplete = text;
+  }
+  const diagnosticsRowKey = propertyDocRows.find((row) => row.kind === DocumentKind.DIAGNOSTICS)?.key ?? null;
+  const incompleteRowKeys = new Set(propertyDocRows.filter((row) => row.incomplete).map((row) => row.key));
   const propertyDocKeys = docRowKeys(propertyDocRows);
   const propertyDescKey = property
     ? pointKey(`property:${property.id}:description`, [
@@ -567,8 +590,6 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   );
 
   // Contrôles réglementaires (manuels)
-  // Diagnostics lus par l'IA, une ligne par diagnostic avec les décisions de l'équipe (null si tables absentes).
-  const diagnosticState = property ? await loadDiagnosticState(property.id, isCommercial) : null;
   // Modifiables jusqu'à la signature : le notaire voit les mises à jour.
   const diagnosticsLocked = stage.key === "signe" || stage.key === "clos";
   // Diagnostics absents, expirés ou à refaire : ajoutés d'office à la demande au propriétaire du récapitulatif
@@ -935,7 +956,8 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
             ) : null}
           </>
         ),
-        action: byNotary || pastVerification ? undefined : <RemindRequestButton requestId={request.id} email={request.recipientEmail} />,
+        // Jusqu'à la signature : l'équipe redemande aussi après l'envoi au notaire, et relance ces demandes.
+        action: byNotary || teamFrozen ? undefined : <RemindRequestButton requestId={request.id} email={request.recipientEmail} />,
       });
     }
   }
@@ -948,14 +970,11 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
       tone: "action",
       text: remind.title,
       action: (
-        <RemindButton
+        <QuickFormRemind
           bailId={lease.id}
-          label="Relancer"
+          panel={reminderData}
           title={remind.title}
-          focus="all"
-          size="sm"
           icon={remind.icon === "tenant" ? <UserPlus className="size-4" /> : remind.icon === "rent" ? <Euro className="size-4" /> : <BellRing className="size-4" />}
-          initialPanel={reminderData}
           rentCapLines={rentCapNotify}
           className="h-9"
         />
@@ -1037,11 +1056,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
       ]
         .filter(Boolean)
         .join(" · "),
-      action: (
-        <a href="#bloc-pieces" className="inline-flex h-9 items-center rounded-md border px-3 text-[13px] font-semibold hover:bg-muted">
-          Voir
-        </a>
-      ),
+      action: diagnosticsRowKey ? <OpenPieceButton pieceKey={diagnosticsRowKey} /> : undefined,
     });
   }
   // Pièces : contrôlées dans « Pièces du dossier » ; les sections ne comptent ici que leurs informations.
@@ -1082,7 +1097,9 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
     locked,
     // Envoyé au notaire (pas encore signé) : une validation peut encore être retirée.
     revocable: locked && stage.key === "notaire",
-    points: Object.fromEntries(Object.entries(keys).map(([rowKey, key]) => [rowKey, { pointKey: key, verified: isVerified(key, locked) }])),
+    points: Object.fromEntries(
+      Object.entries(keys).map(([rowKey, key]) => [rowKey, { pointKey: key, verified: !incompleteRowKeys.has(rowKey) && isVerified(key, locked) }]),
+    ),
   });
   const pieceGroups: PieceGroup[] = [
     ...(owner
@@ -1482,34 +1499,62 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   const propertyMissing = new Set(missingData?.property?.missingFields ?? []);
   const propertyRows: DataLine[] = property
     ? [
-        { label: "Adresse", value: property.fullAddress, missing: propertyMissing.has("fullAddress") },
-        ...(property.label ? [{ label: "Désignation", value: property.label }] : []),
-        { label: "Type", value: property.type && (PROPERTY_TYPE_LABELS[property.type] || property.type), missing: propertyMissing.has("type") },
-        { label: "Surface", value: surface ? formatSurface(surface) : null, missing: propertyMissing.has("surfaceM2") },
+        { label: "Adresse", value: property.fullAddress, missing: propertyMissing.has("fullAddress"), prop: { field: "address", value: property.fullAddress } },
+        { label: "Désignation", value: property.label, prop: { field: "label", value: property.label } },
+        {
+          label: "Type",
+          value: property.type && (PROPERTY_TYPE_LABELS[property.type] || property.type),
+          missing: propertyMissing.has("type"),
+          prop: { field: "type", value: property.type },
+        },
+        {
+          label: isCommercial ? "Surface" : "Surface habitable",
+          value: surface ? formatSurface(surface) : null,
+          missing: propertyMissing.has("surfaceM2"),
+          prop: { field: "surfaceM2", value: surface ? String(surface) : null },
+        },
         {
           label: "Régime juridique",
           value: property.legalStatus && (LEGAL_STATUS_LABELS[property.legalStatus] || property.legalStatus),
           missing: propertyMissing.has("legalStatus"),
+          prop: { field: "legalStatus", value: property.legalStatus },
         },
         { label: "Occupation", value: property.status === "LOUER" ? "Loué" : "Non loué" },
+        // Copropriété : le syndic, une ligne par coordonnée.
         ...(property.legalStatus === "CO_PROPRIETE"
-          ? [{ label: "Syndic", value: [property.syndicName, property.syndicEmail, property.syndicPhone].filter(Boolean).join(" · ") || null }]
+          ? ([
+              { label: "Syndic", value: property.syndicName, prop: { field: "syndicName", value: property.syndicName } },
+              { label: "E-mail du syndic", value: property.syndicEmail, prop: { field: "syndicEmail", value: property.syndicEmail } },
+              { label: "Téléphone du syndic", value: property.syndicPhone, prop: { field: "syndicPhone", value: property.syndicPhone } },
+            ] as DataLine[])
           : []),
-        ...(property.legalStatus === "LOTISSEMENT" && property.subdivisionOver10Years
-          ? [{ label: "Lotissement", value: SUBDIVISION_AGE_LABELS[property.subdivisionOver10Years] ?? null }]
+        ...(property.legalStatus === "LOTISSEMENT"
+          ? ([
+              {
+                label: "Lotissement",
+                value: property.subdivisionOver10Years ? (SUBDIVISION_AGE_LABELS[property.subdivisionOver10Years] ?? null) : null,
+                prop: { field: "subdivisionOver10Years", value: property.subdivisionOver10Years },
+              },
+            ] as DataLine[])
           : []),
-        ...(property.inShoppingCenter
-          ? [
+        // Bail commercial : situation du local et dépendances.
+        ...(isCommercial
+          ? ([
               {
                 label: "Situation",
                 value:
-                  property.complexType === "ESTATE_COMPLEX"
-                    ? "Dans un ensemble immobilier (parc d'activités, association syndicale…)"
-                    : "Dans un centre commercial",
+                  {
+                    NONE: "Dans un immeuble ou une rue",
+                    SHOPPING_CENTER: "Dans un centre commercial",
+                    ESTATE_COMPLEX: "Dans un ensemble immobilier (parc d'activités, association syndicale…)",
+                  }[complexTypeValue(property.inShoppingCenter, property.complexType) ?? ""] ?? null,
+                prop: { field: "complexType", value: complexTypeValue(property.inShoppingCenter, property.complexType) },
               },
-            ]
-          : []),
-        ...(property.outbuildings ? [{ label: "Dépendances", value: property.outbuildings }] : []),
+              { label: "Dépendances", value: property.outbuildings, prop: { field: "outbuildings", value: property.outbuildings } },
+            ] as DataLine[])
+          : property.outbuildings
+            ? ([{ label: "Dépendances", value: property.outbuildings }] as DataLine[])
+            : []),
       ]
     : [];
 
@@ -1719,14 +1764,11 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
                       remind && reminderData ? (
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-[14.5px] font-semibold">{remind.title}</span>
-                          <RemindButton
+                          <QuickFormRemind
                             bailId={lease.id}
-                            label="Relancer"
+                            panel={reminderData}
                             title={remind.title}
-                            focus="all"
-                            size="sm"
                             icon={remind.icon === "tenant" ? <UserPlus className="size-4" /> : remind.icon === "rent" ? <Euro className="size-4" /> : <BellRing className="size-4" />}
-                            initialPanel={reminderData}
                             rentCapLines={rentCapNotify}
                             className="h-9"
                           />
@@ -1873,46 +1915,38 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
               <>
                 <DataGroup
                   title="Le logement"
-                  note={propertyMissing.size > 0 ? `Manquant : ${[...propertyMissing].map((f) => (f === "fullAddress" ? "adresse" : f)).join(", ")}` : undefined}
                   tags={propertyClaimKeys.length > 0 ? <ClaimTag keys={propertyClaimKeys} /> : undefined}
                   actions={
-                    !teamFrozen && (
-                      <>
-                        {propertyDescMissing && owner && (
-                          <AskFieldsButton
-                            bailId={lease.id}
-                            target="OWNER"
-                            scope="property"
-                            targetId={property.id}
-                            fields={missingData?.property?.missingFields ?? []}
-                            commercial={isCommercial}
-                          />
-                        )}
-                        <PropertyDetailsEditor
-                          propertyId={property.id}
-                          missing={propertyDescMissing}
-                          commercial={isCommercial}
-                          values={{
-                            label: property.label,
-                            fullAddress: property.fullAddress,
-                            type: property.type,
-                            surfaceM2: surface,
-                            legalStatus: property.legalStatus,
-                            syndicName: property.syndicName,
-                            syndicEmail: property.syndicEmail,
-                            syndicPhone: property.syndicPhone,
-                            subdivisionOver10Years: property.subdivisionOver10Years,
-                            complexType: complexTypeValue(property.inShoppingCenter, property.complexType),
-                            outbuildings: property.outbuildings,
-                          }}
-                        />
-                      </>
+                    !teamFrozen &&
+                    propertyDescMissing &&
+                    owner && (
+                      <AskFieldsButton
+                        bailId={lease.id}
+                        target="OWNER"
+                        scope="property"
+                        targetId={property.id}
+                        fields={missingData?.property?.missingFields ?? []}
+                        commercial={isCommercial}
+                      />
                     )
                   }
                 >
-                  {propertyRows.map((row) => (
-                    <DataRow key={row.label} label={row.label} value={row.value || null} missing={row.missing} />
-                  ))}
+                  {propertyRows.map((row) =>
+                    row.prop ? (
+                      <PropertyDataRow
+                        key={row.label}
+                        propertyId={property.id}
+                        field={row.prop.field}
+                        label={row.label}
+                        value={row.prop.value}
+                        display={row.value || null}
+                        missing={row.missing}
+                        locked={teamFrozen}
+                      />
+                    ) : (
+                      <DataRow key={row.label} label={row.label} value={row.value || null} missing={row.missing} />
+                    ),
+                  )}
                 </DataGroup>
                 {!isCommercial && (
                   <DataGroup
@@ -1984,7 +2018,6 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
                 <DataGroup
                   key={point.key}
                   title={point.label}
-                  note={missing ? `Manquant : ${point.missing.map((f) => (BAIL_FIELD_LABELS[f] || f).toLowerCase()).join(", ")}` : undefined}
                   tags={
                     <>
                       {tags}
@@ -1992,19 +2025,27 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
                     </>
                   }
                   actions={
-                    !teamFrozen && (
-                      <>
-                        {missing && owner && (
-                          <AskFieldsButton bailId={lease.id} target="OWNER" scope="bail" targetId={lease.id} fields={point.missing} commercial={isCommercial} />
-                        )}
-                        <BailTermsEditor bailId={lease.id} title={point.label} fields={point.fields} />
-                      </>
-                    )
+                    !teamFrozen &&
+                    missing &&
+                    owner && <AskFieldsButton bailId={lease.id} target="OWNER" scope="bail" targetId={lease.id} fields={point.missing} commercial={isCommercial} />
                   }
                 >
-                  {point.rows.map((row) => (
-                    <DataRow key={row.label} label={row.label} value={row.value || null} missing={row.missing} />
-                  ))}
+                  {point.rows.map((row) => {
+                    const field = row.edit ? point.fields.find((f) => f.field === row.edit) : undefined;
+                    return field ? (
+                      <BailDataRow
+                        key={row.label}
+                        bailId={lease.id}
+                        label={row.label}
+                        display={row.value || null}
+                        missing={row.missing}
+                        field={field}
+                        locked={teamFrozen}
+                      />
+                    ) : (
+                      <DataRow key={row.label} label={row.label} value={row.value || null} missing={row.missing} />
+                    );
+                  })}
                 </DataGroup>
               );
             })}

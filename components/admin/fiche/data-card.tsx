@@ -3,8 +3,8 @@ import { cn } from "@/lib/utils";
 
 /*
  * Données du dossier sur la fiche de l'équipe (propriétaire, locataire, bien, bail), présentées comme dans
- * l'espace notaire : un bloc par sujet, une ligne « libellé · valeur » par donnée. Les actions de l'équipe
- * (modifier, demander, registre…) restent en haut de chaque groupe. Composants de présentation, sans état.
+ * l'espace notaire : un bloc par sujet, une ligne « libellé · valeur » par donnée, un crayon par ligne
+ * (data-edit-row.tsx). Composants de présentation, sans état.
  */
 
 /** Une section de la fiche (« Propriétaire », « Le bien »…). */
@@ -23,10 +23,10 @@ export function DataSection({
 }) {
   return (
     <section id={id} className="scroll-mt-64 overflow-hidden rounded-xl border bg-card">
-      <header className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 px-5 pb-1 pt-4">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <h2 className="text-[17px] font-semibold leading-snug">{title}</h2>
-          {subtitle && <p className="text-[13px] text-muted-foreground">{subtitle}</p>}
+      <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-5 pb-0.5 pt-3.5">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+          <h2 className="text-[16px] font-semibold leading-snug">{title}</h2>
+          {subtitle && <p className="text-[12.5px] text-muted-foreground">{subtitle}</p>}
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </header>
@@ -35,48 +35,50 @@ export function DataSection({
   );
 }
 
-/** Un groupe de données (« Identité », « Loyer et charges »…) : petit titre, actions à droite, puis les lignes. */
+/** Un groupe de données (« Identité », « Loyer et charges »…) : petit titre et pastilles, actions à droite, puis les lignes. */
 export function DataGroup({
   title,
   actions,
   tags,
-  note,
   children,
 }: {
   title: ReactNode;
   actions?: ReactNode;
-  /** Contrôles et demandes en cours, en pastilles sous le titre. */
+  /** Contrôles et demandes en cours, en pastilles à côté du titre. */
   tags?: ReactNode;
-  /** Ce qui manque, en rouge. */
+  /** Ancien résumé « Manquant : … » : les lignes le disent déjà, il n'est plus affiché. */
   note?: ReactNode;
   children?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col pt-3">
-      <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-5">
-        <p className="text-[12px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">{title}</p>
-        {actions && <div className="flex flex-wrap items-center gap-1.5">{actions}</div>}
-      </div>
-      {(tags || note) && (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-5 pb-1">
-          {note && <span className="text-[13px] font-semibold text-red-700">{note}</span>}
+    <div className="flex flex-col pt-2.5">
+      <div className="flex min-h-7 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-5">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <p className="text-[11.5px] font-semibold uppercase tracking-[0.07em] text-muted-foreground">{title}</p>
           {tags}
         </div>
-      )}
+        {actions && <div className="flex flex-wrap items-center gap-1.5">{actions}</div>}
+      </div>
       {children && <dl className="flex flex-col">{children}</dl>}
     </div>
   );
 }
 
-/** Une donnée : libellé à gauche, valeur à droite (dessous sur téléphone). */
+/** Une donnée en lecture seule : libellé, valeur, et la place du crayon pour rester alignée. */
 export function DataRow({ label, value, missing = false }: { label: ReactNode; value?: ReactNode; missing?: boolean }) {
   const empty = value == null || value === "";
   return (
-    <div className="grid grid-cols-1 gap-0.5 px-5 py-1.5 sm:grid-cols-[minmax(8rem,11rem)_minmax(0,1fr)] sm:items-baseline sm:gap-4">
-      <dt className="text-[13px] text-muted-foreground">{label}</dt>
-      <dd className={cn("whitespace-pre-line break-words text-[14px] font-medium", (missing || empty) && "text-red-700", empty && !missing && "font-normal text-muted-foreground")}>
-        {empty ? (missing ? "Manquant" : "Non renseigné") : value}
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 px-5 py-1 sm:grid-cols-[minmax(7.5rem,10rem)_minmax(0,1fr)_auto] sm:gap-x-4">
+      <dt className="col-span-2 pt-1 text-[12.5px] text-muted-foreground sm:col-span-1 sm:pt-0">{label}</dt>
+      <dd
+        className={cn(
+          "min-w-0 whitespace-pre-line break-words py-1.5 text-[14px] font-medium",
+          empty && (missing ? "font-semibold text-red-700" : "font-normal text-muted-foreground"),
+        )}
+      >
+        {empty ? (missing ? "Manquant" : "—") : value}
       </dd>
+      <span className="size-8" aria-hidden />
     </div>
   );
 }

@@ -51,6 +51,12 @@ function isEditable(status: BailStatus) {
   return stage === "constitution" || stage === "attente_locataire" || stage === "verification";
 }
 
+/** Conditions du bail : corrigeables par l'équipe jusqu'à la signature, même une fois le dossier chez le notaire. */
+function termsEditable(status: BailStatus) {
+  const stage = getStageKey(status);
+  return stage !== "signe" && stage !== "clos";
+}
+
 const revalidateField = z
   .string()
   .max(300)
@@ -113,7 +119,7 @@ export async function updateBailTermsAdmin(data: unknown): Promise<Result> {
   if (!bail) return { success: false, error: "Dossier introuvable" };
   // Bail commercial : ni limite légale du dépôt de garantie, ni encadrement des loyers.
   const isCommercial = (values.bailFamily ?? bail.bailFamily) === BailFamille.COMMERCIAL;
-  if (!isEditable(bail.status)) return { success: false, error: "Dossier déjà transmis au notaire : modification impossible ici" };
+  if (!termsEditable(bail.status)) return { success: false, error: "Dossier signé : modification impossible" };
 
   // Valeurs finales, pour les contrôles qui croisent plusieurs champs.
   const bailType = values.bailType ?? bail.bailType;

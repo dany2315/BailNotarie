@@ -369,7 +369,8 @@ function Recap({
   ).length;
   // Pièces manquantes pas encore demandées : proposées dans la même demande (cochées d'avance).
   const missing = items.filter(
-    (i) => i.info.state === "missing" && i.info.requestKey && i.group.complement && !basket.some((b) => b.key === i.info.requestKey),
+    // Diagnostics incomplets : chaque diagnostic manquant part déjà, nommé, avec les diagnostics à demander.
+    (i) => i.info.state === "missing" && !i.info.row.incomplete && i.info.requestKey && i.group.complement && !basket.some((b) => b.key === i.info.requestKey),
   );
   const [withMissing, setWithMissing] = React.useState<Set<string>>(() => new Set(missing.map((m) => m.info.requestKey!)));
   // Diagnostics à demander (absents, expirés…) : cochés d'office, dans la même demande au propriétaire.
