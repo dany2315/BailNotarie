@@ -4,7 +4,10 @@ import { prisma } from "@/lib/prisma";
 import { assertFreshFileKeys } from "@/lib/document-access";
 import { requireAuth, canAccessBail } from "@/lib/auth-helpers";
 import { clientThreadWhere } from "@/lib/messaging-privacy";
-import { Role, BailMessageType, NotaireRequestStatus } from "@prisma/client";
+import { Role, BailMessageType, NotaireRequestStatus, DocumentKind, ProfilType } from "@prisma/client";
+import { notaireReviewForBail } from "@/lib/notaire/review";
+import { updateClientCompletionStatus, updatePropertyCompletionStatus } from "@/lib/utils/completion-status";
+import { queueDiagnosticReading } from "@/lib/diagnostics/run";
 import { revalidatePath } from "next/cache";
 import { isUserOnlineInChannel, pusherServer } from "@/lib/pusher";
 import { triggerChatMessageNotificationEmail, triggerDocumentReceivedEmail } from "@/lib/inngest/helpers";
@@ -49,6 +52,7 @@ export async function getBailMessages(bailId: string) {
           name: true,
           email: true,
           role: true,
+          clientId: true,
         },
       },
       document: {
@@ -382,6 +386,7 @@ export async function sendBailMessage(bailId: string, content: string, recipient
           name: true,
           email: true,
           role: true,
+          clientId: true,
         },
       },
       recipientParty: {
@@ -695,6 +700,7 @@ export async function sendBailMessageWithS3Urls(
           name: true,
           email: true,
           role: true,
+          clientId: true,
         },
       },
       document: {
@@ -840,6 +846,7 @@ export async function sendBailMessageWithFile(bailId: string, formData: FormData
           name: true,
           email: true,
           role: true,
+          clientId: true,
         },
       },
       document: {
@@ -894,6 +901,94 @@ export async function sendBailMessageWithFile(bailId: string, formData: FormData
   revalidatePath(`/notaire/dossiers`);
 
   return message;
+}
+
+/**
+ * Le notaire range un fichier reçu dans la messagerie sur une pièce du dossier (pièce d'identité d'une
+ * personne, diagnostics du logement…), ou le remet en pièce annexe du bail (`slotKey` vide).
+ *
+ * Seulement un fichier envoyé par une partie du bail, et seulement sur ses propres pièces : celles de sa
+ * partie, plus celles du logement quand elle est propriétaire. Le fichier n'est pas copié : la même pièce
+ * change de place et reste jointe à son message. La ligne de la vérification change donc d'empreinte et
+ * repasse « à vérifier » : le notaire la valide ensuite.
+ */
+export async function fileChatDocument(
+  data: { bailId: string; documentId: string; slotKey: string | null },
+): Promise<{ success: true } | { success: false; error: string }> {
+  const user = await requireAuth();
+  const bailId = typeof data?.bailId === "string" ? data.bailId : "";
+  const documentId = typeof data?.documentId === "string" ? data.documentId : "";
+  const slotKey = typeof data?.slotKey === "string" && data.slotKey ? data.slotKey : null;
+  if (!bailId || !documentId) return { success: false, error: "Données invalides" };
+
+  if (user.role !== Role.NOTAIRE) return { success: false, error: "Non autorisé" };
+  const assignment = await prisma.dossierNotaireAssignment.findFirst({ where: { bailId, notaireId: user.id }, select: { id: true } });
+  if (!assignment) return { success: false, error: "Non autorisé" };
+
+  const document = await prisma.document.findUnique({
+    where: { id: documentId },
+    select: {
+      id: true,
+      kind: true,
+      archivedAt: true,
+      personId: true,
+      entrepriseId: true,
+      clientId: true,
+      propertyId: true,
+      bailMessages: { select: { bailId: true, notaireRequestId: true, sender: { select: { role: true, clientId: true } } } },
+    },
+  });
+  // Un fichier joint à un message de ce bail (pas à une demande, dont la suppression emporte les pièces).
+  const message = document?.bailMessages.find((m) => m.bailId === bailId && !m.notaireRequestId);
+  if (!document || !message) return { success: false, error: "Fichier introuvable dans la messagerie" };
+  if (document.archivedAt) return { success: false, error: "Cette pièce a été remplacée" };
+
+  const bail = await prisma.bail.findUnique({ where: { id: bailId }, select: { parties: { select: { id: true, profilType: true } } } });
+  const sender = message.sender.role === Role.UTILISATEUR ? bail?.parties.find((p) => p.id === message.sender.clientId) : undefined;
+  if (!sender) return { success: false, error: "Seul un fichier envoyé par une partie du bail peut être rangé" };
+
+  let kind: DocumentKind = DocumentKind.OTHER;
+  let target: { personId?: string; entrepriseId?: string; clientId?: string; propertyId?: string; bailId?: string } = { bailId };
+  if (slotKey) {
+    const review = await notaireReviewForBail(bailId);
+    const slot = review?.slots.find((s) => s.key === slotKey);
+    if (!slot) return { success: false, error: "Pièce introuvable" };
+    const allowed = slot.partyId ? slot.partyId === sender.id : sender.profilType === ProfilType.PROPRIETAIRE;
+    if (!allowed) return { success: false, error: "Ce fichier ne peut pas être rangé sur la pièce d'une autre partie" };
+    kind = slot.kind as DocumentKind;
+    target = slot.target;
+  }
+
+  await prisma.document.update({
+    where: { id: document.id },
+    data: {
+      kind,
+      personId: target.personId ?? null,
+      entrepriseId: target.entrepriseId ?? null,
+      clientId: target.clientId ?? null,
+      propertyId: target.propertyId ?? null,
+      bailId: target.bailId ?? null,
+    },
+  });
+
+  // Complétude des fiches quittées et rejointes, relecture des diagnostics touchés.
+  const clientOf = async (where: { personId?: string | null; entrepriseId?: string | null; clientId?: string | null }) =>
+    where.clientId ??
+    (where.personId ? (await prisma.person.findUnique({ where: { id: where.personId }, select: { clientId: true } }))?.clientId : null) ??
+    (where.entrepriseId ? (await prisma.entreprise.findUnique({ where: { id: where.entrepriseId }, select: { clientId: true } }))?.clientId : null) ??
+    null;
+  const clients = new Set([await clientOf(document), await clientOf(target)].filter((id): id is string => !!id));
+  const properties = new Set([document.propertyId, target.propertyId].filter((id): id is string => !!id));
+  for (const id of clients) await updateClientCompletionStatus(id);
+  for (const id of properties) await updatePropertyCompletionStatus(id);
+  if (document.kind === DocumentKind.DIAGNOSTICS && document.propertyId) queueDiagnosticReading(document.propertyId);
+  if (kind === DocumentKind.DIAGNOSTICS && target.propertyId && target.propertyId !== document.propertyId) {
+    queueDiagnosticReading(target.propertyId);
+  }
+
+  revalidatePath("/notaire/dossiers", "layout");
+  revalidatePath(`/interface/baux/${bailId}`);
+  return { success: true };
 }
 
 /**
@@ -1506,8 +1601,10 @@ export async function deleteBailMessage(messageId: string) {
     throw new Error("Non autorisé");
   }
 
-  // Supprimer le document associé s'il existe
-  if (message.document) {
+  // Supprimer le document associé s'il existe. Pas une pièce que le notaire a rangée dans le dossier
+  // (pièce d'identité, diagnostics…) : elle reste au dossier, seul le message part.
+  const filed = !!message.document && message.document.bailId !== message.bailId;
+  if (message.document && !filed) {
     try {
       // Supprimer le fichier de S3
       const { deleteFileFromS3, extractS3KeyFromUrl } = await import("@/lib/utils/s3-client");

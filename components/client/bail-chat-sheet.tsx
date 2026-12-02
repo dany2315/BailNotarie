@@ -46,6 +46,7 @@ import { ChatPanel } from "@/components/chat-v2/chat-panel";
 import { ChatDock } from "@/components/chat-v2/chat-dock";
 import { ConfirmDialog, RequestRespondForm } from "@/components/chat-v2/chat-ui";
 import { toTimeline } from "@/components/chat-v2/adapters";
+import { settleMessage } from "@/components/chat-v2/optimistic";
 import { useSendLock } from "@/hooks/use-send-lock";
 
 const messageSchema = z.object({
@@ -305,6 +306,28 @@ export function BailChatSheet({ bailId, trigger, defaultOpen = false }: BailChat
   const pusherChannelRef = useRef<Channel | null>(null);
   const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const typingDebounceRef = useRef<NodeJS.Timeout | null>(null);
+  // Envois en cours : bulle provisoire → vrai message, une fois connu (par la réponse ou par Pusher).
+  const pendingSendsRef = useRef<Map<string, string | null>>(new Map());
+
+  /** La bulle provisoire que remplace ce message : la mienne la plus ancienne encore sans vrai message. */
+  const claimPendingSend = (realId: string): string | null => {
+    const pending = pendingSendsRef.current;
+    for (const [tempId, claimed] of pending) if (claimed === realId) return tempId;
+    for (const [tempId, claimed] of pending) {
+      if (claimed === null) {
+        pending.set(tempId, realId);
+        return tempId;
+      }
+    }
+    return null;
+  };
+  const dropOptimistic = (tempId: string) =>
+    setOptimisticMessages(prev => {
+      if (!prev.has(tempId)) return prev;
+      const next = new Map(prev);
+      next.delete(tempId);
+      return next;
+    });
 
   const {
     register,
@@ -442,8 +465,12 @@ export function BailChatSheet({ bailId, trigger, defaultOpen = false }: BailChat
 
         pusherChannelRef.current = channel;
 
-        // Fonction pour bind les événements une fois le channel authentifié
+        // Fonction pour bind les événements une fois le channel authentifié. Une seule fois : déjà abonné,
+        // le canal passe ici tout de suite puis encore à « subscription_succeeded ».
+        let bound = false;
         const bindEvents = () => {
+          if (bound) return;
+          bound = true;
           // Utiliser les refs pour avoir toujours la valeur la plus récente
           const getCurrentClientId = () => userClientIdRef.current;
           const getCurrentProfilType = () => userProfilTypeRef.current;
@@ -487,91 +514,31 @@ export function BailChatSheet({ bailId, trigger, defaultOpen = false }: BailChat
 
           // Écouter les nouveaux messages
           channel?.bind("new-message", (data: { message: any }) => {
-            setMessages(prev => {
-              const existingMessageIds = new Set(prev.map(m => m.id));
-              if (existingMessageIds.has(data.message.id)) {
-                // Si c'est un message optimiste qui vient d'être confirmé, mettre à jour son statut
-                setOptimisticMessages(prev => {
-                  const optimisticEntry = Array.from(prev.entries()).find(
-                    ([_, value]) => value.realId === data.message.id || value.tempId === data.message.id
-                  );
-                  if (optimisticEntry) {
-                    const newMap = new Map(prev);
-                    newMap.delete(optimisticEntry[0]);
-                    return newMap;
-                  }
-                  return prev;
-                });
-                return prev;
-              }
+            // Filtrer les messages selon les règles :
+            // - Messages qu'il a envoyés (senderId === user.id)
+            // - Messages du notaire qui lui sont destinés (recipientPartyId === userClientId)
+            const message = data.message;
 
-              // Filtrer les messages selon les règles :
-              // - Messages qu'il a envoyés (senderId === user.id)
-              // - Messages du notaire qui lui sont destinés (recipientPartyId === userClientId)
-              const message = data.message;
-              
-              // Utiliser les refs pour avoir toujours la valeur la plus récente
-              const clientId = getCurrentClientId();
-              
-              // Toujours accepter les messages de l'utilisateur
-              if (message.senderId === session?.user?.id) {
-                // C'est un message de l'utilisateur, l'accepter
-              } else if (clientId) {
-                // Filtrer correctement avec userClientId
-                const shouldShowMessage = message.recipientPartyId === clientId;
-                if (!shouldShowMessage) {
-                  return prev; // Ne pas ajouter le message s'il ne doit pas être affiché
-                }
-              } else {
-                // Si userClientId n'est pas encore chargé, accepter temporairement les messages du notaire
-                // Le filtrage correct sera fait lors du prochain loadMessages
-                const isFromNotaire = message.sender?.role === Role.NOTAIRE;
-                if (!isFromNotaire) {
-                  return prev; // Ne pas accepter les messages d'autres clients
-                }
-              }
+            // Utiliser les refs pour avoir toujours la valeur la plus récente
+            const clientId = getCurrentClientId();
 
-              // Vérifier si c'est la confirmation d'un message optimiste
-              let updatedPrev = prev;
-              setOptimisticMessages(prevOptimistic => {
-                const optimisticEntry = Array.from(prevOptimistic.entries()).find(
-                  ([_, value]) => value.status === 'sending' && message.senderId === session?.user?.id
-                );
-                if (optimisticEntry) {
-                  // Remplacer le message optimiste par le vrai message
-                  updatedPrev = prev.filter(m => m.id !== optimisticEntry[0]);
-                  const newMap = new Map(prevOptimistic);
-                  newMap.delete(optimisticEntry[0]);
-                  return newMap;
-                }
-                return prevOptimistic;
-              });
+            // Toujours accepter les messages de l'utilisateur
+            if (message.senderId === session?.user?.id) {
+              // C'est un message de l'utilisateur, l'accepter
+            } else if (clientId) {
+              // Filtrer correctement avec userClientId
+              if (message.recipientPartyId !== clientId) return;
+            } else {
+              // Si userClientId n'est pas encore chargé, accepter temporairement les messages du notaire
+              // Le filtrage correct sera fait lors du prochain loadMessages
+              if (message.sender?.role !== Role.NOTAIRE) return;
+            }
 
-              // Convertir createdAt en Date si c'est une string
-              const messageWithDate = {
-                ...message,
-                createdAt: typeof message.createdAt === 'string' 
-                  ? new Date(message.createdAt) 
-                  : message.createdAt,
-              };
-              const newMessages = [...updatedPrev, messageWithDate].sort((a, b) => 
-                new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
-              );
-              
-              // Scroll vers le bas si l'utilisateur est déjà en bas
-              setTimeout(() => {
-                const scrollArea = scrollAreaRef.current?.querySelector('[data-radix-scroll-area-viewport]') as HTMLElement;
-                if (scrollArea) {
-                  const { scrollTop, scrollHeight, clientHeight } = scrollArea;
-                  const isAtBottom = scrollHeight - scrollTop - clientHeight < 100;
-                  if (isAtBottom) {
-                    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-                  }
-                }
-              }, 50);
-              
-              return newMessages;
-            });
+            // Mon propre message : il prend la place de ma bulle provisoire (si la réponse de l'envoi ne l'a
+            // pas déjà fait). Calculé ici, hors de la mise à jour d'état, pour ne le faire qu'une fois.
+            const tempId = message.senderId === session?.user?.id ? claimPendingSend(message.id) : null;
+            setMessages(prev => settleMessage(prev, message, tempId));
+            if (tempId) dropOptimistic(tempId);
           });
 
           // Écouter les suppressions de messages
@@ -808,12 +775,13 @@ export function BailChatSheet({ bailId, trigger, defaultOpen = false }: BailChat
       newMap.set(tempId, { tempId, status: 'sending' });
       return newMap;
     });
-    
-    // Scroll vers le bas immédiatement
-    setTimeout(() => {
-      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-      setHasScrolledToBottom(true);
-    }, 50);
+    pendingSendsRef.current.set(tempId, null);
+    // Le vrai message remplace la bulle provisoire (Pusher a pu le faire avant : rien n'est alors doublé).
+    const settle = (sentMessage: any) => {
+      pendingSendsRef.current.delete(tempId);
+      setMessages(prev => settleMessage(prev, sentMessage, tempId));
+      dropOptimistic(tempId);
+    };
 
     try {
       setSending(true);
@@ -880,16 +848,7 @@ export function BailChatSheet({ bailId, trigger, defaultOpen = false }: BailChat
         }
 
         const { message: sentMessage } = await sendResponse.json();
-        
-        // Mettre à jour le message optimiste avec le vrai ID
-        setOptimisticMessages(prev => {
-          const newMap = new Map(prev);
-          const entry = newMap.get(tempId);
-          if (entry) {
-            newMap.set(tempId, { ...entry, realId: sentMessage.id, status: 'sent' });
-          }
-          return newMap;
-        });
+        settle(sentMessage);
         
         setSelectedFiles([]);
         if (fileInputRef.current) {
@@ -898,26 +857,16 @@ export function BailChatSheet({ bailId, trigger, defaultOpen = false }: BailChat
       } else if (messageContent) {
         // Envoyer message texte uniquement
         const sentMessage = await sendBailMessage(bailId, messageContent);
-        
-        // Mettre à jour le message optimiste avec le vrai ID
-        setOptimisticMessages(prev => {
-          const newMap = new Map(prev);
-          const entry = newMap.get(tempId);
-          if (entry) {
-            newMap.set(tempId, { ...entry, realId: sentMessage.id, status: 'sent' });
-          }
-          return newMap;
-        });
+        settle(sentMessage);
       } else {
         // Ne devrait pas arriver ici grâce à la validation
         throw new Error("Veuillez saisir un message ou sélectionner un fichier");
       }
       
       reset();
-      // Le message sera remplacé par le vrai message via Pusher
-      // toast.success("Message envoyé"); // Pas besoin, le message apparaît déjà
     } catch (error: any) {
       // Retirer le message optimiste en cas d'erreur
+      pendingSendsRef.current.delete(tempId);
       setMessages(prev => prev.filter(m => m.id !== tempId));
       setOptimisticMessages(prev => {
         const newMap = new Map(prev);

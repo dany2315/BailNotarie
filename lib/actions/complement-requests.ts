@@ -1021,9 +1021,10 @@ async function replaceableDocuments(
     where: {
       archivedAt: null,
       // Jamais les fichiers de la messagerie ni ceux d'une demande du notaire : ce ne sont pas des pièces du dossier.
-      bailMessages: { none: {} },
+      // Sauf un fichier de la messagerie que le notaire a rangé sur une pièce (il a quitté le bail pour sa fiche).
       notaireRequestId: null,
       AND: [
+        { OR: [{ bailMessages: { none: {} } }, { bailId: null }] },
         // Pas les fichiers envoyés pour cette demande (cette ligne ou une autre : plusieurs diagnostics
         // demandés ensemble) ; une pièce sans demande d'origine reste éligible.
         { OR: [{ complementItemId: null }, { complementItem: { requestId: { not: item.requestId } } }] },

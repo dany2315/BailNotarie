@@ -24,6 +24,9 @@ export interface PieceGroup {
   editable: boolean;
 }
 
+/** Ouvre une pièce (clé de sa ligne en `detail`) : un fichier tout juste rangé, à valider. */
+export const OPEN_PIECE_EVENT = "fiche:open-piece";
+
 interface Item {
   info: PieceInfo;
   group: PieceGroup;
@@ -103,6 +106,16 @@ export function PiecesSection({
     };
     window.addEventListener(START_REVIEW_EVENT, onStart);
     return () => window.removeEventListener(START_REVIEW_EVENT, onStart);
+  }, []);
+  React.useEffect(() => {
+    const onOpenPiece = (event: Event) => {
+      const key = (event as CustomEvent<string>).detail;
+      if (typeof key !== "string") return;
+      setReview(null);
+      setOpenKey(key);
+    };
+    window.addEventListener(OPEN_PIECE_EVENT, onOpenPiece);
+    return () => window.removeEventListener(OPEN_PIECE_EVENT, onOpenPiece);
   }, []);
   const openIndex = items.findIndex((item) => item.info.row.key === openKey);
   const open = openIndex >= 0 ? items[openIndex] : null;

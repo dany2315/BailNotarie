@@ -19,7 +19,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { Send, FileText, MessageSquare, User, Scale, Plus, Upload, X, Download, Check, Loader2, Paperclip, Trash2 } from "lucide-react";
-import { getBailMessagesAndRequests, sendBailMessage, sendBailMessageWithFile, addChatDocumentToBail, addDocumentToNotaireRequest, updateNotaireRequestStatus, deleteBailMessage, getChatOtherUser, getChatOtherUserByParty } from "@/lib/actions/bail-messages";
+import { getBailMessagesAndRequests, sendBailMessage, sendBailMessageWithFile, addDocumentToNotaireRequest, updateNotaireRequestStatus, deleteBailMessage, getChatOtherUser, getChatOtherUserByParty } from "@/lib/actions/bail-messages";
 import { createNotaireRequest, deleteNotaireRequest } from "@/lib/actions/notaires";
 import { formatDateTime } from "@/lib/utils/formatters";
 import { fetchSignedFileUrl } from "@/lib/utils/signed-file-url";
@@ -63,6 +63,9 @@ import {
   type RequestStatus,
 } from "@/components/chat-v2/chat-ui";
 import { toTimeline } from "@/components/chat-v2/adapters";
+import { settleMessage } from "@/components/chat-v2/optimistic";
+import { ChatFilingMenu } from "@/components/notaire/chat-filing-menu";
+import type { FilingSlot } from "@/lib/notaire/review";
 import type { Channel } from "pusher-js";
 import { useSendLock } from "@/hooks/use-send-lock";
 
@@ -183,9 +186,13 @@ interface NotaireBailChatSheetProps {
   trigger?: React.ReactNode;
   /** Demande de pièces ou d'informations : ouvre la fenêtre « Demander » (remplace l'ancienne demande de document). */
   onAsk?: (target: "OWNER" | "TENANT") => void;
+  /** Pièces du dossier où ranger un fichier reçu (« Ajouter » sur une pièce jointe). */
+  filingSlots?: FilingSlot[];
+  /** Ouvre une pièce dans la vérification, pour la valider une fois rangée. */
+  onValidatePiece?: (slotKey: string) => void;
 }
 
-export function NotaireBailChatSheet({ bailId, dossierId, bailParties, selectedPartyId: externalSelectedPartyId, open: controlledOpen, onOpenChange, trigger, onAsk }: NotaireBailChatSheetProps) {
+export function NotaireBailChatSheet({ bailId, dossierId, bailParties, selectedPartyId: externalSelectedPartyId, open: controlledOpen, onOpenChange, trigger, onAsk, filingSlots = [], onValidatePiece }: NotaireBailChatSheetProps) {
   const { data: session } = useSession(); 
   const [internalOpen, setInternalOpen] = useState(false);
   const open = controlledOpen !== undefined ? controlledOpen : internalOpen;
@@ -221,6 +228,28 @@ export function NotaireBailChatSheet({ bailId, dossierId, bailParties, selectedP
   const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const typingDebounceRef = useRef<NodeJS.Timeout | null>(null);
   const hasScrolledToBottomRef = useRef(false);
+  // Envois en cours : bulle provisoire → vrai message, une fois connu (par la réponse ou par Pusher).
+  const pendingSendsRef = useRef<Map<string, string | null>>(new Map());
+
+  /** La bulle provisoire que remplace ce message : la mienne la plus ancienne encore sans vrai message. */
+  const claimPendingSend = (realId: string): string | null => {
+    const pending = pendingSendsRef.current;
+    for (const [tempId, claimed] of pending) if (claimed === realId) return tempId;
+    for (const [tempId, claimed] of pending) {
+      if (claimed === null) {
+        pending.set(tempId, realId);
+        return tempId;
+      }
+    }
+    return null;
+  };
+  const dropOptimistic = (tempId: string) =>
+    setOptimisticMessages(prev => {
+      if (!prev.has(tempId)) return prev;
+      const next = new Map(prev);
+      next.delete(tempId);
+      return next;
+    });
 
   const {
     register: registerMessage,
@@ -343,8 +372,12 @@ export function NotaireBailChatSheet({ bailId, dossierId, bailParties, selectedP
 
         pusherChannelRef.current = channel;
 
-        // Fonction pour bind les événements une fois le channel authentifié
+        // Fonction pour bind les événements une fois le channel authentifié. Une seule fois : déjà abonné,
+        // le canal passe ici tout de suite puis encore à « subscription_succeeded ».
+        let bound = false;
         const bindEvents = () => {
+          if (bound) return;
+          bound = true;
           // Utiliser les événements natifs de Pusher Presence Channel
           // Vérifier si l'autre utilisateur est déjà présent
           const presenceChannel = channel as any;
@@ -385,24 +418,6 @@ export function NotaireBailChatSheet({ bailId, dossierId, bailParties, selectedP
 
           // Écouter les nouveaux messages
           channel?.bind("new-message", (data: { message: any }) => {
-            setMessages(prev => {
-              const existingMessageIds = new Set(prev.map(m => m.id));
-              if (existingMessageIds.has(data.message.id)) {
-                // Si c'est un message optimiste qui vient d'être confirmé, mettre à jour son statut
-                setOptimisticMessages(prevOptimistic => {
-                  const optimisticEntry = Array.from(prevOptimistic.entries()).find(
-                    ([_, value]) => value.realId === data.message.id || value.tempId === data.message.id
-                  );
-                  if (optimisticEntry) {
-                    const newMap = new Map(prevOptimistic);
-                    newMap.delete(optimisticEntry[0]);
-                    return newMap;
-                  }
-                  return prevOptimistic;
-                });
-                return prev;
-              }
-
               // Filtrer les messages selon les règles :
               // Si une partie est sélectionnée : uniquement les messages avec cette partie
               // Sinon : tous les messages
@@ -426,50 +441,14 @@ export function NotaireBailChatSheet({ bailId, dossierId, bailParties, selectedP
               // Si aucune partie n'est sélectionnée ou "all" est sélectionné, le notaire voit tous les messages
 
               if (!shouldShowMessage) {
-                return prev; // Ne pas ajouter le message s'il ne doit pas être affiché
+                return; // Ne pas ajouter le message s'il ne doit pas être affiché
               }
 
-              // Vérifier si c'est la confirmation d'un message optimiste
-              let updatedPrev = prev;
-              setOptimisticMessages(prevOptimistic => {
-                const optimisticEntry = Array.from(prevOptimistic.entries()).find(
-                  ([_, value]) => value.status === 'sending' && message.senderId === session?.user?.id
-                );
-                if (optimisticEntry) {
-                  // Remplacer le message optimiste par le vrai message
-                  updatedPrev = prev.filter(m => m.id !== optimisticEntry[0]);
-                  const newMap = new Map(prevOptimistic);
-                  newMap.delete(optimisticEntry[0]);
-                  return newMap;
-                }
-                return prevOptimistic;
-              });
-
-              // Convertir createdAt en Date si c'est une string
-              const messageWithDate = {
-                ...message,
-                createdAt: typeof message.createdAt === 'string' 
-                  ? new Date(message.createdAt) 
-                  : message.createdAt,
-              };
-              const newMessages = [...updatedPrev, messageWithDate].sort((a, b) => 
-                new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
-              );
-              
-              // Scroll vers le bas si l'utilisateur est déjà en bas
-              setTimeout(() => {
-                const scrollArea = scrollAreaRef.current?.querySelector('[data-radix-scroll-area-viewport]') as HTMLElement;
-                if (scrollArea) {
-                  const { scrollTop, scrollHeight, clientHeight } = scrollArea;
-                  const isAtBottom = scrollHeight - scrollTop - clientHeight < 100;
-                  if (isAtBottom) {
-                    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-                  }
-                }
-              }, 50);
-              
-              return newMessages;
-            });
+              // Mon propre message : il prend la place de ma bulle provisoire (si la réponse de l'envoi ne l'a
+              // pas déjà fait). Calculé ici, hors de la mise à jour d'état, pour ne le faire qu'une fois.
+              const tempId = message.senderId === session?.user?.id ? claimPendingSend(message.id) : null;
+              setMessages(prev => settleMessage(prev, message, tempId));
+              if (tempId) dropOptimistic(tempId);
           });
 
           // Écouter les suppressions de messages
@@ -764,12 +743,13 @@ export function NotaireBailChatSheet({ bailId, dossierId, bailParties, selectedP
       newMap.set(tempId, { tempId, status: 'sending' });
       return newMap;
     });
-    
-    // Scroll vers le bas immédiatement
-    setTimeout(() => {
-      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-      setHasScrolledToBottom(true);
-    }, 50);
+    pendingSendsRef.current.set(tempId, null);
+    // Le vrai message remplace la bulle provisoire (Pusher a pu le faire avant : rien n'est alors doublé).
+    const settle = (sentMessage: any) => {
+      pendingSendsRef.current.delete(tempId);
+      setMessages(prev => settleMessage(prev, sentMessage, tempId));
+      dropOptimistic(tempId);
+    };
 
     try {
       setSending(true);
@@ -788,16 +768,7 @@ export function NotaireBailChatSheet({ bailId, dossierId, bailParties, selectedP
         }
         
         const sentMessage = await sendBailMessageWithFile(bailId, formData, recipientPartyId);
-        
-        // Mettre à jour le message optimiste avec le vrai ID
-        setOptimisticMessages(prev => {
-          const newMap = new Map(prev);
-          const entry = newMap.get(tempId);
-          if (entry) {
-            newMap.set(tempId, { ...entry, realId: sentMessage.id, status: 'sent' });
-          }
-          return newMap;
-        });
+        settle(sentMessage);
         
         setSelectedFiles([]);
         if (fileInputRef.current) {
@@ -806,24 +777,15 @@ export function NotaireBailChatSheet({ bailId, dossierId, bailParties, selectedP
       } else if (messageContent) {
         // Envoyer message texte uniquement
         const sentMessage = await sendBailMessage(bailId, messageContent, recipientPartyId);
-        
-        // Mettre à jour le message optimiste avec le vrai ID
-        setOptimisticMessages(prev => {
-          const newMap = new Map(prev);
-          const entry = newMap.get(tempId);
-          if (entry) {
-            newMap.set(tempId, { ...entry, realId: sentMessage.id, status: 'sent' });
-          }
-          return newMap;
-        });
+        settle(sentMessage);
       } else {
         throw new Error("Veuillez saisir un message ou sélectionner un fichier");
       }
       
       resetMessage();
-      // Le message sera remplacé par le vrai message via Pusher
     } catch (error: any) {
       // Retirer le message optimiste en cas d'erreur
+      pendingSendsRef.current.delete(tempId);
       setMessages(prev => prev.filter(m => m.id !== tempId));
       setOptimisticMessages(prev => {
         const newMap = new Map(prev);
@@ -1114,19 +1076,22 @@ export function NotaireBailChatSheet({ bailId, dossierId, bailParties, selectedP
           onDownloadAttachment={(attachment) =>
             handleDownloadDocument(attachment.fileKey || "", attachment.name)
           }
-          onAddAttachmentToBail={
+          renderAttachmentAction={
             isNotaire
-              ? async (attachment) => {
-                  try {
-                    await addChatDocumentToBail(bailId, attachment.id);
-                    toast.success("Document ajouté aux pièces annexes du bail");
-                    // Pas besoin de recharger - le document est déjà dans le message
-                  } catch (error: any) {
-                    toast.error("Erreur", {
-                      description: error.message || "Impossible d'ajouter le document",
-                    });
-                  }
-                }
+              ? (attachment, tone) =>
+                  attachment.partyId ? (
+                    <ChatFilingMenu
+                      bailId={bailId}
+                      documentId={attachment.id}
+                      slots={filingSlots}
+                      partyId={attachment.partyId}
+                      senderIsOwner={
+                        bailParties.find((p) => p.id === attachment.partyId)?.profilType === "PROPRIETAIRE"
+                      }
+                      tone={tone}
+                      onValidate={onValidatePiece}
+                    />
+                  ) : null
               : undefined
           }
           onDeleteMessage={setMessageToDelete}

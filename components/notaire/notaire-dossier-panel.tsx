@@ -42,7 +42,7 @@ import type { NotaireReminderSummary, StaffComplementRequest } from "@/lib/actio
 import { NotaireRemindButton } from "@/components/notaire/notaire-remind";
 import type { NotaireFormWait } from "@/lib/notaire/form-reminders";
 import { cn } from "@/lib/utils";
-import { PiecesSection } from "@/components/admin/fiche/pieces-section";
+import { OPEN_PIECE_EVENT, PiecesSection } from "@/components/admin/fiche/pieces-section";
 import { NotaireStatusActions } from "@/components/notaire/notaire-status-actions";
 import { DossierDownloadMenu } from "@/components/notaire/dossier-download-menu";
 
@@ -349,6 +349,14 @@ export function NotaireDossierPanel({
           bailId={view.bailId}
           dossierId={view.assignmentId}
           bailParties={view.chatParties as any}
+          filingSlots={view.review?.slots ?? []}
+          onValidatePiece={(slotKey) => {
+            // La conversation se ferme : la pièce s'ouvre dans la vérification, prête à être validée.
+            // Un instant plus tard : ouverte pendant le clic sur la notification, la fenêtre de la pièce perdait
+            // aussitôt le focus et se refermait.
+            setChat({ open: false, partyId: null });
+            window.setTimeout(() => window.dispatchEvent(new CustomEvent(OPEN_PIECE_EVENT, { detail: slotKey })), 150);
+          }}
           selectedPartyId={chat.partyId}
           open={chat.open}
           onOpenChange={(open) =>

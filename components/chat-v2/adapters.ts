@@ -87,6 +87,11 @@ export function toMessageView(
             id: message.document.id,
             name: message.document.label || "Document",
             fileKey: message.document.fileKey,
+            // Fichier envoyé par une partie (pas par le notaire, ni en réponse à une demande).
+            partyId:
+              message.sender?.role !== Role.NOTAIRE && !message.notaireRequestId
+                ? message.sender?.clientId ?? null
+                : null,
           },
         ]
       : undefined,
