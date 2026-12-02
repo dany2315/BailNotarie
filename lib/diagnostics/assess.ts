@@ -200,7 +200,7 @@ export function assessDiagnostics(extraction: DiagnosticExtraction, context: Ass
       DPE,
       "Absent",
       "Aucun DPE dans les fichiers. Il est obligatoire pour louer.",
-      `Il nous manque le DPE du ${place} : merci de nous l'envoyer, ou de le faire réaliser par un diagnostiqueur certifié.`,
+      `Il nous manque le DPE du ${place} : merci de nous l'envoyer.`,
       true,
     );
   } else if (!dpeDate) {
@@ -306,7 +306,7 @@ export function assessDiagnostics(extraction: DiagnosticExtraction, context: Ass
   const ERP = "État des risques (ERP)";
   // L'ERP est demandé au propriétaire : il le fait lui-même sur le site officiel de l'État.
   const erpMessage = (why: string) =>
-    `${why} Vous pouvez le faire gratuitement en quelques minutes sur le site officiel de l'État, errial.georisques.gouv.fr (il se remplit à partir de l'adresse) : téléchargez-le, signez-le, puis envoyez-le-nous.`;
+    `${why} Faites-le gratuitement sur errial.georisques.gouv.fr, signez-le et envoyez-le-nous.`;
   const erpLine = (text: string, plain: string, message: string, absent = false) => {
     team("erp", ERP, text, plain, "erp", absent);
     checks[checks.length - 1].message = message;
@@ -315,14 +315,14 @@ export function assessDiagnostics(extraction: DiagnosticExtraction, context: Ass
     erpLine(
       "Absent",
       "Aucun état des risques dans les fichiers. Il est obligatoire et doit avoir moins de 6 mois à la signature.",
-      erpMessage("Il nous manque l'état des risques (ERP) du bien : il est obligatoire et doit avoir moins de 6 mois le jour de la signature."),
+      erpMessage("Il nous manque l'état des risques (ERP), obligatoire et de moins de 6 mois à la signature."),
       true,
     );
   } else if (!erpDate) {
     erpLine(
       "Date non lue : il doit avoir moins de 6 mois à la signature",
       "La date n'a pas pu être lue. Il doit avoir moins de 6 mois à la signature : vérifiez-la dans le fichier.",
-      erpMessage("Nous n'arrivons pas à lire la date de votre état des risques (ERP) : il doit avoir moins de 6 mois le jour de la signature."),
+      erpMessage("Nous n'arrivons pas à lire la date de votre état des risques (ERP), qui doit avoir moins de 6 mois à la signature."),
     );
   } else {
     const v = validity(erpDate, 6, now);
@@ -335,8 +335,8 @@ export function assessDiagnostics(extraction: DiagnosticExtraction, context: Ass
           : `Ne sera plus valable après le ${day(v.until)} (6 mois maximum) : si la signature a lieu après, il faudra le refaire.`,
         erpMessage(
           v.state === "expired"
-            ? `Votre état des risques (ERP) n'est plus valable depuis le ${day(v.until)} : il doit avoir moins de 6 mois le jour de la signature.`
-            : `Votre état des risques (ERP) ne sera plus valable après le ${day(v.until)} : il doit avoir moins de 6 mois le jour de la signature.`,
+            ? `Votre état des risques (ERP) a expiré le ${day(v.until)} (6 mois maximum à la signature).`
+            : `Votre état des risques (ERP) expire le ${day(v.until)} (6 mois maximum à la signature).`,
         ),
       );
   }
@@ -389,7 +389,7 @@ export function assessDiagnostics(extraction: DiagnosticExtraction, context: Ass
           CREP,
           "Absent : obligatoire, logement d'avant 1949",
           `Absent, alors que le logement a été construit avant 1949${byOwner1949} : ce constat est obligatoire.`,
-          "Le logement a été construit avant 1949 : un constat de risque d'exposition au plomb (CREP) est obligatoire. Merci de nous l'envoyer, ou de le faire réaliser.",
+          "Le logement a été construit avant 1949 : un constat de risque d'exposition au plomb (CREP) est obligatoire. Merci de nous l'envoyer.",
           true,
         );
       } else {
@@ -450,7 +450,7 @@ export function assessDiagnostics(extraction: DiagnosticExtraction, context: Ass
           electricityAnswer === true
             ? `Absent, alors que l'installation a plus de 15 ans (${declared}) : ce diagnostic est obligatoire.`
             : "Absent, alors que l'installation a plus de 15 ans : ce diagnostic est obligatoire.",
-        required: "L'installation électrique a plus de 15 ans : un diagnostic électricité est obligatoire. Merci de nous l'envoyer, ou de le faire réaliser.",
+        required: "L'installation électrique a plus de 15 ans : un diagnostic électricité est obligatoire. Merci de nous l'envoyer.",
         redo: "Le diagnostic électricité a plus de 6 ans : il faut le faire refaire par un diagnostiqueur certifié.",
         // Moins de 15 ans selon le propriétaire, plus de 15 ans selon les fichiers.
         conflict:
@@ -490,7 +490,7 @@ export function assessDiagnostics(extraction: DiagnosticExtraction, context: Ass
           gasAnswer === true
             ? `Absent, alors que l'installation de gaz a plus de 15 ans (${declared}) : ce diagnostic est obligatoire.`
             : "Absent, alors que l'installation a plus de 15 ans : ce diagnostic est obligatoire.",
-        required: "Le logement a une installation de gaz de plus de 15 ans : un diagnostic gaz est obligatoire. Merci de nous l'envoyer, ou de le faire réaliser.",
+        required: "Le logement a une installation de gaz de plus de 15 ans : un diagnostic gaz est obligatoire. Merci de nous l'envoyer.",
         redo: "Le diagnostic gaz a plus de 6 ans : il faut le faire refaire par un diagnostiqueur certifié.",
         // « Pas de gaz » selon le propriétaire, mais le DPE indique du gaz : la cause, en clair.
         conflict:

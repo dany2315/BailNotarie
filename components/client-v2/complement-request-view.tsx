@@ -254,7 +254,7 @@ function DiagnosticsCard({ items, disabled }: { items: ClientComplementItem[]; d
           <p className="mt-1 text-[13px] leading-relaxed text-slate-500">
             {added
               ? "Notre équipe vérifie que chacun y figure. Un diagnostic est dans un fichier à part ? Ajoutez-le simplement."
-              : "Déposez ce que votre diagnostiqueur vous a remis : un seul document qui regroupe tout, ou un fichier par diagnostic, les deux conviennent."}
+              : "Déposez les fichiers de votre diagnostiqueur : un seul document ou un par diagnostic."}
           </p>
         </div>
       </div>
