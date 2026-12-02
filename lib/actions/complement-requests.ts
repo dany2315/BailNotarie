@@ -1093,6 +1093,11 @@ async function acceptItem(
       }
       await tx.complementRequestItem.update({ where: { id: item.id }, data: reviewed });
     });
+    // Diagnostics : la nouvelle pièce est lue dès sa réception. Si elle remplace d'anciens fichiers, l'ensemble
+    // a changé : tous les diagnostics du bien sont relus, pour voir ce qui est réglé et ce qui manque encore.
+    if (item.documentKind === DocumentKind.DIAGNOSTICS && item.propertyId && wanted.length > 0) {
+      queueDiagnosticReading(item.propertyId);
+    }
     await recalculate([item]);
     return { ok: true };
   }
@@ -1330,6 +1335,13 @@ export interface StaffComplementRequest {
 export async function getBailComplementRequests(bailId: string): Promise<StaffComplementRequest[]> {
   await requireRole([Role.ADMINISTRATEUR, Role.OPERATEUR, Role.REVIEWER]);
   return loadStaffRequests({ bailId, status: { in: ACTIVE_STATUSES } });
+}
+
+/** Demandes terminées d'un dossier (tout accepté), les plus récentes d'abord : la section les garde en historique. */
+export async function getBailComplementHistory(bailId: string): Promise<StaffComplementRequest[]> {
+  await requireRole([Role.ADMINISTRATEUR, Role.OPERATEUR, Role.REVIEWER]);
+  const requests = await loadStaffRequests({ bailId, status: ComplementRequestStatus.ACCEPTED });
+  return requests.reverse();
 }
 
 /** Pièces que le notaire connecté a lui-même archivées dans ce dossier : il peut toujours les rouvrir. */
@@ -1885,9 +1897,26 @@ export async function removeComplementDocument(data: unknown): Promise<{ success
     if (!document?.complementItemId) return { success: false, error: "Fichier introuvable" };
     const { item } = await myOpenItem(document.complementItemId);
     await deleteDocumentFromDB(document.id);
+    // Plusieurs diagnostics demandés ensemble : le client les dépose au même endroit, et n'importe lequel de
+    // ses fichiers restants les couvre encore. Une ligne ne redevient attendue que s'il n'en reste aucun.
+    const isDiagnosticLine = item.kind === ComplementItemKind.DOCUMENT && item.documentKind === DocumentKind.DIAGNOSTICS && !!diagnosticOfItem(item);
+    const otherDiagnosticFile = isDiagnosticLine
+      ? await prisma.document.findFirst({
+          where: { id: { not: document.id }, archivedAt: null, kind: DocumentKind.DIAGNOSTICS, propertyId: item.propertyId, complementItem: { requestId: item.requestId } },
+          orderBy: { createdAt: "desc" },
+          select: { id: true },
+        })
+      : null;
     const left = await prisma.document.count({ where: { complementItemId: item.id } });
-    if (left === 0) await prisma.complementRequestItem.update({ where: { id: item.id }, data: { status: ComplementItemStatus.PENDING, providedAt: null } });
-    // Fichier commun à plusieurs diagnostics : les lignes qu'il couvrait (sans fichier à elles) sont de nouveau attendues.
+    if (left === 0) {
+      await prisma.complementRequestItem.update({
+        where: { id: item.id },
+        data: otherDiagnosticFile
+          ? { providedValue: { sameFileAs: otherDiagnosticFile.id } }
+          : { status: ComplementItemStatus.PENDING, providedAt: null },
+      });
+    }
+    // Les lignes que ce fichier couvrait (sans fichier à elles) passent sur un autre fichier, sinon sont de nouveau attendues.
     const covered = await prisma.complementRequestItem.findMany({
       where: { requestId: item.requestId, providedValue: { path: ["sameFileAs"], equals: document.id } },
       select: { id: true, _count: { select: { documents: true } } },
@@ -1895,7 +1924,12 @@ export async function removeComplementDocument(data: unknown): Promise<{ success
     for (const line of covered) {
       await prisma.complementRequestItem.update({
         where: { id: line.id },
-        data: line._count.documents > 0 ? { providedValue: Prisma.DbNull } : { status: ComplementItemStatus.PENDING, providedAt: null, providedValue: Prisma.DbNull },
+        data:
+          line._count.documents > 0
+            ? { providedValue: Prisma.DbNull }
+            : otherDiagnosticFile
+              ? { providedValue: { sameFileAs: otherDiagnosticFile.id } }
+              : { status: ComplementItemStatus.PENDING, providedAt: null, providedValue: Prisma.DbNull },
       });
     }
     await recalculate([item]);

@@ -39,12 +39,16 @@ export function ComplementRequestView({ request, space }: { request: ClientCompl
   const hasFieldItems = request.items.some((item) => item.type === "FIELD");
   const fromNotary = request.origin === "NOTAIRE";
   const kicker = fromNotary ? "Demande du notaire" : hasFieldItems ? "Demande de l'équipe" : "Pièces demandées";
-  const total = fields.length + pieces.length;
-  const done = pieces.filter(hasFile).length + fields.filter((item) => item.status === "PROVIDED").length;
-  // Plusieurs diagnostics demandés : un seul fichier peut les contenir tous (dossier de diagnostic technique).
+  // Plusieurs diagnostics demandés : ils se déposent ensemble, au même endroit. Le diagnostiqueur remet
+  // tantôt un seul document qui les contient tous, tantôt un fichier par diagnostic ; le client n'a pas à
+  // trier, l'équipe vérifie que chacun y figure.
   const diagnostics = pieces.filter((item) => item.diagnostic);
-  const sentFiles = new Map(pieces.flatMap((item) => item.documents.map((doc) => [doc.id, doc] as const)));
-  const commonIds = new Set(pieces.map((item) => item.sameFileAs).filter((id): id is string => !!id));
+  const grouped = diagnostics.length > 1;
+  const singles = grouped ? pieces.filter((item) => !item.diagnostic) : pieces;
+  const groupReady = grouped && diagnostics.some(hasFile);
+  // Le groupe compte pour un seul élément : un seul geste à faire.
+  const total = fields.length + singles.length + (grouped ? 1 : 0);
+  const done = singles.filter(hasFile).length + (groupReady ? 1 : 0) + fields.filter((item) => item.status === "PROVIDED").length;
   const left = total - done;
   const open = request.status === "OPEN";
   const what = complementCountLabel([...fields.map(() => ({ kind: "FIELD" as const })), ...pieces.map(() => ({ kind: "DOCUMENT" as const }))]);
@@ -135,18 +139,14 @@ export function ComplementRequestView({ request, space }: { request: ClientCompl
               {pieces.length > 0 && (
                 <section className="flex flex-col gap-3">
                   {fields.length > 0 && <SectionTitle>Pièces à envoyer</SectionTitle>}
-                  {diagnostics.length > 1 && <SharedDiagnosticsCard items={diagnostics} disabled={submitting} />}
-                  <ul className="flex flex-col gap-3">
-                    {pieces.map((item) => (
-                      <PieceCard
-                        key={item.id}
-                        item={item}
-                        shared={item.sameFileAs ? sentFiles.get(item.sameFileAs) ?? null : null}
-                        commonIds={commonIds}
-                        disabled={submitting}
-                      />
-                    ))}
-                  </ul>
+                  {grouped && <DiagnosticsCard items={diagnostics} disabled={submitting} />}
+                  {singles.length > 0 && (
+                    <ul className="flex flex-col gap-3">
+                      {singles.map((item) => (
+                        <PieceCard key={item.id} item={item} disabled={submitting} />
+                      ))}
+                    </ul>
+                  )}
                 </section>
               )}
 
@@ -177,14 +177,8 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
   return <h2 className="mt-2 px-1 text-[12px] font-semibold uppercase tracking-[0.08em] text-slate-500">{children}</h2>;
 }
 
-/** Une pièce est prête quand elle a un fichier, à elle ou commun à plusieurs diagnostics. */
+/** Une pièce est prête quand elle a un fichier, à elle ou envoyé avec les autres diagnostics. */
 const hasFile = (item: ClientComplementItem) => item.documents.length > 0 || !!item.sameFileAs;
-
-/** « DPE (performance énergétique), diagnostic électricité et diagnostic gaz » (les sigles gardent leurs majuscules). */
-function joinLabels(labels: string[]) {
-  const lower = labels.map((label) => (/^\p{Lu}\p{Ll}/u.test(label) ? label[0].toLowerCase() + label.slice(1) : label));
-  return lower.length > 1 ? `${lower.slice(0, -1).join(", ")} et ${lower[lower.length - 1]}` : lower[0] ?? "";
-}
 
 /** Envoi de fichiers pour une ligne (et, pour un fichier commun, pour les autres diagnostics qu'il couvre). */
 function useUpload(item: ClientComplementItem | undefined, alsoItemIds: string[] = []) {
@@ -220,28 +214,115 @@ function useUpload(item: ClientComplementItem | undefined, alsoItemIds: string[]
 }
 
 /**
- * Plusieurs diagnostics demandés : le diagnostiqueur remet souvent un seul document qui les contient tous.
- * Le client l'envoie une fois ici, il compte pour chacun ; il peut aussi envoyer un fichier par diagnostic.
+ * Plusieurs diagnostics demandés : une seule carte, une seule zone de dépôt. La liste dit ce qu'il nous
+ * faut ; le client dépose ce que son diagnostiqueur lui a remis, en un ou plusieurs fichiers, sans avoir à
+ * dire lequel contient quoi. Chaque fichier vaut pour tout le groupe ; l'équipe (et la lecture automatique
+ * des diagnostics) contrôle que chacun y est, et redemande seulement celui qui manquerait.
  */
-function SharedDiagnosticsCard({ items, disabled }: { items: ClientComplementItem[]; disabled: boolean }) {
-  const waiting = items.filter((item) => !hasFile(item));
-  const [first, ...others] = waiting;
-  const { progress, upload } = useUpload(first, others.map((item) => item.id));
-  if (waiting.length < 2) return null;
-  const labels = waiting.map((item) => item.label);
+function DiagnosticsCard({ items, disabled }: { items: ClientComplementItem[]; disabled: boolean }) {
+  const router = useRouter();
+  const [removing, setRemoving] = React.useState<string | null>(null);
+  const [anchor, ...others] = items;
+  const { progress, upload } = useUpload(anchor, others.map((item) => item.id));
+  // Tous les fichiers du groupe, quelle que soit la ligne qui les porte, une seule fois chacun.
+  const files = Array.from(new Map(items.flatMap((item) => item.documents.map((doc) => [doc.id, doc] as const))).values()).sort((a, b) =>
+    a.createdAt.localeCompare(b.createdAt),
+  );
+  const added = items.some(hasFile);
+  const busy = progress !== null || disabled;
+
+  const remove = async (documentId: string) => {
+    setRemoving(documentId);
+    const result = await removeComplementDocument({ documentId });
+    setRemoving(null);
+    if (!result.success) {
+      toast.error(result.error);
+      return;
+    }
+    router.refresh();
+  };
+
   return (
-    <Surface tone="accent" className="flex flex-col gap-3 px-4 py-4 sm:px-5">
-      <div className="flex items-start gap-3">
-        <IconTile icon={Files} tone="blue" />
-        <div className="min-w-0">
-          <h2 className="text-[14.5px] font-semibold leading-snug text-slate-900">Un seul fichier pour vos diagnostics ?</h2>
+    <Surface tone={added ? "plain" : "raised"} className="overflow-hidden">
+      <div className="flex items-start gap-3 px-4 pb-3 pt-4 sm:px-5">
+        <IconTile icon={added ? Check : Files} tone={added ? "emerald" : "blue"} />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h2 className="text-[14.5px] font-semibold leading-snug text-slate-900">Vos diagnostics</h2>
+            <Pill tone={added ? "emerald" : "slate"}>{added ? "Ajoutés" : `${items.length} à envoyer`}</Pill>
+          </div>
           <p className="mt-1 text-[13px] leading-relaxed text-slate-500">
-            Si votre diagnostiqueur vous a remis un seul document qui contient {joinLabels(labels)}, envoyez-le ici : il comptera pour chacun. Sinon,
-            ajoutez chaque diagnostic dans sa carte ci-dessous.
+            {added
+              ? "Notre équipe vérifie que chacun y figure. Un diagnostic est dans un fichier à part ? Ajoutez-le simplement."
+              : "Déposez ce que votre diagnostiqueur vous a remis : un seul document qui regroupe tout, ou un fichier par diagnostic, les deux conviennent."}
           </p>
         </div>
       </div>
-      <DropButton busy={progress !== null || disabled} progress={progress} onFiles={upload} label="Choisir le fichier commun" multiple={false} />
+
+      {/* Ce qu'il nous faut : une liste à lire, pas une case à remplir par ligne. */}
+      <ul className="mx-4 mb-3 divide-y divide-slate-100 rounded-xl border border-slate-200/70 bg-white sm:mx-5">
+        {items.map((item) => {
+          const problem = item.reason !== "MISSING";
+          return (
+            <li key={item.id} className="px-3 py-2.5">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", added ? "bg-emerald-500" : problem ? "bg-amber-500" : "bg-slate-300")} />
+                <span className="text-[13px] font-medium text-slate-800">{item.label}</span>
+                {problem && !added && <Pill tone="amber">{REASON_LABELS[item.reason]}</Pill>}
+              </div>
+              {!added && (problem || item.note) && (
+                <p className="mt-0.5 pl-3.5 text-[12.5px] leading-snug text-slate-500">
+                  {problem ? REASON_SENTENCES[item.reason] : null}
+                  {item.note ? <span className="text-slate-700"> {item.note}</span> : null}
+                </p>
+              )}
+              {/* État des risques : le propriétaire le fait lui-même, gratuitement, puis le dépose avec les autres. */}
+              {!added && item.diagnostic === "erp" && (
+                <a
+                  href={ERP_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-0.5 inline-flex items-center gap-1 pl-3.5 text-[12.5px] font-semibold text-primary underline underline-offset-2"
+                >
+                  À faire vous-même, gratuitement, sur errial.georisques.gouv.fr
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+
+      {files.length > 0 && (
+        <ul className="flex flex-col gap-1.5 px-4 pb-1 sm:px-5">
+          {files.map((doc, index) => (
+            <li key={doc.id} className="flex items-center gap-2.5 rounded-xl bg-slate-50 px-3 py-2">
+              <Paperclip className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+              <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-slate-700">{doc.label || `Fichier ${index + 1}`}</span>
+              {formatSize(doc.size) && <span className="shrink-0 text-[12px] tabular-nums text-slate-400">{formatSize(doc.size)}</span>}
+              <button
+                type="button"
+                onClick={() => remove(doc.id)}
+                disabled={busy || removing === doc.id}
+                aria-label={`Retirer ${doc.label || `le fichier ${index + 1}`}`}
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-white hover:text-slate-700 disabled:opacity-50"
+              >
+                {removing === doc.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <X className="h-3.5 w-3.5" />}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <div className="px-4 pb-4 pt-2 sm:px-5">
+        <DropButton
+          busy={busy}
+          progress={progress}
+          onFiles={(files) => void upload(files)}
+          quiet={added}
+          label={added ? "Ajouter un autre fichier" : "Choisir mes diagnostics"}
+        />
+      </div>
     </Surface>
   );
 }
@@ -318,23 +399,11 @@ function DropButton({
   );
 }
 
-function PieceCard({
-  item,
-  shared,
-  commonIds,
-  disabled,
-}: {
-  item: ClientComplementItem;
-  /** Fichier commun à plusieurs diagnostics qui couvre cette ligne. */
-  shared: ClientComplementItem["documents"][number] | null;
-  /** Fichiers communs à plusieurs diagnostics (envoyés depuis la carte commune). */
-  commonIds: Set<string>;
-  disabled: boolean;
-}) {
+function PieceCard({ item, disabled }: { item: ClientComplementItem; disabled: boolean }) {
   const router = useRouter();
   const [removing, setRemoving] = React.useState<string | null>(null);
   const { progress, upload } = useUpload(item);
-  const added = item.documents.length > 0 || !!item.sameFileAs;
+  const added = item.documents.length > 0;
   const problem = item.reason !== "MISSING";
 
   const remove = async (documentId: string) => {
@@ -386,31 +455,13 @@ function PieceCard({
           </div>
         </div>
 
-        {added && item.documents.length === 0 && (
-          <div className="mx-4 mb-1 flex items-center gap-2.5 rounded-xl bg-slate-50 px-3 py-2 sm:mx-5">
-            <Files className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-            <span className="min-w-0 flex-1 text-[13px] font-medium text-slate-700">Dans le fichier commun à vos diagnostics</span>
-            {shared && (
-              <button
-                type="button"
-                onClick={() => remove(shared.id)}
-                disabled={busy || removing === shared.id}
-                aria-label="Retirer le fichier commun"
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-white hover:text-slate-700 disabled:opacity-50"
-              >
-                {removing === shared.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <X className="h-3.5 w-3.5" />}
-              </button>
-            )}
-          </div>
-        )}
-
         {item.documents.length > 0 && (
           <ul className="flex flex-col gap-1.5 px-4 pb-1 sm:px-5">
             {item.documents.map((doc) => (
               <li key={doc.id} className="flex items-center gap-2.5 rounded-xl bg-slate-50 px-3 py-2">
                 <Paperclip className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                 <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-slate-700">
-                  {commonIds.has(doc.id) ? "Fichier commun à vos diagnostics" : `Fichier ${item.documents.indexOf(doc) + 1}`}
+                  {doc.label || `Fichier ${item.documents.indexOf(doc) + 1}`}
                 </span>
                 {formatSize(doc.size) && <span className="shrink-0 text-[12px] tabular-nums text-slate-400">{formatSize(doc.size)}</span>}
                 <button
@@ -433,7 +484,7 @@ function PieceCard({
             progress={progress}
             onFiles={(files) => void upload(files)}
             quiet={added}
-            label={added ? (item.documents.length > 0 ? "Ajouter un autre fichier" : "Envoyer un fichier à part") : "Choisir un fichier"}
+            label={added ? "Ajouter un autre fichier" : "Choisir un fichier"}
           />
         </div>
       </Surface>
