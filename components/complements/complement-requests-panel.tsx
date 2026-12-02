@@ -297,7 +297,7 @@ function ItemRow({
                 ? item.proposal
                   ? "Renseignée · à vérifier (sera enregistrée dans le dossier quand vous l'accepterez)"
                   : "Renseignée · à vérifier (déjà enregistrée dans le dossier)"
-                : `Reçue · à vérifier${item.replaceable.length > 0 ? " · vous choisirez en l'acceptant les anciennes pièces à retirer" : ""}`
+                : `Reçue${item.sameFile ? " dans le même fichier que d'autres diagnostics" : ""} · à vérifier${item.replaceable.length > 0 ? " · vous choisirez en l'acceptant les anciennes pièces à retirer" : ""}`
               : item.automatic
                 ? "En attente du client · demandée d'elle-même après une de ses réponses"
                 : "En attente du client"}

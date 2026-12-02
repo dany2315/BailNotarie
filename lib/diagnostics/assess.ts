@@ -210,7 +210,7 @@ export function assessDiagnostics(extraction: DiagnosticExtraction, context: Ass
         DPE,
         assessDpe(dpeClass, dpeDate, now).message || `Classe ${dpeClass} : logement interdit à la location`,
         `Classé ${dpeClass} : le logement ne peut plus être loué en l'état. Si des travaux ont été faits depuis ce DPE, il en faut un plus récent.`,
-        `Votre logement est classé ${dpeClass} au DPE : il ne peut plus être loué. Des travaux de rénovation énergétique sont nécessaires avant de signer un bail.`,
+        `Votre logement est classé ${dpeClass} au DPE : en l'état, il ne peut plus être loué. Si des travaux ont été faits depuis ce DPE, envoyez-nous le DPE le plus récent.`,
       );
     } else if (validUntil) {
       const soon = validUntil.getTime() - now.getTime() < SOON_MS;
@@ -291,28 +291,40 @@ export function assessDiagnostics(extraction: DiagnosticExtraction, context: Ass
   // 2. État des risques et pollutions (logement et local) : moins de 6 mois à la signature. L'équipe peut le refaire.
   const erpDate = toDate(extraction.erp.date);
   const ERP = "État des risques (ERP)";
+  // L'ERP est demandé au propriétaire : il le fait lui-même sur le site officiel de l'État.
+  const erpMessage = (why: string) =>
+    `${why} Vous pouvez le faire gratuitement en quelques minutes sur le site officiel de l'État, errial.georisques.gouv.fr (il se remplit à partir de l'adresse) : téléchargez-le, signez-le, puis envoyez-le-nous.`;
+  const erpLine = (text: string, plain: string, message: string, absent = false) => {
+    team("erp", ERP, text, plain, "erp", absent);
+    checks[checks.length - 1].message = message;
+  };
   if (!extraction.erp.found) {
-    team("erp", ERP, "Absent", "Aucun état des risques dans les fichiers. Il est obligatoire et doit avoir moins de 6 mois à la signature.", "erp", true);
+    erpLine(
+      "Absent",
+      "Aucun état des risques dans les fichiers. Il est obligatoire et doit avoir moins de 6 mois à la signature.",
+      erpMessage("Il nous manque l'état des risques (ERP) du bien : il est obligatoire et doit avoir moins de 6 mois le jour de la signature."),
+      true,
+    );
   } else if (!erpDate) {
-    team(
-      "erp",
-      ERP,
+    erpLine(
       "Date non lue : il doit avoir moins de 6 mois à la signature",
       "La date n'a pas pu être lue. Il doit avoir moins de 6 mois à la signature : vérifiez-la dans le fichier.",
-      "erp",
+      erpMessage("Nous n'arrivons pas à lire la date de votre état des risques (ERP) : il doit avoir moins de 6 mois le jour de la signature."),
     );
   } else {
     const v = validity(erpDate, 6, now);
     if (v.state === "valid") ok("erp", ERP, `Valable jusqu'au ${day(v.until)}`, `Valable jusqu'au ${day(v.until)}.`);
     else
-      team(
-        "erp",
-        ERP,
+      erpLine(
         v.state === "expired" ? `Expiré le ${day(v.until)}` : `Expire le ${day(v.until)}`,
         v.state === "expired"
           ? `Trop ancien depuis le ${day(v.until)} : il doit avoir moins de 6 mois à la signature. Il faut en refaire un.`
           : `Ne sera plus valable après le ${day(v.until)} (6 mois maximum) : si la signature a lieu après, il faudra le refaire.`,
-        "erp",
+        erpMessage(
+          v.state === "expired"
+            ? `Votre état des risques (ERP) n'est plus valable depuis le ${day(v.until)} : il doit avoir moins de 6 mois le jour de la signature.`
+            : `Votre état des risques (ERP) ne sera plus valable après le ${day(v.until)} : il doit avoir moins de 6 mois le jour de la signature.`,
+        ),
       );
   }
 

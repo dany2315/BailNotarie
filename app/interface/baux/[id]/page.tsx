@@ -61,7 +61,8 @@ import { ContactCard } from "@/components/admin/fiche/contact-card";
 import { PiecesSection, type PieceGroup } from "@/components/admin/fiche/pieces-section";
 import { StartReviewButton } from "@/components/admin/fiche/guided-review";
 import { questionsForDataFields } from "@/lib/rules/complement-questions";
-import { fieldComplementKey } from "@/lib/utils/complement";
+import { diagnosticComplementKey, fieldComplementKey } from "@/lib/utils/complement";
+import { diagnosticRequestRows } from "@/lib/diagnostics/items";
 
 /** Règle de la Conformité légale → ligne des « Conditions commerciales » qui la corrige. */
 const TERMS_ROW_FOR_RULE: Record<string, string> = {
@@ -533,6 +534,18 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   const diagnosticState = property ? await loadDiagnosticState(property.id, isCommercial) : null;
   // Modifiables jusqu'à la signature : le notaire voit les mises à jour.
   const diagnosticsLocked = stage.key === "signe" || stage.key === "clos";
+  // Diagnostics absents, expirés ou à refaire : ajoutés d'office à la demande au propriétaire du récapitulatif
+  // (sauf ceux déjà demandés et pas encore validés).
+  const activeComplementKeys = new Set(
+    complementRequests.flatMap((request) => request.items.filter((item) => item.status === "PENDING" || item.status === "PROVIDED").map((item) => item.key)),
+  );
+  const diagnosticAsks =
+    property && diagnosticState && !diagnosticsLocked
+      ? diagnosticRequestRows(diagnosticState.items)
+          .filter((row) => row.owner)
+          .map((row) => ({ key: diagnosticComplementKey(row.id, { propertyId: property.id }), label: row.label, reason: row.reason, note: row.note }))
+          .filter((ask) => !activeComplementKeys.has(ask.key))
+      : [];
   const rentCapLines = rentCap ? rentCapOverLines(rentCap) : null;
   // Contrôlé automatiquement : loyer conforme à l'arrêté applicable, ou pas de plafond (commune non encadrée,
   // hors périmètre, bail commercial, logement exclu). Adresse non localisée ou bail hors période : à la main.
@@ -1608,6 +1621,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
                 : {
                     legalChecks,
                     started: reviewStarted,
+                    diagnosticAsks,
                     legalPending,
                     answers,
                     relances,

@@ -190,7 +190,7 @@ export function ComplementComposer({
       const keys = new Set(target === initialTarget && preselect ? [preselect.key, ...(preselect.keys ?? [])].filter(Boolean) : []);
       const row = result.data.rows.find((r) => keys.has(r.key) && !r.pending);
       if (row) {
-        setChoices(new Map([[row.key, { reason: row.documents.length > 0 ? "ILLEGIBLE" : "MISSING", note: "" }]]));
+        setChoices(new Map([[row.key, defaultChoice(row)]]));
         if (row.level === "optional") setShowOptional(true);
         if (row.documents.length > 0) setShowOtherFields(true);
       }
@@ -207,10 +207,25 @@ export function ComplementComposer({
         const fieldRows = result.data.fields.filter((r) => byKey.has(r.key) && !r.pending);
         // Motif cohérent avec la ligne : une pièce absente est « manquante », une information vide aussi.
         const docReason = (row: ComposerRow, wanted: ComplementReasonValue): ComplementReasonValue =>
-          row.documents.length === 0 ? "MISSING" : REDO_REASONS.includes(wanted) ? wanted : "ILLEGIBLE";
+          row.diagnostic
+            ? row.diagnostic.owner || !REDO_REASONS.includes(wanted)
+              ? row.diagnostic.reason
+              : wanted
+            : row.documents.length === 0
+              ? "MISSING"
+              : REDO_REASONS.includes(wanted)
+                ? wanted
+                : "ILLEGIBLE";
         const fieldReason = (row: ComposerFieldRow, wanted: ComplementReasonValue): ComplementReasonValue =>
           row.missing.length > 0 ? "MISSING" : FIELD_REDO_REASONS.includes(wanted) ? wanted : "WRONG_VALUE";
-        setChoices(new Map(docRows.map((row) => [row.key, { reason: docReason(row, byKey.get(row.key)!.reason), note: byKey.get(row.key)!.note ?? "" }])));
+        setChoices(
+          new Map(
+            docRows.map((row) => [
+              row.key,
+              { reason: docReason(row, byKey.get(row.key)!.reason), note: byKey.get(row.key)!.note || row.diagnostic?.note || "" },
+            ]),
+          ),
+        );
         setFieldChoices(
           new Map(fieldRows.map((row) => [row.key, { reason: fieldReason(row, byKey.get(row.key)!.reason), note: byKey.get(row.key)!.note ?? "" }])),
         );
@@ -226,7 +241,7 @@ export function ComplementComposer({
   const toggle = (row: ComposerRow, on: boolean) => {
     setChoices((current) => {
       const next = new Map(current);
-      if (on) next.set(row.key, { reason: row.documents.length > 0 ? "ILLEGIBLE" : "MISSING", note: "" });
+      if (on) next.set(row.key, defaultChoice(row));
       else next.delete(row.key);
       return next;
     });
@@ -295,7 +310,9 @@ export function ComplementComposer({
             note: choice.note.trim() || undefined,
             target: row.target,
             // Pièce à refaire : les fichiers actuels seront remplacés quand l'équipe acceptera le nouveau.
-            replacesDocumentIds: choice.reason === "MISSING" ? [] : row.documents.map((doc) => doc.id),
+            // Un diagnostic précis ne remplace aucun fichier (un même fichier contient souvent plusieurs diagnostics).
+            replacesDocumentIds: choice.reason === "MISSING" || row.diagnostic ? [] : row.documents.map((doc) => doc.id),
+            diagnostic: row.diagnostic?.id,
           };
         }),
         ...validExtras.map((extra) => ({
@@ -324,10 +341,12 @@ export function ComplementComposer({
   const match = (label: string) => !q || label.toLowerCase().includes(q);
   const ORDER = { party: 0, property: 1, bail: 2 } as const;
   const byGroup = <T extends { group: ComposerRow["group"] }>(a: T, b: T) => ORDER[a.group] - ORDER[b.group];
-  const mainRows = (data?.rows ?? []).filter((row) => row.level !== "optional" || row.documents.length > 0);
+  const diagnosticRows = (data?.rows ?? []).filter((row) => row.diagnostic && match(row.label));
+  diagnosticRows.sort((a, b) => Number(b.diagnostic!.owner) - Number(a.diagnostic!.owner));
+  const mainRows = (data?.rows ?? []).filter((row) => !row.diagnostic && (row.level !== "optional" || row.documents.length > 0));
   const missingPieces = mainRows.filter((row) => row.documents.length === 0 && match(row.label)).sort(byGroup);
   const receivedPieces = mainRows.filter((row) => row.documents.length > 0 && match(row.label)).sort(byGroup);
-  const optionalRows = (data?.rows ?? []).filter((row) => row.level === "optional" && row.documents.length === 0 && match(row.label));
+  const optionalRows = (data?.rows ?? []).filter((row) => !row.diagnostic && row.level === "optional" && row.documents.length === 0 && match(row.label));
   const missingFields = (data?.fields ?? []).filter((row) => row.missing.length > 0 && match(row.label)).sort(byGroup);
   const otherFields = (data?.fields ?? []).filter((row) => row.missing.length === 0 && match(row.label)).sort(byGroup);
   const missingCount = missingPieces.length + missingFields.length;
@@ -355,6 +374,26 @@ export function ComplementComposer({
       onToggle={(on) => toggle(row, on)}
       onChange={(patch) => update(row.key, patch)}
       footnote={row.documents.length > 0 ? "Le fichier actuel reste dans le dossier jusqu'à ce que vous acceptiez le nouveau." : undefined}
+    />
+  );
+  const diagnosticRow = (row: ComposerRow) => (
+    <ChoiceRow
+      key={row.key}
+      id={`diag-${row.key}`}
+      label={row.label}
+      where={GROUP_TITLES[target].property}
+      kind="Pièce"
+      status={
+        row.pending
+          ? { text: "Déjà demandé", tone: "text-blue-700" }
+          : { text: row.diagnostic!.status, tone: row.diagnostic!.owner ? "font-semibold text-red-700" : "font-semibold text-amber-800" }
+      }
+      pending={row.pending}
+      choice={choices.get(row.key)}
+      reasons={row.diagnostic!.owner ? null : REDO_REASONS}
+      notePlaceholder="Ce qu'il doit nous envoyer (le client le lira)"
+      onToggle={(on) => toggle(row, on)}
+      onChange={(patch) => update(row.key, patch)}
     />
   );
   const fieldRow = (row: ComposerFieldRow) => (
@@ -490,6 +529,17 @@ export function ComplementComposer({
                 )}
               </section>
 
+              {/* Diagnostics du bien : chacun demandé à part (le propriétaire dépose le bon fichier, lu aussitôt). */}
+              {diagnosticRows.length > 0 && (
+                <section className="flex flex-col gap-2">
+                  <div className="flex flex-col">
+                    <h2 className="text-[15px] font-semibold">Diagnostics du bien</h2>
+                    <span className="text-[12.5px] text-muted-foreground">D&apos;après la lecture des fichiers de diagnostics.</span>
+                  </div>
+                  <ul className="flex flex-col divide-y overflow-hidden rounded-xl border">{diagnosticRows.map(diagnosticRow)}</ul>
+                </section>
+              )}
+
               {/* 2. À faire refaire ou corriger */}
               {fixCount > 0 && (
                 <section className="flex flex-col gap-2">
@@ -616,6 +666,12 @@ export function ComplementComposer({
       </DialogContent>
     </Dialog>
   );
+}
+
+/** Motif et précision proposés quand on coche une pièce (un diagnostic arrive avec les siens). */
+function defaultChoice(row: ComposerRow): Choice {
+  if (row.diagnostic) return { reason: row.diagnostic.reason, note: row.diagnostic.note };
+  return { reason: row.documents.length > 0 ? "ILLEGIBLE" : "MISSING", note: "" };
 }
 
 /** Une ligne à cocher : pièce ou information. Cochée, elle montre le motif (en un clic) et la précision. */

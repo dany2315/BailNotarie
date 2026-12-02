@@ -64,6 +64,14 @@ export interface BasketEntry {
   note: string;
 }
 
+/** Diagnostic à demander au propriétaire (même clé que la ligne de la fenêtre « Demander »). */
+export interface DiagnosticAsk {
+  key: string;
+  label: string;
+  reason: ComplementReasonValue;
+  note: string;
+}
+
 type Step = { kind: "piece"; key: string } | { kind: "answers" } | { kind: "legal" } | { kind: "relances" } | { kind: "recap" };
 
 const WHO = { OWNER: "au propriétaire", TENANT: "au locataire" } as const;
@@ -91,6 +99,7 @@ export function GuidedReview({
   sendButton,
   finish,
   audience = "equipe",
+  diagnosticAsks = [],
   diagnostics,
   bailId,
   onExit,
@@ -110,6 +119,7 @@ export function GuidedReview({
   finish?: { title: string; hint: string };
   /** Qui vérifie : l'équipe (puis transmission au notaire) ou le notaire lui-même (textes adaptés). */
   audience?: "equipe" | "notaire";
+  diagnosticAsks?: DiagnosticAsk[];
   diagnostics?: React.ReactNode;
   bailId: string;
   onExit: () => void;
@@ -230,7 +240,17 @@ export function GuidedReview({
           ))}
         </div>
       )}
-      {step.kind === "recap" && <Recap items={items} basket={basket} setBasket={setBasket} sendButton={sendButton} finish={finish} audience={audience} />}
+      {step.kind === "recap" && (
+        <Recap
+          items={items}
+          basket={basket}
+          setBasket={setBasket}
+          sendButton={sendButton}
+          finish={finish}
+          audience={audience}
+          diagnosticAsks={diagnosticAsks}
+        />
+      )}
     </StepSheet>
   );
 }
@@ -299,6 +319,7 @@ function Recap({
   sendButton,
   finish = { title: "Transmettre au notaire", hint: "Le bouton s'active quand tout est vérifié et qu'il ne manque rien." },
   audience = "equipe",
+  diagnosticAsks = [],
 }: {
   items: GuidedItem[];
   basket: BasketEntry[];
@@ -306,6 +327,7 @@ function Recap({
   sendButton?: React.ReactNode;
   finish?: { title: string; hint: string };
   audience?: "equipe" | "notaire";
+  diagnosticAsks?: DiagnosticAsk[];
 }) {
   const verified = items.filter((i) => i.info.state === "ok").length;
   const toCheck = items.filter(
@@ -316,6 +338,9 @@ function Recap({
     (i) => i.info.state === "missing" && i.info.requestKey && i.group.complement && !basket.some((b) => b.key === i.info.requestKey),
   );
   const [withMissing, setWithMissing] = React.useState<Set<string>>(() => new Set(missing.map((m) => m.info.requestKey!)));
+  // Diagnostics à demander (absents, expirés…) : cochés d'office, dans la même demande au propriétaire.
+  const diagnostics = diagnosticAsks.filter((d) => !basket.some((b) => b.key === d.key));
+  const [withDiagnostics, setWithDiagnostics] = React.useState<Set<string>>(() => new Set(diagnostics.map((d) => d.key)));
   const [composer, setComposer] = React.useState<"OWNER" | "TENANT" | null>(null);
   const bailId = items.find((i) => i.group.complement)?.group.complement?.bailId;
   // Personnes à qui on peut écrire (propriétaire, locataire s'il a son espace) : on peut leur demander des
@@ -327,6 +352,7 @@ function Recap({
     ...missing
       .filter((m) => m.group.complement?.target === target && withMissing.has(m.info.requestKey!))
       .map((m) => ({ key: m.info.requestKey!, target, label: `${m.info.label}${m.info.owner ? ` · ${m.info.owner}` : ""}`, reason: "MISSING" as const, note: "" })),
+    ...(target === "OWNER" ? diagnostics.filter((d) => withDiagnostics.has(d.key)).map((d) => ({ ...d, target })) : []),
   ];
 
   return (
@@ -339,6 +365,11 @@ function Recap({
         {basket.length > 0 && (
           <span className="rounded-full bg-red-100 px-3 py-1 text-[13px] font-semibold text-red-800">
             {basket.length} à redemander
+          </span>
+        )}
+        {diagnostics.length > 0 && (
+          <span className="rounded-full bg-red-100 px-3 py-1 text-[13px] font-semibold text-red-800">
+            {diagnostics.length} diagnostic{diagnostics.length > 1 ? "s" : ""} à demander
           </span>
         )}
         {missing.length > 0 && (
@@ -366,10 +397,13 @@ function Recap({
         const entries = entriesFor(target);
         const own = basket.filter((b) => b.target === target);
         const missingFor = missing.filter((m) => m.group.complement?.target === target);
+        const diagnosticsFor = target === "OWNER" ? diagnostics : [];
         return (
           <section key={target} className="flex flex-col gap-3 rounded-xl border bg-card p-4">
-            <h3 className="text-[16px] font-semibold">{own.length + missingFor.length > 0 ? `À demander ${WHO[target]}` : `Au ${target === "OWNER" ? "propriétaire" : "locataire"}`}</h3>
-            {own.length === 0 && missingFor.length === 0 && (
+            <h3 className="text-[16px] font-semibold">
+              {own.length + missingFor.length + diagnosticsFor.length > 0 ? `À demander ${WHO[target]}` : `Au ${target === "OWNER" ? "propriétaire" : "locataire"}`}
+            </h3>
+            {own.length === 0 && missingFor.length === 0 && diagnosticsFor.length === 0 && (
               <p className="text-[13.5px] text-muted-foreground">Aucune pièce mise de côté. Vous pouvez quand même lui demander une information.</p>
             )}
             {own.length > 0 && (
@@ -417,6 +451,30 @@ function Recap({
                 ))}
               </div>
             )}
+            {diagnosticsFor.length > 0 && (
+              <div className="flex flex-col gap-1.5">
+                <p className="text-[12.5px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">Diagnostics</p>
+                {diagnosticsFor.map((d) => (
+                  <label key={d.key} className="flex cursor-pointer items-center gap-2 text-[14px]">
+                    <input
+                      type="checkbox"
+                      className="size-4 accent-primary"
+                      checked={withDiagnostics.has(d.key)}
+                      onChange={(event) =>
+                        setWithDiagnostics((current) => {
+                          const nextSet = new Set(current);
+                          if (event.target.checked) nextSet.add(d.key);
+                          else nextSet.delete(d.key);
+                          return nextSet;
+                        })
+                      }
+                    />
+                    {d.label}
+                    <span className="text-muted-foreground"> · {REASON_LABELS[d.reason].toLowerCase()}</span>
+                  </label>
+                ))}
+              </div>
+            )}
             <Button
               type="button"
               variant={entries.length > 0 ? "default" : "outline"}
@@ -436,7 +494,7 @@ function Recap({
         );
       })}
 
-      {basket.length === 0 && missing.length === 0 && (
+      {basket.length === 0 && missing.length === 0 && diagnostics.length === 0 && (
         <p className="flex items-center gap-2 text-[14.5px] font-medium text-green-800">
           <ClipboardCheck className="size-5" />
           {audience === "notaire"
@@ -465,6 +523,7 @@ function Recap({
           onSent={(keys) => {
             setBasket((current) => current.filter((b) => !keys.includes(b.key)));
             setWithMissing((current) => new Set([...current].filter((key) => !keys.includes(key))));
+            setWithDiagnostics((current) => new Set([...current].filter((key) => !keys.includes(key))));
             setComposer(null);
           }}
         />

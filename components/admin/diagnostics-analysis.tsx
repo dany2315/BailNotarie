@@ -7,8 +7,6 @@ import {
   Check,
   ChevronDown,
   ExternalLink,
-  Eye,
-  FileText,
   Loader2,
   Minus,
   MoreHorizontal,
@@ -19,7 +17,6 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -34,7 +31,7 @@ import { DocumentUploadButton, uploadToStorage, ACCEPT } from "@/components/docu
 import { documentKindLabels } from "@/lib/utils/document-labels";
 import { decideDiagnosticItem, requestDiagnosticAnalysis, revokeDiagnosticDecision } from "@/lib/actions/diagnostic-analysis";
 import { displayFileName, type DiagnosticItemView, type ItemOwner, type ItemStatus } from "@/lib/diagnostics/items";
-import type { DiagnosticFileView, DiagnosticStateView } from "@/lib/diagnostics/state";
+import type { DiagnosticStateView } from "@/lib/diagnostics/state";
 import type { DiagnosticExtraction } from "@/lib/diagnostics/schema";
 import { cn } from "@/lib/utils";
 
@@ -80,55 +77,6 @@ const NOTE_HINTS: Record<string, { conforme: string; na: string }> = {
   plomb: { conforme: "Peintures refaites en 2024, facture fournie", na: "Construit en 1955 d'après l'acte de propriété" },
   amiante: { conforme: "DTA reçu par e-mail le 12/11", na: "Permis de construire de 2001 d'après l'acte" },
 };
-
-const fileName = (file: DiagnosticFileView, index: number) => file.label || `Diagnostics ${index + 1}`;
-
-/** « Voir les diagnostics » : un fichier s'ouvre directement, plusieurs fichiers dans une liste. */
-export function ViewFilesButton({ files }: { files: DiagnosticFileView[] }) {
-  if (files.length === 0) {
-    return (
-      <Button type="button" variant="outline" size="sm" className="h-9 gap-1.5" disabled title="Aucun fichier de diagnostics">
-        <Eye className="size-4" />
-        Voir les diagnostics
-      </Button>
-    );
-  }
-  if (files.length === 1) {
-    return (
-      <DocumentViewer document={files[0]} documentKindLabels={documentKindLabels}>
-        <Button type="button" variant="outline" size="sm" className="h-9 gap-1.5">
-          <Eye className="size-4" />
-          Voir les diagnostics
-        </Button>
-      </DocumentViewer>
-    );
-  }
-  return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button type="button" variant="outline" size="sm" className="h-9 gap-1.5">
-          <Eye className="size-4" />
-          Voir les diagnostics ({files.length})
-          <ChevronDown className="size-3.5" />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-72 p-1.5">
-        <ul className="flex flex-col">
-          {files.map((file, index) => (
-            <li key={file.id}>
-              <DocumentViewer document={file} documentKindLabels={documentKindLabels}>
-                <button type="button" className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm hover:bg-muted">
-                  <FileText className="size-4 shrink-0 text-muted-foreground" />
-                  <span className="min-w-0 truncate">{fileName(file, index)}</span>
-                </button>
-              </DocumentViewer>
-            </li>
-          ))}
-        </ul>
-      </PopoverContent>
-    </Popover>
-  );
-}
 
 /** Données lues, en clair (repliées par défaut). */
 function ExtractedData({ extraction, notFound }: { extraction: DiagnosticExtraction; notFound: string[] }) {
@@ -375,8 +323,6 @@ function ItemRow({
         );
       case "date":
         return <DateEntry key="date" item={item} bailId={bailId} />;
-      case "files":
-        return <ViewFilesButton key="files" files={state.files} />;
     }
   };
 
@@ -569,10 +515,7 @@ export function DiagnosticsPanel({
 
   return (
     <div className="@container flex flex-col gap-2 whitespace-normal">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {summary ? <span className={cn("text-[14px] font-semibold", summary.className)}>{summary.text}</span> : <span />}
-        <ViewFilesButton files={state.files} />
-      </div>
+      {summary && <span className={cn("text-[14px] font-semibold", summary.className)}>{summary.text}</span>}
 
       {noFiles ? (
         <p className="text-[13px] text-muted-foreground">

@@ -12,7 +12,7 @@ import { DIAGNOSTIC_SECTIONS, isDiagnosticItemKey, type DiagnosticExtraction, ty
 /** À remplacer · Manquant · À vérifier · Valide · Non concerné. */
 export type ItemStatus = "replace" | "missing" | "check" | "valid" | "na";
 /** Le premier est le bouton principal de la ligne. */
-export type ItemAction = "upload" | "conforme" | "na" | "erp" | "date" | "files";
+export type ItemAction = "upload" | "conforme" | "na" | "erp" | "date";
 
 /** Qui doit agir sur la ligne : le propriétaire (pièce ou réponse à demander), l'équipe (fichier à contrôler), personne. */
 export type ItemOwner = "owner" | "team" | "done";
@@ -205,8 +205,8 @@ function actionsOf(check: DiagnosticCheck, status: ItemStatus): ItemAction[] {
       // DPE et ERP sont toujours exigés : pas de « non concerné ».
       return ["upload", ...erp, ...(check.id === "dpe" || check.id === "erp" ? [] : (["na"] as ItemAction[]))];
     case "check":
-      // DPE absent de la base ADEME : « Voir les diagnostics », le reste dans « ⋯ ».
-      if (check.rejected) return ["files", "conforme"];
+      // DPE absent de la base ADEME : le fichier est ouvert à côté ; on le déclare conforme ou on en ajoute un autre.
+      if (check.rejected) return ["conforme", "upload"];
       // Diagnostic absent dont l'obligation dépend d'une information manquante (année, installation).
       if (check.group === "ask" && replaceable) return ["upload", "na"];
       return replaceable ? ["conforme", "upload"] : ["conforme"];
@@ -306,6 +306,41 @@ export function buildItems(
   const rank: Record<ItemStatus, number> = { replace: 0, missing: 1, check: 2, valid: 3, na: 4 };
   items.sort((a, b) => rank[a.status] - rank[b.status]);
   return { items, notFound: assessment.notFound, dpeToApply: assessment.dpeToApply };
+}
+
+/** Un diagnostic qu'on peut demander au propriétaire dans la demande groupée (pièce « Diagnostics » visée). */
+export interface DiagnosticRequestRow {
+  id: DiagnosticItemKey;
+  label: string;
+  /** Constat court (colonne d'état dans la fenêtre de demande). */
+  status: string;
+  reason: "MISSING" | "EXPIRED" | "ILLEGIBLE" | "WRONG_DOCUMENT";
+  /** Précision proposée pour le propriétaire (modifiable avant l'envoi). */
+  note: string;
+  /** À demander d'office (absent, expiré…) ; sinon à contrôler d'abord par l'équipe, demandé seulement si elle le choisit. */
+  owner: boolean;
+}
+
+/**
+ * Diagnostics à demander : ceux à remplacer ou absents (cochés d'office dans le récapitulatif),
+ * et ceux à contrôler (proposés). Les questions (« installation de plus de 15 ans ? ») ne se demandent pas encore.
+ */
+export function diagnosticRequestRows(items: DiagnosticItemView[]): DiagnosticRequestRow[] {
+  const rows: DiagnosticRequestRow[] = [];
+  for (const item of items) {
+    if (item.who === "done" || !isDiagnosticItemKey(item.id)) continue;
+    if (item.who === "owner" && !isToFix(item.status)) continue;
+    const owner = item.who === "owner";
+    rows.push({
+      id: item.id,
+      label: item.label,
+      status: item.text,
+      reason: owner ? (item.status === "missing" ? "MISSING" : "EXPIRED") : item.unverified ? "WRONG_DOCUMENT" : "ILLEGIBLE",
+      note: (owner ? item.message : item.question) ?? "",
+      owner,
+    });
+  }
+  return rows;
 }
 
 export type DiagnosticsOverall = "conforme" | "a_verifier" | "non_conforme";

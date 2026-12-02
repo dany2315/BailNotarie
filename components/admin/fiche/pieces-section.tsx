@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { useFiche } from "./fiche-context";
 import { PieceCard, pieceInfos, type PieceInfo, type PieceState } from "./piece-cards";
 import { PieceSheet } from "./piece-sheet";
-import { GuidedReview, reviewButtonLabel, START_REVIEW_EVENT, type AnswerInfo, type BasketEntry, type RelanceInfo } from "./guided-review";
+import { GuidedReview, reviewButtonLabel, START_REVIEW_EVENT, type AnswerInfo, type BasketEntry, type DiagnosticAsk, type RelanceInfo } from "./guided-review";
 
 export interface PieceGroup {
   id: string;
@@ -54,6 +54,8 @@ export function PiecesSection({
     audience?: "equipe" | "notaire";
     /** Vérification déjà commencée (pièce validée ou demande envoyée) : « Continuer la vérification ». */
     started?: boolean;
+    /** Diagnostics à demander au propriétaire (absents, expirés…) : cochés d'office dans le récapitulatif. */
+    diagnosticAsks?: DiagnosticAsk[];
   };
   /** Lecture des diagnostics (décisions par diagnostic, envoi au propriétaire) : dans le panneau de la pièce. */
   diagnostics?: React.ReactNode;
@@ -198,6 +200,7 @@ export function PiecesSection({
           sendButton={guided.sendButton}
           finish={guided.finish}
           audience={guided.audience}
+          diagnosticAsks={guided.diagnosticAsks ?? []}
           diagnostics={diagnostics}
           bailId={bailId}
           onExit={() => setReview(null)}
