@@ -90,43 +90,61 @@ export function PiecesSection({
     .join(" · ");
   // Ordre du parcours : réponses reçues, puis pièces à vérifier, puis pièces manquantes.
   const reviewOrder: PieceState[] = ["received", "todo", "missing"];
-  const startReview = React.useCallback(() => {
+  const [startKey, setStartKey] = React.useState<string | undefined>(undefined);
+  // Chaque ouverture repart d'un parcours neuf (figé à l'ouverture).
+  const [run, setRun] = React.useState(0);
+  const reviewKeys = () =>
+    reviewOrder.flatMap((state) =>
+      items.filter((item) => item.info.state === state && !(state === "missing" && !item.group.complement)).map((item) => item.info.row.key),
+    );
+  /**
+   * Ouvre une pièce. Avec la vérification guidée, on entre dans le même parcours que « Commencer la
+   * vérification », à cette pièce : « Suivante » mène aux autres pièces à traiter puis à la fin du parcours.
+   */
+  const openPiece = (key: string) => {
+    if (!guided) {
+      setReview(null);
+      setOpenKey(key);
+      return;
+    }
+    const keys = reviewKeys();
+    setOpenKey(null);
+    setReview(keys.includes(key) ? keys : [key, ...keys]);
+    setStartKey(key);
+    setRun((n) => n + 1);
+  };
+  const startReview = () => {
     if (!guided) return;
     setOpenKey(null);
-    setReview(
-      reviewOrder.flatMap((state) =>
-        items.filter((item) => item.info.state === state && !(state === "missing" && !item.group.complement)).map((item) => item.info.row.key),
-      ),
-    );
-  }, [guided, items]); // eslint-disable-line react-hooks/exhaustive-deps
-  const startRef = React.useRef(startReview);
-  startRef.current = startReview;
+    setReview(reviewKeys());
+    setStartKey(undefined);
+    setRun((n) => n + 1);
+  };
+  const actions = React.useRef({ startReview, openPiece, items });
+  actions.current = { startReview, openPiece, items };
   React.useEffect(() => {
     const onStart = () => {
-      startRef.current();
+      actions.current.startReview();
       document.getElementById("bloc-pieces")?.scrollIntoView({ behavior: "smooth", block: "start" });
     };
-    window.addEventListener(START_REVIEW_EVENT, onStart);
-    return () => window.removeEventListener(START_REVIEW_EVENT, onStart);
-  }, []);
-  const itemsRef = React.useRef(items);
-  itemsRef.current = items;
-  React.useEffect(() => {
     const onOpenPiece = (event: Event) => {
       let key = (event as CustomEvent<string>).detail;
       if (typeof key !== "string") return;
       if (key === NEXT_TO_CHECK) {
         const next = (["received", "todo", "sent"] as PieceState[])
-          .map((state) => itemsRef.current.find((item) => item.info.state === state))
+          .map((state) => actions.current.items.find((item) => item.info.state === state))
           .find(Boolean);
         if (!next) return;
         key = next.info.row.key;
       }
-      setReview(null);
-      setOpenKey(key);
+      actions.current.openPiece(key);
     };
+    window.addEventListener(START_REVIEW_EVENT, onStart);
     window.addEventListener(OPEN_PIECE_EVENT, onOpenPiece);
-    return () => window.removeEventListener(OPEN_PIECE_EVENT, onOpenPiece);
+    return () => {
+      window.removeEventListener(START_REVIEW_EVENT, onStart);
+      window.removeEventListener(OPEN_PIECE_EVENT, onOpenPiece);
+    };
   }, []);
   const openIndex = items.findIndex((item) => item.info.row.key === openKey);
   const open = openIndex >= 0 ? items[openIndex] : null;
@@ -200,7 +218,7 @@ export function PiecesSection({
                       editable={group.editable}
                       complement={group.complement}
                       verification={group.verification}
-                      onOpen={() => setOpenKey(info.row.key)}
+                      onOpen={() => openPiece(info.row.key)}
                     />
                   ))}
                 </div>
@@ -212,8 +230,10 @@ export function PiecesSection({
 
       {review && guided && (
         <GuidedReview
+          key={run}
           items={items}
           pieceKeys={review}
+          startKey={startKey}
           basket={basket}
           setBasket={setBasket}
           legalChecks={guided.legalChecks}

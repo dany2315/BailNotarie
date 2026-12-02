@@ -168,6 +168,17 @@ export async function loadNotaireDossier(assignmentId: string): Promise<NotaireD
   return buildView(assignment);
 }
 
+/**
+ * Dossier tel que le notaire assigné le lit, à partir du bail (e-mail « dossier complet » de l'équipe).
+ * Sans contrôle d'accès : l'appelant vérifie que c'est l'équipe.
+ */
+export async function loadNotaireViewForBail(bailId: string): Promise<NotaireDossierView | null> {
+  const found = await prisma.dossierNotaireAssignment.findFirst({ where: { bailId }, orderBy: { assignedAt: "desc" }, select: { id: true } });
+  if (!found) return null;
+  const assignment = await loadAssignment(found.id);
+  return assignment ? buildView(assignment) : null;
+}
+
 async function buildView(a: Assignment): Promise<NotaireDossierView> {
   const bail = a.bail;
   const property = bail?.property ?? a.property;

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ArrowLeft, ArrowRight, Check, ChevronRight, ClipboardCheck, Play, Send, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ChevronRight, ClipboardCheck, Play, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { ComplementComposer } from "@/components/complements/complement-composer";
@@ -72,23 +72,26 @@ export interface DiagnosticAsk {
   note: string;
 }
 
-type Step = { kind: "piece"; key: string } | { kind: "answers" } | { kind: "legal" } | { kind: "relances" } | { kind: "recap" };
+type Step = { kind: "piece"; key: string } | { kind: "answers" } | { kind: "legal" } | { kind: "end" };
 
 const WHO = { OWNER: "au propriétaire", TENANT: "au locataire" } as const;
+const ROLE = { OWNER: "Propriétaire", TENANT: "Locataire" } as const;
 
 /**
- * « Commencer la vérification » : un seul parcours, dans l'ordre où l'équipe travaille.
+ * La vérification : un seul parcours, dans l'ordre où l'équipe travaille, et le même d'où qu'on l'ouvre
+ * (« Commencer la vérification », une carte de pièce, « Vérifier → »…).
  * 1. Les pièces (réponses reçues d'abord), la pièce à côté de ce qu'il faut vérifier ;
  *    « À redemander » met la pièce de côté.
- * 2. Les contrôles légaux que le logiciel ne tranche pas seul.
- * 3. Les relances à faire.
- * 4. Le récapitulatif : ce qui est mis de côté et les pièces manquantes partent en une demande par
- *    personne (fenêtre « Demander » habituelle, relue avant l'envoi), puis la transmission au notaire.
+ * 2. Les réponses du client, puis les contrôles légaux que le logiciel ne tranche pas seul.
+ * 3. « Avant de terminer », par personne : ce qu'elle doit déjà envoyer (à relancer) et ce qu'on va lui
+ *    demander (une demande par personne, relue avant l'envoi) ; puis la transmission ou la notification
+ *    du notaire.
  * Mêmes validations et mêmes demandes que la fiche : rien de nouveau n'est enregistré.
  */
 export function GuidedReview({
   items,
   pieceKeys,
+  startKey,
   basket,
   setBasket,
   legalChecks,
@@ -107,6 +110,8 @@ export function GuidedReview({
   items: GuidedItem[];
   /** Pièces du parcours, figées au départ (une pièce validée reste à sa place). */
   pieceKeys: string[];
+  /** Pièce par laquelle on entre dans le parcours (sinon la première). */
+  startKey?: string;
   basket: BasketEntry[];
   setBasket: React.Dispatch<React.SetStateAction<BasketEntry[]>>;
   legalChecks?: React.ReactNode;
@@ -129,13 +134,12 @@ export function GuidedReview({
       ...pieceKeys.map((key) => ({ kind: "piece" as const, key })),
       ...(answers.length > 0 ? [{ kind: "answers" as const }] : []),
       ...(legalPending > 0 && legalChecks ? [{ kind: "legal" as const }] : []),
-      ...(relances.length > 0 || remind ? [{ kind: "relances" as const }] : []),
-      { kind: "recap" as const },
+      { kind: "end" as const },
     ],
     // Le parcours est figé à l'ouverture : valider une étape ne la fait pas disparaître.
     [], // eslint-disable-line react-hooks/exhaustive-deps
   );
-  const [index, setIndex] = React.useState(0);
+  const [index, setIndex] = React.useState(() => Math.max(0, startKey ? steps.findIndex((s) => s.kind === "piece" && s.key === startKey) : 0));
   const step = steps[Math.min(index, steps.length - 1)];
   const total = steps.length;
   const prev = index > 0 ? () => setIndex(index - 1) : undefined;
@@ -181,11 +185,11 @@ export function GuidedReview({
       label={label}
       index={index}
       total={total}
-      title={step.kind === "answers" ? "Réponses du client" : step.kind === "legal" ? "Contrôles légaux" : step.kind === "relances" ? "Relances" : step.kind === "piece" ? "Pièce déjà traitée" : "Récapitulatif"}
+      title={step.kind === "answers" ? "Réponses du client" : step.kind === "legal" ? "Contrôles légaux" : step.kind === "piece" ? "Pièce déjà traitée" : "Avant de terminer"}
       onClose={onExit}
       onPrev={prev}
       onNext={next}
-      nextLabel={index === total - 2 ? "Voir le récapitulatif" : "Suivant"}
+      nextLabel={index === total - 2 ? "Avant de terminer" : "Suivant"}
     >
       {step.kind === "piece" && <p className="text-[14px] text-muted-foreground">Cette pièce a changé depuis le début de la vérification. Passez à la suite.</p>}
       {step.kind === "answers" && (
@@ -213,26 +217,13 @@ export function GuidedReview({
           </div>
         </div>
       )}
-      {step.kind === "relances" && (
-        <div className="flex flex-col gap-3">
-          <p className="text-[14px] text-muted-foreground">
-            Ce que le client n&apos;a pas encore envoyé. Cliquez sur une ligne pour le détail ; « Relancer » envoie le rappel prévu, sans rien réécrire.
-          </p>
-          {remind && <div className="rounded-xl border bg-card px-4 py-3">{remind}</div>}
-          {relances.length > 0 && (
-            <ul className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
-              {relances.map((relance) => (
-                <RelanceRow key={relance.requestId} relance={relance} />
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-      {step.kind === "recap" && (
-        <Recap
+      {step.kind === "end" && (
+        <EndStep
           items={items}
           basket={basket}
           setBasket={setBasket}
+          relances={relances}
+          remind={remind}
           sendButton={sendButton}
           finish={finish}
           audience={audience}
@@ -243,24 +234,22 @@ export function GuidedReview({
   );
 }
 
-/** Une demande sans réponse : une ligne (quoi, à qui, ce qui a été fait), le détail au clic, « Relancer » à droite. */
+/** Une demande sans réponse : ce qui est attendu, depuis quand, ce qui a été fait ; le détail au clic, « Relancer » à droite. */
 function RelanceRow({ relance }: { relance: RelanceInfo }) {
   const [open, setOpen] = React.useState(false);
   return (
     <li className="flex flex-col">
-      <div className="flex items-center gap-3 px-4 py-3">
+      <div className="flex items-center gap-3 px-3 py-2.5">
         <button
           type="button"
           aria-expanded={open}
           onClick={() => setOpen((value) => !value)}
-          className="flex min-w-0 flex-1 items-start gap-2.5 rounded-md text-left hover:opacity-80"
+          className="flex min-w-0 flex-1 items-start gap-2 rounded-md text-left hover:opacity-80"
         >
-          <ChevronRight className={cn("mt-1 size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} />
-          <span className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-[14.5px] font-semibold">
-              {relance.what} {WHO[relance.target]}
-            </span>
-            <span className="text-[12.5px] text-muted-foreground">
+          <ChevronRight className={cn("mt-0.5 size-4 shrink-0 text-amber-700 transition-transform", open && "rotate-90")} />
+          <span className="flex min-w-0 flex-col">
+            <span className="text-[14px] font-semibold text-amber-950">{relance.what}</span>
+            <span className="text-[12.5px] text-amber-900/80">
               Demandée <Since iso={relance.createdAt} />
               {relance.sentCount > 1 ? (
                 <>
@@ -276,10 +265,10 @@ function RelanceRow({ relance }: { relance: RelanceInfo }) {
         <RemindRequestButton requestId={relance.requestId} email={relance.email} />
       </div>
       {open && (
-        <ul className="flex flex-col gap-1 border-t bg-muted/30 py-2.5 pl-[42px] pr-4 text-[13.5px]">
+        <ul className="flex flex-col gap-1 border-t border-amber-200/70 py-2 pl-9 pr-3 text-[13.5px] text-amber-950">
           {relance.labels.map((itemLabel) => (
             <li key={itemLabel} className="flex gap-1.5">
-              <span aria-hidden className="text-muted-foreground">·</span>
+              <span aria-hidden className="text-amber-700">·</span>
               {itemLabel}
             </li>
           ))}
@@ -336,7 +325,7 @@ function StepSheet({
             </Button>
           ) : (
             <Button type="button" variant="outline" className="h-10" onClick={onClose}>
-              Terminer
+              Fermer
             </Button>
           )}
         </div>
@@ -345,11 +334,19 @@ function StepSheet({
   );
 }
 
-/** Fin du parcours : ce qui part au client, en une demande par personne, puis la transmission. */
-function Recap({
+/** Une chose à demander à une personne : pièce mise de côté, pièce manquante ou diagnostic. */
+type AskLine = { key: string; label: string; detail: string; entry: BasketEntry };
+
+/**
+ * Fin du parcours, par personne : ce qu'elle doit déjà envoyer (à relancer), ce qu'on va lui demander (coché
+ * d'avance, une seule demande relue avant l'envoi), puis la transmission ou la notification du notaire.
+ */
+function EndStep({
   items,
   basket,
   setBasket,
+  relances,
+  remind,
   sendButton,
   finish = { title: "Transmettre au notaire", hint: "Le bouton s'active quand tout est vérifié et qu'il ne manque rien." },
   audience = "equipe",
@@ -358,190 +355,164 @@ function Recap({
   items: GuidedItem[];
   basket: BasketEntry[];
   setBasket: React.Dispatch<React.SetStateAction<BasketEntry[]>>;
+  relances: RelanceInfo[];
+  remind?: React.ReactNode;
   sendButton?: React.ReactNode;
   finish?: { title: string; hint: string };
   audience?: "equipe" | "notaire";
   diagnosticAsks?: DiagnosticAsk[];
 }) {
-  const verified = items.filter((i) => i.info.state === "ok").length;
-  const toCheck = items.filter(
-    (i) => (i.info.state === "todo" || i.info.state === "received") && !basket.some((b) => b.key === i.info.requestKey),
-  ).length;
-  // Pièces manquantes pas encore demandées : proposées dans la même demande (cochées d'avance).
-  const missing = items.filter(
-    // Diagnostics incomplets : chaque diagnostic manquant part déjà, nommé, avec les diagnostics à demander.
-    (i) => i.info.state === "missing" && !i.info.row.incomplete && i.info.requestKey && i.group.complement && !basket.some((b) => b.key === i.info.requestKey),
-  );
-  const [withMissing, setWithMissing] = React.useState<Set<string>>(() => new Set(missing.map((m) => m.info.requestKey!)));
-  // Diagnostics à demander (absents, expirés…) : cochés d'office, dans la même demande au propriétaire.
-  const diagnostics = diagnosticAsks.filter((d) => !basket.some((b) => b.key === d.key));
-  const [withDiagnostics, setWithDiagnostics] = React.useState<Set<string>>(() => new Set(diagnostics.map((d) => d.key)));
+  // Décochés par l'équipe, et déjà partis dans une demande : plus proposés.
+  const [unchecked, setUnchecked] = React.useState<Set<string>>(() => new Set());
+  const [sent, setSent] = React.useState<Set<string>>(() => new Set());
   const [composer, setComposer] = React.useState<"OWNER" | "TENANT" | null>(null);
   const bailId = items.find((i) => i.group.complement)?.group.complement?.bailId;
-  // Personnes à qui on peut écrire (propriétaire, locataire s'il a son espace) : on peut leur demander des
-  // informations même si aucune pièce n'a été mise de côté.
-  const targets = (["OWNER", "TENANT"] as const).filter((target) => items.some((i) => i.group.complement?.target === target));
 
-  const entriesFor = (target: "OWNER" | "TENANT") => [
-    ...basket.filter((b) => b.target === target),
-    ...missing
-      .filter((m) => m.group.complement?.target === target && withMissing.has(m.info.requestKey!))
-      .map((m) => ({ key: m.info.requestKey!, target, label: `${m.info.label}${m.info.owner ? ` · ${m.info.owner}` : ""}`, reason: "MISSING" as const, note: "" })),
-    ...(target === "OWNER" ? diagnostics.filter((d) => withDiagnostics.has(d.key)).map((d) => ({ ...d, target })) : []),
-  ];
+  const verified = items.filter((i) => i.info.state === "ok").length;
+  const toCheck = items.filter((i) => (i.info.state === "todo" || i.info.state === "received") && !basket.some((b) => b.key === i.info.requestKey)).length;
+
+  const linesFor = (target: "OWNER" | "TENANT"): AskLine[] => {
+    const lines: AskLine[] = basket
+      .filter((b) => b.target === target)
+      .map((b) => ({ key: b.key, label: b.label, detail: [REASON_LABELS[b.reason].toLowerCase(), b.note ? `« ${b.note} »` : ""].filter(Boolean).join(" · "), entry: b }));
+    for (const m of items) {
+      const key = m.info.requestKey;
+      // Diagnostics incomplets : chaque diagnostic manquant part déjà, nommé, avec les diagnostics à demander.
+      if (m.info.state !== "missing" || m.info.row.incomplete || !key || m.group.complement?.target !== target || lines.some((l) => l.key === key)) continue;
+      const label = `${m.info.label}${m.info.owner ? ` · ${m.info.owner}` : ""}`;
+      lines.push({ key, label, detail: "manquante", entry: { key, target, label, reason: "MISSING", note: "" } });
+    }
+    if (target === "OWNER") {
+      for (const d of diagnosticAsks) {
+        if (lines.some((l) => l.key === d.key)) continue;
+        lines.push({ key: d.key, label: d.label, detail: REASON_LABELS[d.reason].toLowerCase(), entry: { ...d, target } });
+      }
+    }
+    return lines.filter((line) => !sent.has(line.key));
+  };
+  const entriesFor = (target: "OWNER" | "TENANT") =>
+    linesFor(target)
+      .filter((l) => !unchecked.has(l.key))
+      .map((l) => l.entry);
+
+  // Personnes à qui on peut écrire, et celles dont on attend déjà quelque chose.
+  const targets = (["OWNER", "TENANT"] as const).filter(
+    (target) => items.some((i) => i.group.complement?.target === target) || relances.some((r) => r.target === target),
+  );
+  const nameOf = (target: "OWNER" | "TENANT") => items.find((i) => i.group.complement?.target === target)?.group.name;
+  const toAsk = targets.reduce((n, t) => n + entriesFor(t).length, 0);
+
+  const summary = [
+    `${verified} pièce${verified > 1 ? "s" : ""} vérifiée${verified > 1 ? "s" : ""}`,
+    toAsk > 0 ? `${toAsk} chose${toAsk > 1 ? "s" : ""} à demander` : null,
+    relances.length > 0 ? `${relances.length} demande${relances.length > 1 ? "s" : ""} en attente` : null,
+    toCheck > 0 ? `${toCheck} encore à vérifier` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const toggle = (key: string, checked: boolean) =>
+    setUnchecked((current) => {
+      const nextSet = new Set(current);
+      if (checked) nextSet.delete(key);
+      else nextSet.add(key);
+      return nextSet;
+    });
 
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap gap-2">
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-green-100 px-3 py-1 text-[13px] font-semibold text-green-800">
-          <Check className="size-3.5" strokeWidth={3} />
-          {verified} pièce{verified > 1 ? "s" : ""} vérifiée{verified > 1 ? "s" : ""}
-        </span>
-        {basket.length > 0 && (
-          <span className="rounded-full bg-red-100 px-3 py-1 text-[13px] font-semibold text-red-800">
-            {basket.length} à redemander
-          </span>
-        )}
-        {diagnostics.length > 0 && (
-          <span className="rounded-full bg-red-100 px-3 py-1 text-[13px] font-semibold text-red-800">
-            {diagnostics.length} diagnostic{diagnostics.length > 1 ? "s" : ""} à demander
-          </span>
-        )}
-        {missing.length > 0 && (
-          <span className="rounded-full bg-amber-100 px-3 py-1 text-[13px] font-semibold text-amber-900">
-            {missing.length} manquante{missing.length > 1 ? "s" : ""}
-          </span>
-        )}
-        {toCheck > 0 && (
-          <span className="rounded-full border px-3 py-1 text-[13px] font-semibold text-muted-foreground">{toCheck} encore à vérifier</span>
-        )}
-      </div>
+    <div className="flex flex-col gap-4">
+      <p className="text-[14px] text-muted-foreground">{summary}</p>
 
-      {targets.length > 0 && (
-        <div className="flex flex-col gap-0.5">
-          <h3 className="text-[17px] font-semibold">Faut-il demander quelque chose au client ?</h3>
-          <p className="text-[13.5px] text-muted-foreground">
-            {audience === "notaire" || !sendButton
-              ? "Des pièces, ou des informations à compléter ou corriger. Si tout est bon, votre vérification est terminée."
-              : "Des pièces, ou des informations à compléter ou corriger. Si rien ne manque, passez directement à la transmission."}
-          </p>
-        </div>
-      )}
+      {remind && <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3">{remind}</div>}
 
       {targets.map((target) => {
+        const lines = linesFor(target);
         const entries = entriesFor(target);
-        const own = basket.filter((b) => b.target === target);
-        const missingFor = missing.filter((m) => m.group.complement?.target === target);
-        const diagnosticsFor = target === "OWNER" ? diagnostics : [];
+        const waiting = relances.filter((r) => r.target === target);
+        const name = nameOf(target);
+        const canAsk = items.some((i) => i.group.complement?.target === target);
+        const idle = lines.length === 0 && waiting.length === 0;
         return (
           <section key={target} className="flex flex-col gap-3 rounded-xl border bg-card p-4">
-            <h3 className="text-[16px] font-semibold">
-              {own.length + missingFor.length + diagnosticsFor.length > 0 ? `À demander ${WHO[target]}` : `Au ${target === "OWNER" ? "propriétaire" : "locataire"}`}
-            </h3>
-            {own.length === 0 && missingFor.length === 0 && diagnosticsFor.length === 0 && (
-              <p className="text-[13.5px] text-muted-foreground">Aucune pièce mise de côté. Vous pouvez quand même lui demander une information.</p>
-            )}
-            {own.length > 0 && (
-              <ul className="flex flex-col gap-1.5">
-                {own.map((entry) => (
-                  <li key={entry.key} className="flex items-center justify-between gap-2 text-[14px]">
-                    <span className="min-w-0">
-                      <span className="font-medium">{entry.label}</span>
-                      <span className="text-muted-foreground"> · {REASON_LABELS[entry.reason].toLowerCase()}</span>
-                      {entry.note ? <span className="text-muted-foreground"> · « {entry.note} »</span> : null}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label={`Retirer ${entry.label}`}
-                      className="rounded p-1 text-muted-foreground hover:bg-muted"
-                      onClick={() => setBasket((current) => current.filter((b) => b.key !== entry.key))}
-                    >
-                      <X className="size-4" />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {missingFor.length > 0 && (
+            <div className="flex items-center gap-3">
+              <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[13px] font-semibold text-primary">
+                {initials(name) || ROLE[target][0]}
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-[15px] font-semibold">{name || ROLE[target]}</span>
+                <span className="text-[12.5px] text-muted-foreground">{ROLE[target]}</span>
+              </span>
+              {idle && (
+                <span className="flex shrink-0 items-center gap-1 text-[13px] font-medium text-green-700">
+                  <Check className="size-4" strokeWidth={2.5} />
+                  Rien à lui demander
+                </span>
+              )}
+            </div>
+
+            {waiting.length > 0 && (
               <div className="flex flex-col gap-1.5">
-                <p className="text-[12.5px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">Pièces manquantes</p>
-                {missingFor.map((m) => (
-                  <label key={m.info.row.key} className="flex cursor-pointer items-center gap-2 text-[14px]">
-                    <input
-                      type="checkbox"
-                      className="size-4 accent-primary"
-                      checked={withMissing.has(m.info.requestKey!)}
-                      onChange={(event) =>
-                        setWithMissing((current) => {
-                          const nextSet = new Set(current);
-                          if (event.target.checked) nextSet.add(m.info.requestKey!);
-                          else nextSet.delete(m.info.requestKey!);
-                          return nextSet;
-                        })
-                      }
-                    />
-                    {m.info.label}
-                    {m.info.owner ? <span className="text-muted-foreground"> · {m.info.owner}</span> : null}
-                  </label>
-                ))}
+                <p className="text-[12.5px] font-medium text-muted-foreground">Doit déjà nous envoyer</p>
+                <ul className="flex flex-col divide-y divide-amber-200/70 overflow-hidden rounded-lg border border-amber-200 bg-amber-50/70">
+                  {waiting.map((relance) => (
+                    <RelanceRow key={relance.requestId} relance={relance} />
+                  ))}
+                </ul>
               </div>
             )}
-            {diagnosticsFor.length > 0 && (
+
+            {lines.length > 0 && (
               <div className="flex flex-col gap-1.5">
-                <p className="text-[12.5px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">Diagnostics</p>
-                {diagnosticsFor.map((d) => (
-                  <label key={d.key} className="flex cursor-pointer items-center gap-2 text-[14px]">
-                    <input
-                      type="checkbox"
-                      className="size-4 accent-primary"
-                      checked={withDiagnostics.has(d.key)}
-                      onChange={(event) =>
-                        setWithDiagnostics((current) => {
-                          const nextSet = new Set(current);
-                          if (event.target.checked) nextSet.add(d.key);
-                          else nextSet.delete(d.key);
-                          return nextSet;
-                        })
-                      }
-                    />
-                    {d.label}
-                    <span className="text-muted-foreground"> · {REASON_LABELS[d.reason].toLowerCase()}</span>
-                  </label>
-                ))}
+                <p className="text-[12.5px] font-medium text-muted-foreground">À lui demander</p>
+                <ul className="flex flex-col gap-0.5">
+                  {lines.map((line) => (
+                    <li key={line.key}>
+                      <label className="flex cursor-pointer items-start gap-2.5 rounded-md px-1 py-1 text-[14px] hover:bg-muted/60">
+                        <input
+                          type="checkbox"
+                          className="mt-[3px] size-4 shrink-0 accent-primary"
+                          checked={!unchecked.has(line.key)}
+                          onChange={(event) => toggle(line.key, event.target.checked)}
+                        />
+                        <span className="min-w-0">
+                          <span className="font-medium">{line.label}</span>
+                          <span className="text-muted-foreground"> · {line.detail}</span>
+                        </span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
               </div>
             )}
-            <Button
-              type="button"
-              variant={entries.length > 0 ? "default" : "outline"}
-              className="h-11 w-fit gap-1.5"
-              disabled={!bailId}
-              onClick={() => setComposer(target)}
-            >
-              <Send className="size-4" />
-              {entries.length > 0 ? `Préparer la demande ${WHO[target]} (${entries.length})` : `Demander des informations ${WHO[target]}`}
-            </Button>
-            <p className="text-[12.5px] text-muted-foreground">
-              {entries.length > 0
-                ? "Dans la fenêtre, vous pouvez ajouter des informations à corriger, puis vous relisez l'e-mail avant l'envoi."
-                : "Vous choisissez quoi demander, puis vous relisez l'e-mail avant l'envoi."}
-            </p>
+
+            {canAsk && bailId && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                {entries.length > 0 ? (
+                  <Button type="button" className="h-10 gap-1.5" onClick={() => setComposer(target)}>
+                    <Send className="size-4" />
+                    Préparer la demande ({entries.length})
+                  </Button>
+                ) : (
+                  <button type="button" className="text-[13px] font-medium text-primary hover:underline" onClick={() => setComposer(target)}>
+                    Demander une information {WHO[target]}
+                  </button>
+                )}
+                {entries.length > 0 && <span className="text-[12.5px] text-muted-foreground">Vous relisez l&apos;e-mail avant l&apos;envoi.</span>}
+              </div>
+            )}
           </section>
         );
       })}
 
-      {basket.length === 0 && missing.length === 0 && diagnostics.length === 0 && (
+      {toAsk === 0 && relances.length === 0 && !sendButton && (
         <p className="flex items-center gap-2 text-[14.5px] font-medium text-green-800">
           <ClipboardCheck className="size-5" />
-          {audience === "notaire" || !sendButton
-            ? toCheck === 0
-              ? "Toutes les pièces sont vérifiées. Rien à demander ? Cliquez sur « Terminer »."
-              : "Aucune pièce à redemander. Rien à demander ? Cliquez sur « Terminer »."
-            : "Aucune pièce à redemander. Rien à demander ? Terminez ou transmettez au notaire."}
+          {audience === "notaire" && toCheck === 0 ? "Toutes les pièces sont vérifiées : votre vérification est terminée." : "Rien à demander : vous pouvez fermer."}
         </p>
       )}
 
       {sendButton && (
-        <section className={cn("flex flex-col gap-2 rounded-xl border bg-card p-4")}>
+        <section className="flex flex-col gap-2 border-t pt-4">
           <h3 className="text-[16px] font-semibold">{finish.title}</h3>
           <p className="text-[13.5px] text-muted-foreground">{finish.hint}</p>
           <div className="w-fit">{sendButton}</div>
@@ -557,12 +528,17 @@ function Recap({
           preselect={{ items: entriesFor(composer).map((entry) => ({ key: entry.key, reason: entry.reason, note: entry.note })) }}
           onSent={(keys) => {
             setBasket((current) => current.filter((b) => !keys.includes(b.key)));
-            setWithMissing((current) => new Set([...current].filter((key) => !keys.includes(key))));
-            setWithDiagnostics((current) => new Set([...current].filter((key) => !keys.includes(key))));
+            setSent((current) => new Set([...current, ...keys]));
             setComposer(null);
           }}
         />
       )}
     </div>
   );
+}
+
+function initials(name?: string) {
+  if (!name) return "";
+  const words = name.split(/[\s-]+/).filter((w) => /^\p{L}/u.test(w));
+  return ((words[0]?.[0] ?? "") + (words.length > 1 ? words[words.length - 1][0] : "")).toUpperCase();
 }

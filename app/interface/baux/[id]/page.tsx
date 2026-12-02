@@ -56,6 +56,7 @@ import { PropertyFurnitureEditor } from "@/components/admin/property-editors";
 import { commercialComplianceRules, commercialDepositWarning, type RuleTone, type RuleView } from "@/lib/utils/commercial-compliance";
 import { asksBoughtDuringMarriage, commercialPaymentText, commercialTermsToForm, commercialVatText, complexTypeValue } from "@/lib/utils/commercial-terms";
 import { CommercialTermsInline, EditTermsLink } from "@/components/admin/commercial-terms-editor";
+import { NotifyNotaireButton } from "@/components/admin/fiche/notify-notaire";
 import { ClaimTag, FicheAutoRefresh, FicheProvider, OpenPieceButton, RemindRequestButton, RuleTag, Since, type FicheClaim } from "@/components/admin/fiche/fiche-context";
 import { QuickFormRemind } from "@/components/reminders/quick-form-remind";
 import { DataGroup, DataRow, DataSection } from "@/components/admin/fiche/data-card";
@@ -1782,14 +1783,23 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
                           />
                         </div>
                       ) : undefined,
-                    sendButton: canSend ? (
+                    // Notaire déjà assigné : on ne transmet plus, on le prévient (e-mail avec tout le dossier, relu avant l'envoi).
+                    sendButton: followUp.notaire ? (
+                      <NotifyNotaireButton bailId={lease.id} notaireName={followUp.notaire.name} />
+                    ) : canSend ? (
                       <SendToNotaryButton
                         bailId={lease.id}
-                        assignedNotaireName={followUp.notaire?.name}
+                        assignedNotaireName={null}
                         disabledReason={sendDisabledReason}
                         label={lease.status === BailStatus.READY_FOR_NOTARY ? "Assigner un notaire" : "Envoyer au notaire"}
                       />
                     ) : undefined,
+                    finish: followUp.notaire
+                      ? {
+                          title: `Notifier ${followUp.notaire.name ? `Maître ${followUp.notaire.name}` : "le notaire"}`,
+                          hint: "Un e-mail avec tout le dossier : le bail, le bien, le propriétaire et le locataire. Vous le relisez avant l'envoi.",
+                        }
+                      : undefined,
                   }
             }
             diagnostics={
