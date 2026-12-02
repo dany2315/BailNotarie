@@ -34,6 +34,7 @@ import { displayFileName, type DiagnosticItemView, type ItemOwner, type ItemStat
 import type { DiagnosticStateView } from "@/lib/diagnostics/state";
 import type { DiagnosticExtraction } from "@/lib/diagnostics/schema";
 import { cn } from "@/lib/utils";
+import { InstallationsEditor } from "./installations-editor";
 
 /** Service officiel de l'État : l'état des risques est pré-rempli à partir de l'adresse, puis signé par le propriétaire. */
 const ERRIAL_URL = "https://errial.georisques.gouv.fr/";
@@ -516,6 +517,7 @@ export function DiagnosticsPanel({
   return (
     <div className="@container flex flex-col gap-2 whitespace-normal">
       {summary && <span className={cn("text-[14px] font-semibold", summary.className)}>{summary.text}</span>}
+      <InstallationsEditor propertyId={propertyId} installations={state.installations} locked={locked} />
 
       {noFiles ? (
         <p className="text-[13px] text-muted-foreground">

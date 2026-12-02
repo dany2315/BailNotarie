@@ -94,6 +94,8 @@ export interface DiagnosticItemView {
   reading: boolean;
   /** Nouveau fichier ajouté pour ce diagnostic, mais diagnostic non trouvé dedans. */
   unreadFile: { documentId: string; label: string | null } | null;
+  /** La réponse du propriétaire contredit les fichiers (ex. « pas de gaz » mais le DPE indique du gaz). */
+  conflict: boolean;
 }
 
 export interface MergedReading {
@@ -197,14 +199,16 @@ function whoOf(check: DiagnosticCheck, status: ItemStatus): ItemOwner {
 
 function actionsOf(check: DiagnosticCheck, status: ItemStatus): ItemAction[] {
   const replaceable = isDiagnosticItemKey(check.id);
-  const erp = check.id === "erp" ? (["erp"] as ItemAction[]) : [];
+  // L'ERP n'est plus refait par l'équipe : il est demandé au propriétaire, qui le fait sur le site de l'État.
   switch (status) {
     case "replace":
-      return ["upload", ...erp, "conforme"];
+      return ["upload", "conforme"];
     case "missing":
       // DPE et ERP sont toujours exigés : pas de « non concerné ».
-      return ["upload", ...erp, ...(check.id === "dpe" || check.id === "erp" ? [] : (["na"] as ItemAction[]))];
+      return ["upload", ...(check.id === "dpe" || check.id === "erp" ? [] : (["na"] as ItemAction[]))];
     case "check":
+      // Réponse du propriétaire contredite par les fichiers : l'équipe le croit (non concerné) ou ajoute le diagnostic.
+      if (check.conflict) return ["na", "upload"];
       // DPE absent de la base ADEME : le fichier est ouvert à côté ; on le déclare conforme ou on en ajoute un autre.
       if (check.rejected) return ["conforme", "upload"];
       // Diagnostic absent dont l'obligation dépend d'une information manquante (année, installation).
@@ -278,6 +282,7 @@ export function buildItems(
       reading: !!key && readingItems.includes(key),
       unverified: !!check.rejected,
       unreadFile,
+      conflict: !!check.conflict,
     };
     if (unreadFile && key && baseStatus !== "valid") {
       view.who = "team";
@@ -323,7 +328,8 @@ export interface DiagnosticRequestRow {
 
 /**
  * Diagnostics à demander : ceux à remplacer ou absents (cochés d'office dans le récapitulatif),
- * et ceux à contrôler (proposés). Les questions (« installation de plus de 15 ans ? ») ne se demandent pas encore.
+ * et ceux à contrôler (proposés). Les questions (« installation de plus de 15 ans ? ») ne sont pas des
+ * pièces : elles partent dans la question « Électricité, gaz et date de construction » (installationsToAsk).
  */
 export function diagnosticRequestRows(items: DiagnosticItemView[]): DiagnosticRequestRow[] {
   const rows: DiagnosticRequestRow[] = [];
@@ -335,12 +341,17 @@ export function diagnosticRequestRows(items: DiagnosticItemView[]): DiagnosticRe
       id: item.id,
       label: item.label,
       status: item.text,
-      reason: owner ? (item.status === "missing" ? "MISSING" : "EXPIRED") : item.unverified ? "WRONG_DOCUMENT" : "ILLEGIBLE",
+      reason: owner ? (item.status === "missing" ? "MISSING" : "EXPIRED") : item.conflict ? "MISSING" : item.unverified ? "WRONG_DOCUMENT" : "ILLEGIBLE",
       note: (owner ? item.message : item.question) ?? "",
       owner,
     });
   }
   return rows;
+}
+
+/** Une réponse du propriétaire manque pour savoir si un diagnostic est exigé (électricité, gaz, plomb, amiante). */
+export function installationsToAsk(items: DiagnosticItemView[]): boolean {
+  return items.some((item) => item.who === "owner" && !isToFix(item.status) && !!item.question && !item.decision);
 }
 
 export type DiagnosticsOverall = "conforme" | "a_verifier" | "non_conforme";

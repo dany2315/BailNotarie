@@ -21,6 +21,7 @@
  * Les décisions de l'équipe (conforme, non concerné) sont appliquées ensuite, dans items.ts.
  */
 import { assessDpe, dpeValidUntil } from "@/lib/utils/dpe";
+import { declarationSource } from "@/lib/utils/installations";
 import { ENERGY_LETTERS, type DiagnosticExtraction, type EnergyLetter } from "./schema";
 
 export type CheckTone = "ok" | "warn" | "missing";
@@ -46,6 +47,8 @@ export interface DiagnosticCheck {
   absent?: boolean;
   /** DPE absent de la base officielle de l'ADEME (numéro absent ou introuvable) : « à vérifier ». */
   rejected?: boolean;
+  /** La réponse du propriétaire contredit les fichiers (ex. « pas de gaz » mais le DPE indique du gaz). */
+  conflict?: boolean;
 }
 
 export type DiagnosticOverall = "conforme" | "a_verifier" | "non_conforme";
@@ -71,6 +74,14 @@ export interface AssessContext {
     dpeDate?: Date | string | null;
     /** Époque saisie sur la fiche (codes de l'encadrement des loyers), si le diagnostic ne la donne pas. */
     constructionPeriod?: string | null;
+    /** Réponses du propriétaire (lib/utils/installations.ts) : null tant qu'il n'a pas répondu. */
+    electricityOver15Years?: boolean | null;
+    hasGasInstallation?: boolean | null;
+    gasOver15Years?: boolean | null;
+    builtBefore1949?: boolean | null;
+    permitBefore1997?: boolean | null;
+    installationsDeclaredAt?: Date | string | null;
+    installationsDeclaredBy?: string | null;
   } | null;
   now?: Date;
 }
@@ -171,6 +182,8 @@ export function assessDiagnostics(extraction: DiagnosticExtraction, context: Ass
     checks.push({ id, label, tone, group: "ok", text, plain });
   const na = (id: string, label: string, text: string, plain: string) => checks.push({ id, label, tone: "ok", group: "na", text, plain });
   const soonPlain = (until: Date) => `Expire bientôt, le ${day(until)} : vérifiez qu'il sera encore valable le jour de la signature.`;
+  // « déclaré par le propriétaire le 02/12/2026 » : d'où vient la réponse qui décide d'un diagnostic.
+  const declared = declarationSource(fiche?.installationsDeclaredBy, fiche?.installationsDeclaredAt ?? null);
 
   // 1. DPE (logement et local) : présence et validité (10 ans, durée plus courte pour les DPE d'avant juillet 2021),
   // et classe interdite à la location pour un logement (G depuis 2025, F à partir de 2028).
@@ -330,7 +343,10 @@ export function assessDiagnostics(extraction: DiagnosticExtraction, context: Ass
 
   if (context.commercial) {
     // 3. Local : amiante (dossier technique amiante) si permis de construire avant le 1er juillet 1997.
-    const before1997 = builtBefore(1997, year, fiche?.constructionPeriod);
+    // L'année lue dans les fichiers d'abord, sinon la réponse du propriétaire (permis d'avant juillet 1997 ?).
+    const fromFiles1997 = builtBefore(1997, year, fiche?.constructionPeriod);
+    const before1997 = fromFiles1997 ?? fiche?.permitBefore1997 ?? null;
+    const byOwner1997 = fromFiles1997 === null && before1997 !== null ? ` (${declared})` : "";
     const asbestos = extraction.asbestos;
     const DTA = "Dossier amiante (DTA)";
     if (asbestos.found) {
@@ -340,7 +356,7 @@ export function assessDiagnostics(extraction: DiagnosticExtraction, context: Ass
         "amiante",
         DTA,
         "Absent : obligatoire, local d'avant juillet 1997",
-        "Absent, alors que le local a été construit avant juillet 1997 : ce dossier est obligatoire.",
+        `Absent, alors que le local a été construit avant juillet 1997${byOwner1997} : ce dossier est obligatoire.`,
         "Le local a été construit avant juillet 1997 : le dossier technique amiante (DTA) est obligatoire. Merci de nous l'envoyer.",
         true,
       );
@@ -349,27 +365,30 @@ export function assessDiagnostics(extraction: DiagnosticExtraction, context: Ass
         "amiante",
         DTA,
         "Absent : obligatoire si le permis de construire date d'avant juillet 1997",
-        "Absent. Il n'est obligatoire que si le permis de construire date d'avant juillet 1997, et on ne connaît pas cette date.",
+        "Absent. Il n'est obligatoire que si le permis de construire date d'avant juillet 1997 : la question est posée au propriétaire.",
         "Le permis de construire du local date-t-il d'avant juillet 1997 ?",
       );
     } else {
-      na("amiante", DTA, "Permis de construire de juillet 1997 ou après : non exigé", "Pas exigé : le permis de construire date de juillet 1997 ou après.");
+      na("amiante", DTA, "Permis de construire de juillet 1997 ou après : non exigé", `Pas exigé : le permis de construire date de juillet 1997 ou après${byOwner1997}.`);
     }
   } else {
     // 3. Logement : plomb (CREP) si construit avant 1949 ; illimité sans plomb, 6 ans avec ; peintures dégradées = travaux.
-    const before1949 = builtBefore(1949, year, fiche?.constructionPeriod);
+    // L'année lue dans les fichiers ou l'époque de la fiche d'abord, sinon la réponse du propriétaire (1946–1970).
+    const fromFiles1949 = builtBefore(1949, year, fiche?.constructionPeriod);
+    const before1949 = fromFiles1949 ?? fiche?.builtBefore1949 ?? null;
+    const byOwner1949 = fromFiles1949 === null && before1949 !== null ? ` (${declared})` : "";
     const lead = extraction.lead;
     const leadDate = toDate(lead.date);
     const CREP = "Constat plomb (CREP)";
     if (before1949 === false && !lead.found) {
-      na("plomb", CREP, "Construit en 1949 ou après : non exigé", "Pas exigé : le logement a été construit en 1949 ou après.");
+      na("plomb", CREP, "Construit en 1949 ou après : non exigé", `Pas exigé : le logement a été construit en 1949 ou après${byOwner1949}.`);
     } else if (!lead.found) {
       if (before1949 === true) {
         blocking(
           "plomb",
           CREP,
           "Absent : obligatoire, logement d'avant 1949",
-          "Absent, alors que le logement a été construit avant 1949 : ce constat est obligatoire.",
+          `Absent, alors que le logement a été construit avant 1949${byOwner1949} : ce constat est obligatoire.`,
           "Le logement a été construit avant 1949 : un constat de risque d'exposition au plomb (CREP) est obligatoire. Merci de nous l'envoyer, ou de le faire réaliser.",
           true,
         );
@@ -378,7 +397,7 @@ export function assessDiagnostics(extraction: DiagnosticExtraction, context: Ass
           "plomb",
           CREP,
           "Absent : obligatoire si le logement date d'avant 1949",
-          "Absent. Il n'est obligatoire que si le logement a été construit avant 1949, et on ne connaît pas l'année.",
+          "Absent. Il n'est obligatoire que si le logement a été construit avant 1949 : la question est posée au propriétaire.",
           "Le logement a-t-il été construit avant 1949 ?",
         );
       }
@@ -409,37 +428,79 @@ export function assessDiagnostics(extraction: DiagnosticExtraction, context: Ass
 
     // 4. Électricité et gaz : si l'installation a plus de 15 ans ; valables 6 ans.
     // Seule la validité compte : les anomalies constatées ne sont pas contrôlées.
+    // La réponse du propriétaire décide ; à défaut, ce que disent les fichiers (âge de l'installation, gaz au DPE).
+    const electricityAnswer = fiche?.electricityOver15Years ?? null;
+    const gasAnswer = fiche?.hasGasInstallation ?? null;
+    const gasOldAnswer = gasAnswer === false ? false : gasAnswer === true ? fiche?.gasOver15Years ?? null : null;
+    const gasUses = extraction.gas.uses?.trim() || null;
     const installation = [
       {
         id: "electricite",
         label: "Diagnostic électricité",
         item: extraction.electricity,
-        old: extraction.electricity.installationOver15Years ?? null,
+        old: electricityAnswer ?? extraction.electricity.installationOver15Years ?? null,
         notRequired: "Installation de moins de 15 ans : non exigé",
-        notRequiredPlain: "Pas exigé : l'installation électrique a moins de 15 ans.",
-        askPlain: "Absent. Il n'est obligatoire que si l'installation électrique a plus de 15 ans, et on ne le sait pas.",
+        notRequiredPlain:
+          electricityAnswer === false
+            ? `Pas exigé : l'installation électrique a moins de 15 ans (${declared}).`
+            : "Pas exigé : l'installation électrique a moins de 15 ans.",
+        askPlain: "Absent. Il n'est obligatoire que si l'installation électrique a plus de 15 ans : la question est posée au propriétaire.",
         question: "L'installation électrique a-t-elle plus de 15 ans ?",
+        requiredPlain:
+          electricityAnswer === true
+            ? `Absent, alors que l'installation a plus de 15 ans (${declared}) : ce diagnostic est obligatoire.`
+            : "Absent, alors que l'installation a plus de 15 ans : ce diagnostic est obligatoire.",
         required: "L'installation électrique a plus de 15 ans : un diagnostic électricité est obligatoire. Merci de nous l'envoyer, ou de le faire réaliser.",
         redo: "Le diagnostic électricité a plus de 6 ans : il faut le faire refaire par un diagnostiqueur certifié.",
+        // Moins de 15 ans selon le propriétaire, plus de 15 ans selon les fichiers.
+        conflict:
+          electricityAnswer === false && extraction.electricity.installationOver15Years === true
+            ? {
+                text: "Moins de 15 ans selon le propriétaire, plus de 15 ans selon les fichiers",
+                plain:
+                  "Le propriétaire a répondu que l'installation électrique a moins de 15 ans, mais les fichiers indiquent une installation plus ancienne. Regardez les fichiers : si elle a plus de 15 ans, le diagnostic électricité est obligatoire.",
+                message:
+                  "D'après vos documents, l'installation électrique semble avoir plus de 15 ans : si c'est le cas, merci de nous envoyer le diagnostic électricité.",
+              }
+            : null,
       },
       {
         id: "gaz",
         label: "Diagnostic gaz",
         item: extraction.gas,
-        // Pas d'installation de gaz d'après le DPE : non requis.
-        old: extraction.gas.installationPresent === false ? false : null,
+        // Pas de gaz (réponse du propriétaire, sinon d'après le DPE) : non requis.
+        old: gasAnswer !== null ? gasOldAnswer : extraction.gas.installationPresent === false ? false : null,
         notRequired:
-          extraction.gas.installationPresent === false
-            ? "Chauffage et eau chaude sans gaz d'après le DPE : non exigé"
-            : "Installation de moins de 15 ans : non exigé",
+          gasAnswer === false
+            ? "Pas d'installation de gaz : non exigé"
+            : gasAnswer === null && extraction.gas.installationPresent === false
+              ? "Chauffage et eau chaude sans gaz d'après le DPE : non exigé"
+              : "Installation de moins de 15 ans : non exigé",
         notRequiredPlain:
-          extraction.gas.installationPresent === false
-            ? "Pas exigé : d'après le DPE, ni le chauffage ni l'eau chaude ne marchent au gaz."
-            : "Pas exigé : l'installation de gaz a moins de 15 ans.",
-        askPlain: "Absent. Il n'est obligatoire que s'il y a une installation de gaz de plus de 15 ans, et on ne le sait pas.",
+          gasAnswer === false
+            ? `Pas exigé : le logement n'a pas d'installation de gaz (${declared}).`
+            : gasAnswer === null && extraction.gas.installationPresent === false
+              ? "Pas exigé : d'après le DPE, ni le chauffage ni l'eau chaude ne marchent au gaz."
+              : gasAnswer === true
+                ? `Pas exigé : l'installation de gaz a moins de 15 ans (${declared}).`
+                : "Pas exigé : l'installation de gaz a moins de 15 ans.",
+        askPlain: "Absent. Il n'est obligatoire que s'il y a une installation de gaz de plus de 15 ans : la question est posée au propriétaire.",
         question: "Le logement a-t-il une installation de gaz de plus de 15 ans ?",
+        requiredPlain:
+          gasAnswer === true
+            ? `Absent, alors que l'installation de gaz a plus de 15 ans (${declared}) : ce diagnostic est obligatoire.`
+            : "Absent, alors que l'installation a plus de 15 ans : ce diagnostic est obligatoire.",
         required: "Le logement a une installation de gaz de plus de 15 ans : un diagnostic gaz est obligatoire. Merci de nous l'envoyer, ou de le faire réaliser.",
         redo: "Le diagnostic gaz a plus de 6 ans : il faut le faire refaire par un diagnostiqueur certifié.",
+        // « Pas de gaz » selon le propriétaire, mais le DPE indique du gaz : la cause, en clair.
+        conflict:
+          gasAnswer === false && extraction.gas.installationPresent === true
+            ? {
+                text: "Pas de gaz selon le propriétaire, mais le DPE indique du gaz",
+                plain: `Le propriétaire a répondu qu'il n'y a pas de gaz, mais le DPE indique ${gasUses ? `: ${gasUses}` : "du gaz (chauffage ou eau chaude)"}. Regardez le DPE : s'il y a bien une installation de gaz de plus de 15 ans, le diagnostic gaz est obligatoire.`,
+                message: `Votre DPE indique du gaz${gasUses ? ` (${gasUses})` : ""}. Si le logement a une installation de gaz de plus de 15 ans, merci de nous envoyer le diagnostic gaz.`,
+              }
+            : null,
       },
     ];
     for (const entry of installation) {
@@ -464,15 +525,15 @@ export function assessDiagnostics(extraction: DiagnosticExtraction, context: Ass
           "La date du diagnostic n'a pas pu être lue. Il est valable 6 ans : vérifiez-la dans le fichier.",
           "file",
         );
+      } else if (entry.conflict) {
+        // L'équipe tranche : elle croit le propriétaire (non concerné) ou lui demande le diagnostic.
+        team(entry.id, entry.label, entry.conflict.text, entry.conflict.plain, "file", true);
+        const line = checks[checks.length - 1];
+        line.conflict = true;
+        line.message = entry.conflict.message;
+        line.question = entry.conflict.message;
       } else if (entry.old === true) {
-        blocking(
-          entry.id,
-          entry.label,
-          "Absent : installation de plus de 15 ans",
-          "Absent, alors que l'installation a plus de 15 ans : ce diagnostic est obligatoire.",
-          entry.required,
-          true,
-        );
+        blocking(entry.id, entry.label, "Absent : installation de plus de 15 ans", entry.requiredPlain, entry.required, true);
       } else if (entry.old === null) {
         ask(entry.id, entry.label, "Absent : obligatoire si l'installation a plus de 15 ans", entry.askPlain, entry.question);
       } else {

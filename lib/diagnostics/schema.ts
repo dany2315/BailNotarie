@@ -42,7 +42,13 @@ export interface DiagnosticExtraction {
   /** installationOver15Years : absent des analyses enregistrées avant le 10/11/2026. */
   electricity: DatedDiagnostic & { /** Plus lu depuis le 12/11/2026. */ anomalies?: boolean | null; installationOver15Years?: boolean | null };
   /** installationPresent, seriousDanger : absents des analyses enregistrées avant le 11/11/2026 (traités comme inconnus). */
-  gas: DatedDiagnostic & { /** Plus lus depuis le 12/11/2026. */ anomalies?: boolean | null; installationPresent?: boolean | null; seriousDanger?: boolean | null };
+  gas: DatedDiagnostic & {
+    /** Plus lus depuis le 12/11/2026. */ anomalies?: boolean | null;
+    installationPresent?: boolean | null;
+    seriousDanger?: boolean | null;
+    /** À quoi sert le gaz d'après le DPE (« chauffage au gaz naturel »). Absent des lectures d'avant le 02/12/2026. */
+    uses?: string | null;
+  };
   termites: DatedDiagnostic & { presence: "OUI" | "NON" | null };
   noise: DatedDiagnostic;
   diagnostician: { name: string | null; company: string | null; certification: string | null };
@@ -162,6 +168,10 @@ export const DIAGNOSTIC_JSON_SCHEMA = {
       installationPresent: nullable(
         "boolean",
         "Le bien a-t-il une installation de gaz ? Regarde les énergies du chauffage et de l'eau chaude indiquées dans le DPE, et le diagnostic gaz : true si gaz naturel, propane ou butane ; false si le DPE indique des énergies sans gaz (électricité, fioul, bois, réseau de chaleur…) ; null si on ne peut pas le savoir",
+      ),
+      uses: nullable(
+        "string",
+        "Si le DPE indique du gaz : à quoi il sert, en quelques mots simples recopiés du DPE (ex. « chauffage au gaz naturel », « eau chaude au gaz »). null si le DPE n'indique pas de gaz",
       ),
     }),
     termites: dated("état relatif à la présence de termites", presence("termites")),

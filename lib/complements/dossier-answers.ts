@@ -8,6 +8,7 @@ import { commercialTermsFromForm, commercialTermsToForm, entrepriseCommercialFie
 import { rentRulesFromForm, rentRulesToForm } from "@/lib/utils/rent-draft";
 import { computeBailEndDate } from "@/lib/utils/bail-duration";
 import { OWNER_PERIODS } from "@/lib/utils/rent-cap";
+import { installationsFromForm, installationsToForm } from "@/lib/utils/installations";
 import { euros } from "@/lib/utils/rent-relocation";
 import { assessRentRules } from "@/lib/rent-rules";
 import { checkTightZone, updatePropertyZoneStatus } from "@/lib/services/zone-tendue";
@@ -153,6 +154,7 @@ function buildState(bail: AnswerBail, party: AnswerBail["parties"][number], targ
       propertySyndicEmail: str(property.syndicEmail),
       propertySyndicPhone: str(property.syndicPhone),
       propertySubdivisionOver10Years: str(property.subdivisionOver10Years),
+      ...installationsToForm(property),
       propertyInShoppingCenter:
         property.inShoppingCenter === true
           ? property.complexType === "ESTATE_COMPLEX"
@@ -498,6 +500,12 @@ export async function writeAnswer(tx: Prisma.TransactionClient, state: DossierSt
           constructionPeriod: (OWNER_PERIODS as readonly string[]).includes(merged.propertyConstructionPeriod) ? merged.propertyConstructionPeriod : null,
           dpeClass: (Object.values(EnergyClass) as string[]).includes(merged.propertyDpeClass) ? merged.propertyDpeClass : null,
         });
+        break;
+      }
+      case "property.installations": {
+        // Réponse du propriétaire (acceptée par l'équipe) : elle dit quels diagnostics sont exigés.
+        const answers = installationsFromForm(merged, { commercial, period: merged.propertyConstructionPeriod });
+        if (answers) Object.assign(propertyData, answers, { installationsDeclaredAt: new Date(), installationsDeclaredBy: "OWNER" });
         break;
       }
       case "property.shoppingCenter": {

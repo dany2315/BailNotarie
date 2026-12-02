@@ -12,6 +12,7 @@ import { createNotificationForAllUsers } from "@/lib/utils/notifications";
 import { DeletionBlockedError, createDeletionError } from "@/lib/types/deletion-errors";
 import { updatePropertyZoneStatus } from "@/lib/services/zone-tendue";
 import { ensurePropertyGeocoded } from "@/lib/geocode";
+import { INSTALLATION_PATHS, installationsFromForm } from "@/lib/utils/installations";
 
 /**
  * Fonction helper récursive pour sérialiser les Decimal de Prisma
@@ -83,7 +84,12 @@ async function locateProperty(propertyId: string) {
 
 export async function createProperty(data: unknown) {
   const user = await requireAuth();
-  const validated = createPropertySchema.parse(data);
+  const parsed = createPropertySchema.parse(data);
+  // Réponses aux questions « Installations du logement » : colonnes du bien, avec qui a répondu et quand.
+  const installations = installationsFromForm(parsed as Record<string, unknown>, { commercial: false, period: parsed.constructionPeriod });
+  const validated = Object.fromEntries(
+    Object.entries(parsed).filter(([key]) => !(INSTALLATION_PATHS as readonly string[]).includes(key)),
+  ) as Omit<typeof parsed, (typeof INSTALLATION_PATHS)[number]>;
 
   // Si l'utilisateur est un client, vérifier qu'il est propriétaire
   if (user.role === Role.UTILISATEUR) {
@@ -116,6 +122,9 @@ export async function createProperty(data: unknown) {
       longitude: validated.longitude ? new Decimal(validated.longitude) : null,
       createdById: user.id,
       status: PropertyStatus.NON_LOUER,
+      ...(installations
+        ? { ...installations, installationsDeclaredAt: new Date(), installationsDeclaredBy: user.role === Role.UTILISATEUR ? "OWNER" : "TEAM" }
+        : {}),
     },
     include: {
       owner: true,

@@ -42,6 +42,7 @@ import { FURNITURE_KEYS, isFurnishedBail, maxSecurityDeposit } from "@/lib/rules
 import { asksBoughtDuringMarriage } from "@/lib/utils/commercial-terms";
 import { FAMILY_STATUS_LABELS, MATRIMONIAL_REGIME_LABELS } from "@/lib/utils/person-labels";
 import { OWNER_PERIODS, PERIOD_LABELS, ROOMS_LABELS } from "@/lib/utils/rent-cap";
+import { INSTALLATION_FORM_FIELDS, INSTALLATION_QUESTIONS, YES_NO_OPTIONS, visibleInstallationQuestions } from "@/lib/utils/installations";
 import { REASON_LABELS, reasonSentence } from "@/lib/utils/complement";
 import { RENT_INCREASE_LABELS } from "@/lib/utils/rent-relocation";
 import { cn } from "@/lib/utils";
@@ -520,6 +521,30 @@ function DepositIfNeeded({ form, always = false }: { form: FormLike; always?: bo
   );
 }
 
+/** Installations du logement (ou permis du local) : Oui / Non, la 2e question du gaz seulement si oui. */
+function InstallationFields({ form, commercial }: { form: FormLike; commercial: boolean }) {
+  const hasGas = useWatch({ control: form.control, name: INSTALLATION_FORM_FIELDS.hasGas });
+  const period = useWatch({ control: form.control, name: "propertyConstructionPeriod" });
+  const questions = visibleInstallationQuestions({ [INSTALLATION_FORM_FIELDS.hasGas]: hasGas }, { commercial, period });
+  // Pas de gaz : l'âge de l'installation n'a plus de sens (sinon le résumé afficherait l'ancienne réponse).
+  React.useEffect(() => {
+    if (hasGas === "no" && form.getValues(INSTALLATION_FORM_FIELDS.gasOld)) form.setValue(INSTALLATION_FORM_FIELDS.gasOld, "", { shouldDirty: true });
+  }, [hasGas, form]);
+  return (
+    <div className="flex flex-col gap-3">
+      {questions.map((question) => (
+        <ChoiceField
+          key={question}
+          form={form}
+          path={INSTALLATION_FORM_FIELDS[question]}
+          label={INSTALLATION_QUESTIONS[question]}
+          options={YES_NO_OPTIONS.map((option) => ({ ...option }))}
+        />
+      ))}
+    </div>
+  );
+}
+
 function QuestionFields({ refQ, form, ctx }: { refQ: QuestionRef; form: FormLike; ctx: QuestionContext }) {
   const values = form.getValues();
   const i = refQ.personIndex ?? 0;
@@ -788,6 +813,8 @@ function QuestionFields({ refQ, form, ctx }: { refQ: QuestionRef; form: FormLike
           />
         </div>
       );
+    case "property.installations":
+      return <InstallationFields form={form} commercial={commercial} />;
     case "property.shoppingCenter":
       return <CommercialPropertyDetails form={form} />;
     case "property.furniture":

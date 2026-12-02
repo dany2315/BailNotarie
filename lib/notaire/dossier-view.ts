@@ -1,6 +1,7 @@
 // Pas de "use server" : fonctions de lecture appelées par la page du notaire et la route du zip,
 // après le contrôle d'accès de loadNotaireDossier.
 
+import { declarationSource, installationsSummary } from "@/lib/utils/installations";
 import { ClientType, ProfilType, Role } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth-helpers";
@@ -271,6 +272,14 @@ async function buildView(a: Assignment): Promise<NotaireDossierView> {
         ["Pièces principales", !commercial && p.mainRooms ? ROOMS_LABELS[p.mainRooms] ?? String(p.mainRooms) : null],
         ["Époque de construction", !commercial && p.constructionPeriod ? PERIOD_LABELS[p.constructionPeriod] ?? p.constructionPeriod : null],
         ["Classe énergétique (DPE)", p.dpeClass ? `Classe ${p.dpeClass}` : null],
+        // Réponses qui disent quels diagnostics sont exigés, avec qui a répondu et quand.
+        [
+          commercial ? "Permis de construire" : "Installations du logement",
+          (() => {
+            const summary = installationsSummary(p, { commercial, period: p.constructionPeriod });
+            return summary ? `${summary} (${declarationSource(p.installationsDeclaredBy, p.installationsDeclaredAt)})` : null;
+          })(),
+        ],
         ["Régime juridique", p.legalStatus ? LEGAL_STATUS[p.legalStatus] ?? p.legalStatus : null],
         ["Syndic", p.legalStatus === "CO_PROPRIETE" ? [p.syndicName, p.syndicEmail, formatPhone(p.syndicPhone)].filter(Boolean).join(" · ") : null],
         [

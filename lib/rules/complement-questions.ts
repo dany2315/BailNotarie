@@ -21,6 +21,7 @@ import { PERIOD_LABELS, ROOMS_LABELS } from "@/lib/utils/rent-cap";
 import { RENT_INCREASE_LABELS } from "@/lib/utils/rent-relocation";
 import { birthDateIssue } from "@/lib/utils/person-checks";
 import { isValidPhoneNumberSafe } from "@/lib/utils/phone-validation";
+import { INSTALLATION_FORM_FIELDS, asksBuiltBefore1949 } from "@/lib/utils/installations";
 
 export type ComplementTarget = "OWNER" | "TENANT";
 export type QuestionScope = "person" | "entreprise" | "property" | "bail";
@@ -41,6 +42,7 @@ export const FIELD_QUESTION_IDS = [
   "property.surface",
   "property.legalStatus",
   "property.category",
+  "property.installations",
   "property.shoppingCenter",
   "property.furniture",
   "bail.type",
@@ -103,6 +105,7 @@ const BASE_LABELS: Record<FieldQuestionId, string> = {
   "property.surface": "Surface et type du bien",
   "property.legalStatus": "Régime juridique du bien",
   "property.category": "Pièces, époque de construction et classe énergétique",
+  "property.installations": "Électricité, gaz et date de construction",
   "property.shoppingCenter": "Emplacement du local",
   "property.furniture": "Mobilier du logement meublé",
   "bail.type": "Type de bail (vide ou meublé)",
@@ -123,6 +126,7 @@ export function questionLabel(id: FieldQuestionId, options: { personName?: strin
   let base = BASE_LABELS[id];
   if (options.commercial && id === "property.surface") base = "Surface et type du local";
   if (options.commercial && id === "property.legalStatus") base = "Régime juridique du local";
+  if (options.commercial && id === "property.installations") base = "Date du permis de construire";
   const name = options.personName?.trim();
   return questionScope(id) === "person" && name ? `${base} de ${name}` : base;
 }
@@ -150,9 +154,9 @@ export function availableQuestions(values: any, ctx: QuestionContext): QuestionR
   if (ctx.target === "OWNER") {
     const ids: FieldQuestionId[] = ["property.address", "property.surface", "property.legalStatus"];
     if (commercial) {
-      ids.push("property.shoppingCenter", "commercial.activity", "commercial.duration", "commercial.rent", "commercial.deposit", "commercial.charges", "commercial.clauses");
+      ids.push("property.shoppingCenter", "property.installations", "commercial.activity", "commercial.duration", "commercial.rent", "commercial.deposit", "commercial.charges", "commercial.clauses");
     } else {
-      ids.push("property.category", "bail.type", "bail.rent");
+      ids.push("property.category", "property.installations", "bail.type", "bail.rent");
       // Zone tendue : à la relocation, le loyer dépend du loyer du locataire précédent.
       if (ctx.isTightZone) ids.push("bail.rentRules");
       ids.push("bail.charges");
@@ -214,6 +218,15 @@ export function questionPaths(ref: QuestionRef, values: any, ctx: QuestionContex
       return ["propertyLegalStatus", "propertySyndicName", "propertySyndicEmail", "propertySyndicPhone", "propertySubdivisionOver10Years"];
     case "property.category":
       return ["propertyMainRooms", "propertyConstructionPeriod", "propertyDpeClass"];
+    case "property.installations":
+      // Installations du logement (ou permis du local) : disent quels diagnostics sont exigés.
+      if (commercial) return [INSTALLATION_FORM_FIELDS.permit1997];
+      return [
+        INSTALLATION_FORM_FIELDS.electricity,
+        INSTALLATION_FORM_FIELDS.hasGas,
+        INSTALLATION_FORM_FIELDS.gasOld,
+        ...(asksBuiltBefore1949(v.propertyConstructionPeriod) ? [INSTALLATION_FORM_FIELDS.before1949] : []),
+      ];
     case "property.shoppingCenter":
       return ["propertyInShoppingCenter", "propertyOutbuildings"];
     case "property.furniture":
@@ -346,6 +359,11 @@ export function questionForPath(path: string, ctx: QuestionContext): QuestionRef
     propertyConstructionPeriod: "property.category",
     propertyDpeClass: "property.category",
     propertyInShoppingCenter: "property.shoppingCenter",
+    [INSTALLATION_FORM_FIELDS.electricity]: "property.installations",
+    [INSTALLATION_FORM_FIELDS.hasGas]: "property.installations",
+    [INSTALLATION_FORM_FIELDS.gasOld]: "property.installations",
+    [INSTALLATION_FORM_FIELDS.before1949]: "property.installations",
+    [INSTALLATION_FORM_FIELDS.permit1997]: "property.installations",
     bailType: commercial ? "commercial.duration" : "bail.type",
     bailRentAmount: commercial ? "commercial.rent" : "bail.rent",
     bailMonthlyCharges: commercial ? "commercial.deposit" : "bail.charges",
@@ -405,6 +423,11 @@ export function questionsForDataFields(
       constructionPeriod: c ? null : "property.category",
       dpeClass: c ? null : "property.category",
       inShoppingCenter: c ? "property.shoppingCenter" : null,
+      electricityOver15Years: c ? null : "property.installations",
+      hasGasInstallation: c ? null : "property.installations",
+      gasOver15Years: c ? null : "property.installations",
+      builtBefore1949: c ? null : "property.installations",
+      permitBefore1997: c ? "property.installations" : null,
       ...Object.fromEntries(FURNITURE_KEYS.map((key) => [key, c ? null : "property.furniture"])),
     },
     bail: {
@@ -627,6 +650,11 @@ const FIELD_LABELS: Record<string, string> = {
   hasEtageresRangement: "Étagères",
   hasLuminaires: "Luminaires",
   hasMaterielEntretien: "Matériel d'entretien",
+  propertyElectricityOver15Years: "Installation électrique de plus de 15 ans",
+  propertyHasGas: "Installation de gaz",
+  propertyGasOver15Years: "Installation de gaz de plus de 15 ans",
+  propertyBuiltBefore1949: "Construit avant 1949",
+  propertyPermitBefore1997: "Permis de construire d'avant juillet 1997",
   relocationLetBefore: "Déjà loué",
   previousTenantLeftAt: "Départ du locataire précédent",
   previousRentAmount: "Dernier loyer hors charges",

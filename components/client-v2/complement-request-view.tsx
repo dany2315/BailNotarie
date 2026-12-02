@@ -1,10 +1,11 @@
 "use client";
 
+import { ERP_URL } from "@/lib/utils/installations";
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
-import { AlertCircle, Check, CheckCircle2, FileText, Files, Loader2, Paperclip, Send, UploadCloud, X } from "lucide-react";
+import { AlertCircle, Check, CheckCircle2, ExternalLink, FileText, Files, Loader2, Paperclip, Send, UploadCloud, X } from "lucide-react";
 import { toast } from "sonner";
 import { OwnerCanvas, MicroLabel, Pill, IconTile, PrimaryAction, Surface } from "./owner-ui";
 import { SubPageBar } from "./owner-tabs";
@@ -369,6 +370,18 @@ function PieceCard({
                 {REASON_SENTENCES[item.reason]}
                 {item.note ? <span className="text-slate-700"> {item.note}</span> : null}
               </p>
+            )}
+            {/* État des risques : le propriétaire le fait lui-même, gratuitement, sur le site de l'État. */}
+            {!added && item.diagnostic === "erp" && (
+              <a
+                href={ERP_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-1.5 inline-flex items-center gap-1 text-[13px] font-semibold text-primary underline underline-offset-2"
+              >
+                Faire mon état des risques sur errial.georisques.gouv.fr
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
             )}
           </div>
         </div>

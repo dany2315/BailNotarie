@@ -60,9 +60,9 @@ import { FicheAutoRefresh, FicheProvider, RemindRequestButton, RuleTag, Since, t
 import { ContactCard } from "@/components/admin/fiche/contact-card";
 import { PiecesSection, type PieceGroup } from "@/components/admin/fiche/pieces-section";
 import { StartReviewButton } from "@/components/admin/fiche/guided-review";
-import { questionsForDataFields } from "@/lib/rules/complement-questions";
+import { questionLabel, questionsForDataFields } from "@/lib/rules/complement-questions";
 import { diagnosticComplementKey, fieldComplementKey } from "@/lib/utils/complement";
-import { diagnosticRequestRows } from "@/lib/diagnostics/items";
+import { diagnosticRequestRows, installationsToAsk } from "@/lib/diagnostics/items";
 
 /** Règle de la Conformité légale → ligne des « Conditions commerciales » qui la corrige. */
 const TERMS_ROW_FOR_RULE: Record<string, string> = {
@@ -544,6 +544,20 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
       ? diagnosticRequestRows(diagnosticState.items)
           .filter((row) => row.owner)
           .map((row) => ({ key: diagnosticComplementKey(row.id, { propertyId: property.id }), label: row.label, reason: row.reason, note: row.note }))
+          // Réponse du propriétaire qui manque (installation de plus de 15 ans ? avant 1949 ?) : la question part
+          // dans la même demande ; s'il répond « oui », le diagnostic s'ajoute de lui-même à la demande.
+          .concat(
+            installationsToAsk(diagnosticState.items)
+              ? [
+                  {
+                    key: fieldComplementKey("property.installations", { propertyId: property.id }),
+                    label: questionLabel("property.installations", { commercial: isCommercial }),
+                    reason: "MISSING" as const,
+                    note: "",
+                  },
+                ]
+              : [],
+          )
           .filter((ask) => !activeComplementKeys.has(ask.key))
       : [];
   const rentCapLines = rentCap ? rentCapOverLines(rentCap) : null;

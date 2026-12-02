@@ -17,6 +17,7 @@ import { euros } from "@/lib/utils/rent-relocation";
 import { commercialTermsFromForm, entrepriseCommercialFields } from "@/lib/utils/commercial-terms";
 import { entrepriseRegistryFields } from "@/lib/services/company-registry";
 import { readAgreementSnapshot, settleTenantAgreement } from "@/lib/bail/tenant-agreement";
+import { installationsFromForm } from "@/lib/utils/installations";
 import { DATES_REQUIRED_WITH_TENANT, assertEffectiveDateNotPast, assertPaymentDay, effectiveDateGiven, missingTenantDates } from "@/lib/bail/dates";
 import { computeBailEndDate } from "@/lib/utils/bail-duration";
 
@@ -35,6 +36,25 @@ function rentCategory(payload: any): { mainRooms?: number; constructionPeriod?: 
     out.dpeClass = payload.propertyDpeClass as EnergyClass;
   }
   return out;
+}
+
+/**
+ * Installations du logement (électricité, gaz, avant 1949) ou permis du local : réponses du propriétaire,
+ * avec la date. Rien n'est écrit tant qu'aucune question n'a de réponse (jamais d'effacement).
+ */
+function installationsDetails(payload: any, intakeLink: any): Record<string, unknown> {
+  const family = payload.bailFamily || intakeLink.bail?.bailFamily || intakeLink.bailFamilyPreference;
+  const answers = installationsFromForm(payload, {
+    commercial: family === BailFamille.COMMERCIAL,
+    period: payload.propertyConstructionPeriod || intakeLink.property?.constructionPeriod,
+  });
+  if (!answers) return {};
+  const previous = intakeLink.property;
+  const changed =
+    !previous ||
+    (Object.keys(answers) as Array<keyof typeof answers>).some((key) => (previous[key] ?? null) !== answers[key]) ||
+    previous.installationsDeclaredBy !== "OWNER";
+  return changed ? { ...answers, installationsDeclaredAt: new Date(), installationsDeclaredBy: "OWNER" } : {};
 }
 
 /**
@@ -317,6 +337,7 @@ export async function handleOwnerPropertyStep(
       // Jamais d'effacement : une valeur absente laisse celle déjà connue (saisie par l'équipe).
       Object.assign(updateData, rentCategory(payload));
       Object.assign(updateData, legalStatusDetails(payload));
+      Object.assign(updateData, installationsDetails(payload, intakeLink));
       if (payload.propertyStatus) updateData.status = payload.propertyStatus;
       // Données géographiques enrichies - normaliser les chaînes vides en null
       if (payload.propertyHousenumber !== undefined) {
@@ -361,6 +382,7 @@ export async function handleOwnerPropertyStep(
           status: payload.propertyStatus || PropertyStatus.NON_LOUER,
           ...rentCategory(payload),
           ...legalStatusDetails(payload),
+          ...installationsDetails(payload, intakeLink),
           ownerId: clientId,
           // Données géographiques enrichies - normaliser les chaînes vides en null
           housenumber: payload.propertyHousenumber && payload.propertyHousenumber.trim() ? payload.propertyHousenumber.trim() : null,

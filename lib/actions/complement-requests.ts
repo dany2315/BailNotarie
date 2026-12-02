@@ -26,7 +26,8 @@ import { getActorName, getClientDisplayName, getClientGreetingName } from "@/lib
 import { deleteDocumentFromDB } from "@/lib/document-storage";
 import { queueDiagnosticReading, startItemReading } from "@/lib/diagnostics/run";
 import { loadDiagnosticState } from "@/lib/diagnostics/state";
-import { diagnosticRequestRows } from "@/lib/diagnostics/items";
+import { diagnosticRequestRows, isToFix } from "@/lib/diagnostics/items";
+import { installationsFromForm, requiredDiagnostics } from "@/lib/utils/installations";
 import { DIAGNOSTIC_ITEM_KEYS, isDiagnosticItemKey } from "@/lib/diagnostics/schema";
 import { isValidUploadKey } from "@/lib/upload-access";
 import { createUserForClient } from "@/lib/utils/user-creation";
@@ -54,6 +55,7 @@ import {
   diagnosticComplementKey,
   diagnosticOfItem,
   DIAGNOSTIC_FIELD_PREFIX,
+  AUTO_DIAGNOSTIC_PREFIX,
   fieldComplementKey,
   type ComplementItemKindValue,
   type ComplementReasonValue,
@@ -1758,6 +1760,7 @@ export async function answerComplementField(
     let added: { label: string }[] = [];
     try {
       added = await addDocumentsRequiredByAnswers(item, ref, before);
+      if (ref.id === "property.installations") added = [...added, ...(await syncInstallationDiagnostics(item, result.merged))];
     } catch (error) {
       console.error("[complement-requests] pièces induites par la réponse, recalcul reporté", error);
     }
@@ -1803,6 +1806,7 @@ async function addDocumentsRequiredByAnswers(item: any, ref: QuestionRef, before
       (line) =>
         line.kind === ComplementItemKind.DOCUMENT &&
         line.fieldKey?.startsWith("auto:") &&
+        !line.fieldKey.startsWith(AUTO_DIAGNOSTIC_PREFIX) &&
         line.status === ComplementItemStatus.PENDING &&
         line._count.documents === 0 &&
         !after.has(complementItemKey(line)),
@@ -1810,6 +1814,66 @@ async function addDocumentsRequiredByAnswers(item: any, ref: QuestionRef, before
     if (obsolete.length > 0) await prisma.complementRequestItem.deleteMany({ where: { id: { in: obsolete.map((line) => line.id) } } });
     return added;
   }
+}
+
+/**
+ * Réponse « Électricité, gaz et date de construction » : les diagnostics qu'elle rend obligatoires (installation
+ * de plus de 15 ans, logement d'avant 1949…) et qui manquent dans les fichiers du bien sont ajoutés à la même
+ * demande ; ceux ajoutés ainsi et devenus inutiles (réponse changée, sans fichier) sont retirés.
+ */
+async function syncInstallationDiagnostics(item: any, merged: any): Promise<{ label: string }[]> {
+  if (item.request.target !== ReminderTarget.OWNER) return [];
+  const bail = await prisma.bail.findUnique({ where: { id: item.request.bailId }, select: { bailFamily: true, propertyId: true } });
+  if (!bail?.propertyId) return [];
+  const commercial = bail.bailFamily === BailFamille.COMMERCIAL;
+  const period = merged?.propertyConstructionPeriod;
+  const answers = installationsFromForm(merged ?? {}, { commercial, period });
+  if (!answers) return [];
+  const conditional = new Set(["plomb", "electricite", "gaz", "amiante"]);
+
+  // Ce que la réponse rendrait obligatoire, d'après les fichiers déjà lus ; sans lecture, d'après la réponse seule.
+  const state = await loadDiagnosticState(bail.propertyId, commercial, answers);
+  const needed: Array<{ id: string; label: string; note: string | null }> = state?.items.length
+    ? state.items
+        .filter((line) => conditional.has(line.id) && isToFix(line.status) && line.who === "owner")
+        .map((line) => ({ id: line.id, label: line.label, note: line.message }))
+    : requiredDiagnostics(merged ?? {}, { commercial, period })
+        .filter((diag) => conditional.has(diag.id))
+        .map((diag) => ({ id: diag.id, label: diag.label, note: null }));
+
+  const lines = await prisma.complementRequestItem.findMany({
+    where: { requestId: item.requestId },
+    select: { id: true, kind: true, documentKind: true, fieldKey: true, status: true, propertyId: true, _count: { select: { documents: true } } },
+  });
+  const asked = new Set(
+    lines.filter((line) => line.status !== ComplementItemStatus.ACCEPTED).map((line) => diagnosticOfItem(line)).filter((id): id is string => !!id),
+  );
+  const added = needed.filter((diag) => !asked.has(diag.id));
+  if (added.length > 0) {
+    await prisma.complementRequestItem.createMany({
+      data: added.map((diag, index) => ({
+        requestId: item.requestId,
+        position: lines.length + index,
+        kind: ComplementItemKind.DOCUMENT,
+        documentKind: DocumentKind.DIAGNOSTICS,
+        fieldKey: `${AUTO_DIAGNOSTIC_PREFIX}${diag.id}`,
+        label: diag.label,
+        reason: ComplementReason.MISSING,
+        note: diag.note,
+        propertyId: bail.propertyId,
+      })),
+    });
+  }
+  const neededIds = new Set(needed.map((diag) => diag.id));
+  const obsolete = lines.filter(
+    (line) =>
+      line.fieldKey?.startsWith(AUTO_DIAGNOSTIC_PREFIX) &&
+      line.status === ComplementItemStatus.PENDING &&
+      line._count.documents === 0 &&
+      !neededIds.has(diagnosticOfItem(line) ?? ""),
+  );
+  if (obsolete.length > 0) await prisma.complementRequestItem.deleteMany({ where: { id: { in: obsolete.map((line) => line.id) } } });
+  return added.map((diag) => ({ label: diag.label }));
 }
 
 /** Retire un fichier envoyé par erreur, tant que la demande n'est pas partie chez l'équipe. */

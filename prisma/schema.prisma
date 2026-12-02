@@ -448,6 +448,18 @@ model Property {
   // Lotissement autorisé il y a plus de 10 ans (YES | NO | UNKNOWN) : au-delà, son règlement ne s'applique plus
   subdivisionOver10Years String?
 
+  // Réponses du propriétaire qui disent quels diagnostics sont exigés (null = pas encore répondu).
+  // Logement : électricité et gaz si l'installation a plus de 15 ans, plomb si construit avant 1949
+  // (demandé seulement quand l'époque de construction ne suffit pas). Local : amiante si permis avant juillet 1997.
+  electricityOver15Years  Boolean?
+  hasGasInstallation      Boolean?
+  gasOver15Years          Boolean?
+  builtBefore1949         Boolean?
+  permitBefore1997        Boolean?
+  // Qui a répondu (OWNER : le propriétaire, TEAM : l'équipe) et quand
+  installationsDeclaredAt DateTime?
+  installationsDeclaredBy String?
+
   // Bail commercial : local dans un centre commercial ou un ensemble immobilier, dépendances
   inShoppingCenter Boolean?
   // Type d'ensemble quand inShoppingCenter : SHOPPING_CENTER (centre commercial, galerie) | ESTATE_COMPLEX (parc d'activités, ASL…)

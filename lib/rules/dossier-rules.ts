@@ -21,6 +21,7 @@ import {
   validateCommercialStep,
   type CommercialStep,
 } from "@/lib/utils/commercial-terms";
+import { installationIssues } from "@/lib/utils/installations";
 
 /* -------------------------------------------------------------------------- */
 /*                               Petites règles                               */
@@ -509,6 +510,10 @@ export function ownerFieldIssues(values: any, context: OwnerFieldContext = {}): 
     if (isBlank(v.propertyDpeClass)) add("propertyDetails", "propertyDpeClass", "Indiquez la classe énergétique du logement");
   } else if (isBlank(v.propertyInShoppingCenter)) {
     add("propertyDetails", "propertyInShoppingCenter", "Indiquez où se trouve le local");
+  }
+  // Installations du logement (ou permis du local) : disent quels diagnostics sont exigés.
+  for (const issue of installationIssues(v, { commercial, period: v.propertyConstructionPeriod })) {
+    add("propertyDetails", issue.path, issue.message);
   }
   if (v.propertyLegalStatus === BienLegalStatus.CO_PROPRIETE) {
     if (isBlank(v.propertySyndicName)) add("propertyDetails", "propertySyndicName", "Indiquez le nom du syndic");

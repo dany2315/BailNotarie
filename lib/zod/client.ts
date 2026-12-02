@@ -281,6 +281,28 @@ const propertyFieldsSchema = {
     (val) => (val === "" || val === null || val === undefined ? undefined : val),
     z.enum(["YES", "NO", "UNKNOWN"]).optional()
   ),
+  // Installations du logement (ou permis du local) : disent quels diagnostics sont exigés (yes | no).
+  // Facultatives ici (anciens dossiers) : le formulaire les exige (lib/utils/installations.ts).
+  propertyElectricityOver15Years: z.preprocess(
+    (val) => (val === "" || val === null || val === undefined ? undefined : val === true ? "yes" : val === false ? "no" : val),
+    z.enum(["yes", "no"]).optional()
+  ),
+  propertyHasGas: z.preprocess(
+    (val) => (val === "" || val === null || val === undefined ? undefined : val === true ? "yes" : val === false ? "no" : val),
+    z.enum(["yes", "no"]).optional()
+  ),
+  propertyGasOver15Years: z.preprocess(
+    (val) => (val === "" || val === null || val === undefined ? undefined : val === true ? "yes" : val === false ? "no" : val),
+    z.enum(["yes", "no"]).optional()
+  ),
+  propertyBuiltBefore1949: z.preprocess(
+    (val) => (val === "" || val === null || val === undefined ? undefined : val === true ? "yes" : val === false ? "no" : val),
+    z.enum(["yes", "no"]).optional()
+  ),
+  propertyPermitBefore1997: z.preprocess(
+    (val) => (val === "" || val === null || val === undefined ? undefined : val === true ? "yes" : val === false ? "no" : val),
+    z.enum(["yes", "no"]).optional()
+  ),
   // Bail commercial : centre commercial ou ensemble immobilier (yes | no), dépendances, conditions
   // du bail (réponses du formulaire, nettoyées par commercialTermsFromForm avant l'enregistrement).
   propertyInShoppingCenter: z.preprocess(

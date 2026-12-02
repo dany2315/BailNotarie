@@ -11,6 +11,13 @@ export function assessContextFor(
     gesClass?: string | null;
     dpeDate?: Date | null;
     constructionPeriod?: string | null;
+    electricityOver15Years?: boolean | null;
+    hasGasInstallation?: boolean | null;
+    gasOver15Years?: boolean | null;
+    builtBefore1949?: boolean | null;
+    permitBefore1997?: boolean | null;
+    installationsDeclaredAt?: Date | null;
+    installationsDeclaredBy?: string | null;
   } | null,
   commercial: boolean,
 ): AssessContext {
@@ -26,6 +33,14 @@ export function assessContextFor(
           gesClass: property.gesClass,
           dpeDate: property.dpeDate,
           constructionPeriod: property.constructionPeriod,
+          // Réponses du propriétaire (installations du logement, permis du local)
+          electricityOver15Years: property.electricityOver15Years ?? null,
+          hasGasInstallation: property.hasGasInstallation ?? null,
+          gasOver15Years: property.gasOver15Years ?? null,
+          builtBefore1949: property.builtBefore1949 ?? null,
+          permitBefore1997: property.permitBefore1997 ?? null,
+          installationsDeclaredAt: property.installationsDeclaredAt ?? null,
+          installationsDeclaredBy: property.installationsDeclaredBy ?? null,
         }
       : null,
   };

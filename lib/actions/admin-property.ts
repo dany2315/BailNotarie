@@ -9,6 +9,7 @@ import { updatePropertyZoneStatus } from "@/lib/services/zone-tendue";
 import { updatePropertyCompletionStatus } from "@/lib/utils/completion-status";
 import { OUTSIDE_PERIMETER, periodForTerritory } from "@/lib/utils/rent-cap";
 import { isValidPhoneNumberSafe } from "@/lib/utils/phone-validation";
+import { installationIssues, installationsFromForm } from "@/lib/utils/installations";
 
 const schema = z.object({
   propertyId: z.string().min(1),
@@ -270,6 +271,41 @@ export async function updatePropertyFurnitureAdmin(
   if (!property) return { success: false, error: "Bien introuvable" };
 
   await prisma.property.update({ where: { id: propertyId }, data: { ...values, updatedById: user.id } });
+  await revalidateProperty(propertyId, revalidate);
+  return { success: true };
+}
+
+const installationsSchema = z.object({
+  propertyId: z.string().min(1),
+  values: z.record(z.string(), z.enum(["yes", "no", ""])),
+  revalidate: revalidateField,
+});
+
+/**
+ * Réponses « Installations du logement » corrigées par l'équipe (électricité, gaz, avant 1949, permis du
+ * local) : elles disent quels diagnostics sont exigés. La réponse est marquée « indiquée par l'équipe ».
+ */
+export async function updatePropertyInstallationsAdmin(
+  data: unknown,
+): Promise<{ success: true } | { success: false; error: string }> {
+  const user = await requireRole([Role.ADMINISTRATEUR, Role.OPERATEUR]);
+  const parsed = installationsSchema.safeParse(data);
+  if (!parsed.success) return { success: false, error: parsed.error.issues[0]?.message || "Données invalides" };
+  const { propertyId, values, revalidate } = parsed.data;
+  const property = await prisma.property.findUnique({
+    where: { id: propertyId },
+    select: { id: true, constructionPeriod: true, bails: { orderBy: { createdAt: "desc" }, take: 1, select: { bailFamily: true } } },
+  });
+  if (!property) return { success: false, error: "Bien introuvable" };
+  const options = { commercial: property.bails[0]?.bailFamily === "COMMERCIAL", period: property.constructionPeriod };
+  const missing = installationIssues(values, options);
+  if (missing.length > 0) return { success: false, error: missing[0].message };
+  const answers = installationsFromForm(values, options);
+  if (!answers) return { success: false, error: "Répondez aux questions" };
+  await prisma.property.update({
+    where: { id: propertyId },
+    data: { ...answers, installationsDeclaredAt: new Date(), installationsDeclaredBy: "TEAM", updatedBy: { connect: { id: user.id } } },
+  });
   await revalidateProperty(propertyId, revalidate);
   return { success: true };
 }

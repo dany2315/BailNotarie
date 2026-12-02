@@ -42,6 +42,18 @@ export interface DiagnosticStateView {
   notFound: string[];
   dpeToApply: { dpeClass: EnergyLetter; gesClass: EnergyLetter | null; dpeDate: string } | null;
   extraction: DiagnosticExtraction | null;
+  /** Réponses du propriétaire qui disent quels diagnostics sont exigés (installations, avant 1949, permis). */
+  installations: {
+    commercial: boolean;
+    constructionPeriod: string | null;
+    electricityOver15Years: boolean | null;
+    hasGasInstallation: boolean | null;
+    gasOver15Years: boolean | null;
+    builtBefore1949: boolean | null;
+    permitBefore1997: boolean | null;
+    declaredAt: string | null;
+    declaredBy: string | null;
+  };
 }
 
 const PROPERTY_SELECT = {
@@ -54,10 +66,22 @@ const PROPERTY_SELECT = {
   gesClass: true,
   dpeDate: true,
   constructionPeriod: true,
+  electricityOver15Years: true,
+  hasGasInstallation: true,
+  gasOver15Years: true,
+  builtBefore1949: true,
+  permitBefore1997: true,
+  installationsDeclaredAt: true,
+  installationsDeclaredBy: true,
 } as const;
 
 /** État des diagnostics d'un bien (null si les tables n'existent pas encore sur cette base). */
-export async function loadDiagnosticState(propertyId: string, commercial: boolean): Promise<DiagnosticStateView | null> {
+export async function loadDiagnosticState(
+  propertyId: string,
+  commercial: boolean,
+  /** Réponses du propriétaire à essayer à la place de celles du bien (réponse pas encore acceptée). */
+  answers?: Partial<Record<"electricityOver15Years" | "hasGasInstallation" | "gasOver15Years" | "builtBefore1949" | "permitBefore1997", boolean | null>>,
+): Promise<DiagnosticStateView | null> {
   try {
     const [property, documents, analyses, decisions] = await Promise.all([
       prisma.property.findUnique({ where: { id: propertyId }, select: PROPERTY_SELECT }),
@@ -111,7 +135,7 @@ export async function loadDiagnosticState(propertyId: string, commercial: boolea
     const merged = mergeReadings(records, files, decisionRecords);
     const built = buildItems(
       merged,
-      assessContextFor(property, commercial),
+      assessContextFor(answers ? { ...property, ...answers, installationsDeclaredBy: "OWNER", installationsDeclaredAt: new Date() } : property, commercial),
       decisionRecords,
       [...files, ...proofs.map((doc) => ({ id: doc.id, label: doc.label, createdAt: doc.createdAt, proof: true }))],
       readingItems,
@@ -173,6 +197,17 @@ export async function loadDiagnosticState(propertyId: string, commercial: boolea
       notFound: built.notFound,
       dpeToApply: built.dpeToApply,
       extraction: merged.extraction,
+      installations: {
+        commercial,
+        constructionPeriod: property.constructionPeriod,
+        electricityOver15Years: property.electricityOver15Years,
+        hasGasInstallation: property.hasGasInstallation,
+        gasOver15Years: property.gasOver15Years,
+        builtBefore1949: property.builtBefore1949,
+        permitBefore1997: property.permitBefore1997,
+        declaredAt: property.installationsDeclaredAt?.toISOString() ?? null,
+        declaredBy: property.installationsDeclaredBy,
+      },
     };
   } catch (error) {
     console.error("[diagnostics] état du bien", propertyId, error);
