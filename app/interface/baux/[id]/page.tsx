@@ -936,6 +936,20 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
       };
     }
   }
+  // Pièce « Diagnostics » : la demande porte sur chaque diagnostic (ERP, CREP… ou la question des installations),
+  // la carte sur l'ensemble. Si tout ce qui manque est déjà demandé, la pièce est « demandée » (ou « reçue, à
+  // contrôler » dès qu'une réponse est arrivée) comme les autres, plus « incomplète » ni comptée « manquante ».
+  if (property && diagnosticsMissing.length > 0) {
+    const asked = diagnosticsMissing.map((item) => {
+      const key = diagnosticAskKey(item);
+      return key ? claims[key] : undefined;
+    });
+    const pieceKey = complementKey(DocumentKind.DIAGNOSTICS, { propertyId: property.id });
+    if (!claims[pieceKey] && asked.every((claim): claim is FicheClaim => !!claim)) {
+      claims[pieceKey] =
+        asked.find((claim) => claim.status === "PROVIDED") ?? [...asked].sort((a, b) => new Date(b.sentAt).getTime() - new Date(a.sentAt).getTime())[0];
+    }
+  }
   const bailClaimKeys = (fields: string[]) =>
     questionsForDataFields("bail", fields, { commercial: isCommercial }).map((qid) => fieldComplementKey(qid, { bailId: lease.id }));
   const propertyClaimKeys = property
