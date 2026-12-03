@@ -181,7 +181,7 @@ const articleExperiences: Record<string, ArticleExperience> = {
     toc: [
       { id: 'illimites', label: 'Validité illimitée' },
       { id: 'temporaires', label: 'Validité temporaire' },
-      { id: 'volatiles', label: 'Validité conditionnelle' },
+      { id: 'volatiles', label: 'Risques, termites et bruit' },
       { id: 'tableau', label: 'Tableau récapitulatif' },
       { id: 'risques', label: 'Risques juridiques' },
     ],
