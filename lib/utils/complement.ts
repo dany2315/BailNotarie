@@ -35,8 +35,29 @@ export const REASON_SENTENCES: Record<ComplementReasonValue, string> = {
   TO_CONFIRM: "Merci de vérifier cette information et de la confirmer.",
 };
 
+/**
+ * Questions dont la réponse change les pièces à demander : installations (diagnostics), époque de construction
+ * (plomb), situation familiale (contrat de mariage, PACS), régime du bien (règlement de copropriété), société
+ * (Kbis), location précédente (justificatifs). Le client y répond avant de voir les pièces.
+ */
+export const DOCUMENT_QUESTIONS: readonly string[] = [
+  "person.family",
+  "company.identity",
+  "property.legalStatus",
+  "property.category",
+  "property.installations",
+  "bail.rentRules",
+];
+
+export function decidesDocuments(question?: string | null) {
+  return !!question && DOCUMENT_QUESTIONS.includes(question);
+}
+
 /** Motif expliqué au client : une information n'est pas « reçue » comme une pièce. */
-export function reasonSentence(reason: ComplementReasonValue, kind: ComplementItemKindValue = "DOCUMENT") {
+export function reasonSentence(reason: ComplementReasonValue, kind: ComplementItemKindValue = "DOCUMENT", question?: string | null) {
+  if (kind === "FIELD" && reason === "MISSING" && decidesDocuments(question)) {
+    return "Commencez par répondre : vos réponses nous disent quels documents vous demander.";
+  }
   if (kind === "FIELD" && reason === "MISSING") return "Cette information manque dans votre dossier.";
   return REASON_SENTENCES[reason];
 }
@@ -83,6 +104,8 @@ export interface ComplementEmailItem {
   note?: string | null;
   /** Pièce (par défaut) ou information. */
   kind?: ComplementItemKindValue;
+  /** Information : la question posée (celles qui décident des pièces passent en premier). */
+  question?: string | null;
 }
 
 export interface ComplementEmailInput {
@@ -114,11 +137,14 @@ export function complementEmailContent(input: ComplementEmailInput) {
     message:
       (input.message ?? "").trim() ||
       (input.reminder ? (hasFields ? REMINDER_COMPLEMENT_FIELDS_MESSAGE : REMINDER_COMPLEMENT_MESSAGE) : defaultComplementMessage(hasFields)),
-    items: input.items.map((item) => ({
-      label: item.label,
-      reason: REASON_LABELS[item.reason],
-      detail: [reasonSentence(item.reason, item.kind), item.note?.trim()].filter(Boolean).join(" "),
-    })),
+    // Les questions qui décident des pièces d'abord : le client y répond, puis envoie ses documents.
+    items: [...input.items]
+      .sort((a, b) => Number(decidesDocuments(b.kind === "FIELD" ? b.question : null)) - Number(decidesDocuments(a.kind === "FIELD" ? a.question : null)))
+      .map((item) => ({
+        label: item.label,
+        reason: REASON_LABELS[item.reason],
+        detail: [reasonSentence(item.reason, item.kind, item.question), item.note?.trim()].filter(Boolean).join(" "),
+      })),
     button: hasFields ? "Compléter mon dossier" : count > 1 ? "Envoyer mes pièces" : "Envoyer ma pièce",
     outro: "Vous pouvez aussi répondre à cet e-mail si vous avez une question.",
   };

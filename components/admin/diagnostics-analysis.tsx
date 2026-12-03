@@ -30,7 +30,7 @@ import { assessDpe } from "@/lib/utils/dpe";
 import { DocumentUploadButton, uploadToStorage, ACCEPT } from "@/components/documents/document-upload-button";
 import { documentKindLabels } from "@/lib/utils/document-labels";
 import { decideDiagnosticItem, requestDiagnosticAnalysis, revokeDiagnosticDecision } from "@/lib/actions/diagnostic-analysis";
-import { displayFileName, type DiagnosticItemView, type ItemOwner, type ItemStatus } from "@/lib/diagnostics/items";
+import { displayFileName, isToFix, type DiagnosticItemView, type ItemOwner, type ItemStatus } from "@/lib/diagnostics/items";
 import type { DiagnosticStateView } from "@/lib/diagnostics/state";
 import type { DiagnosticExtraction } from "@/lib/diagnostics/schema";
 import { cn } from "@/lib/utils";
@@ -339,7 +339,7 @@ function ItemRow({
   const inline = others.filter((action) => action === "upload" || action === "erp");
   const menu = others.filter((action) => action === "conforme" || action === "na");
   // Qui doit agir d'abord (manque, à contrôler), puis le statut : la couleur du numéro et de la valeur.
-  const tone = item.who === "owner" ? "bad" : item.who === "team" ? "warn" : item.status === "na" ? "muted" : "ok";
+  const tone = item.who === "owner" ? (isToFix(item.status) ? "bad" : "muted") : item.who === "team" ? "warn" : item.status === "na" ? "muted" : "ok";
 
   return (
     <li className="grid grid-cols-[22px_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 px-3.5 py-2.5">
@@ -366,9 +366,24 @@ function ItemRow({
               tone === "ok" && "text-green-700",
             )}
           >
-            · {item.who === "owner" ? (item.status === "missing" ? "manquant" : "à remplacer") : item.who === "team" ? "à contrôler" : status.label.toLowerCase()}
+            ·{" "}
+            {item.who === "owner"
+              ? item.status === "missing"
+                ? "manquant"
+                : isToFix(item.status)
+                  ? "à remplacer"
+                  : // Électricité, gaz : exigé ou non selon ce que le propriétaire répondra sur ses installations.
+                    "selon sa réponse"
+              : item.who === "team"
+                ? "à contrôler"
+                : status.label.toLowerCase()}
           </span>
-          {requested && <span className="rounded-full bg-muted px-1.5 py-px text-[11px] font-semibold text-muted-foreground">Déjà demandé</span>}
+          {requested && (
+            <span className="rounded-full bg-muted px-1.5 py-px text-[11px] font-semibold text-muted-foreground">
+              {/* Électricité, gaz : c'est la question qui est posée, pas encore le diagnostic. */}
+              {item.who === "owner" && !isToFix(item.status) ? "Question posée" : "Déjà demandé"}
+            </span>
+          )}
         </span>
         {dpe && (dpe.dpeClass || dpe.dpeDate) && !item.unverified ? (
           <span className="flex flex-col gap-1 text-[14px]">
@@ -532,8 +547,10 @@ export function DiagnosticsPanel({
   const noFiles = state.files.length === 0;
   const { toControl } = state.counts;
   const requestedSet = new Set(requested);
-  const waiting = state.items.filter((item) => item.who === "owner" && requestedSet.has(item.id)).length;
-  const toAsk = state.counts.toAsk - waiting;
+  const waiting = state.items.filter((item) => item.who === "owner" && isToFix(item.status) && requestedSet.has(item.id)).length;
+  // Électricité, gaz : exigés ou non selon la réponse du propriétaire sur ses installations (question posée ou à poser).
+  const byAnswer = state.items.filter((item) => item.who === "owner" && !isToFix(item.status)).length;
+  const toAsk = state.counts.toAsk - waiting - byAnswer;
   // Une seule liste numérotée, comme les données d'une pièce d'identité : d'abord ce qui manque, puis ce qui
   // est à contrôler, puis ce qui est en ordre. La ligne 1 : les réponses du propriétaire (installations).
   const ordered = [...GROUPS.flatMap((group) => state.items.filter((item) => item.who === group.who)), ...state.items.filter((item) => item.who === "done")];
@@ -566,13 +583,14 @@ export function DiagnosticsPanel({
           <span
             className={cn(
               "text-[12.5px] font-semibold",
-              toAsk + toControl + waiting === 0 ? "text-green-700" : toAsk > 0 ? "text-red-700" : toControl > 0 ? "text-amber-800" : "text-muted-foreground",
+              toAsk + toControl + waiting + byAnswer === 0 ? "text-green-700" : toAsk > 0 ? "text-red-700" : toControl > 0 ? "text-amber-800" : "text-muted-foreground",
             )}
           >
-            {toAsk + toControl + waiting === 0
+            {toAsk + toControl + waiting + byAnswer === 0
               ? "✓ Tout est en ordre"
               : [
                   toAsk ? `${toAsk} à demander au propriétaire` : null,
+                  byAnswer ? `${byAnswer} selon sa réponse` : null,
                   waiting ? `${waiting} déjà demandé${waiting > 1 ? "s" : ""}, en attente` : null,
                   toControl ? `${toControl} à contrôler` : null,
                 ]

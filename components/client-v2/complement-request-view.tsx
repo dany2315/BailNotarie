@@ -5,7 +5,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
-import { AlertCircle, Check, CheckCircle2, ExternalLink, FileText, Files, Loader2, Paperclip, Send, UploadCloud, X } from "lucide-react";
+import { AlertCircle, Check, CheckCircle2, ExternalLink, FileText, Files, Loader2, Lock, Paperclip, Send, UploadCloud, X } from "lucide-react";
 import { toast } from "sonner";
 import { OwnerCanvas, MicroLabel, Pill, IconTile, PrimaryAction, Surface } from "./owner-ui";
 import { SubPageBar } from "./owner-tabs";
@@ -17,7 +17,7 @@ import {
   type ClientComplementItem,
   type ClientComplementRequest,
 } from "@/lib/actions/complement-requests";
-import { REASON_LABELS, REASON_SENTENCES, complementCountLabel } from "@/lib/utils/complement";
+import { REASON_LABELS, REASON_SENTENCES, complementCountLabel, decidesDocuments } from "@/lib/utils/complement";
 import { ComplementFieldCard } from "./complement-field-card";
 import { cn } from "@/lib/utils";
 
@@ -46,12 +46,22 @@ export function ComplementRequestView({ request, space }: { request: ClientCompl
   const grouped = diagnostics.length > 1;
   const singles = grouped ? pieces.filter((item) => !item.diagnostic) : pieces;
   const groupReady = grouped && diagnostics.some(hasFile);
-  // Le groupe compte pour un seul élément : un seul geste à faire.
-  const total = fields.length + singles.length + (grouped ? 1 : 0);
-  const done = singles.filter(hasFile).length + (groupReady ? 1 : 0) + fields.filter((item) => item.status === "PROVIDED").length;
+  const answered = (item: ClientComplementItem) => item.status === "PROVIDED" || item.status === "ACCEPTED";
+  // Compté comme le titre (« 4 pièces et 1 information ») : un fichier de diagnostics couvre tout le groupe.
+  const total = fields.length + pieces.length;
+  const done = fields.filter(answered).length + singles.filter(hasFile).length + (groupReady ? diagnostics.length : 0);
   const left = total - done;
   const open = request.status === "OPEN";
+  // Une réponse peut changer les pièces (électricité de plus de 15 ans → diagnostic électricité) : d'abord les
+  // réponses, puis les documents. Les documents restent fermés tant qu'une de ces questions attend sa réponse
+  // (sauf si le client a déjà déposé un fichier : on ne lui cache rien de ce qu'il a fait).
+  const staged = pieces.length > 0 && fields.some((item) => decidesDocuments(item.question?.id));
+  const locked = staged && fields.some((item) => decidesDocuments(item.question?.id) && !answered(item)) && !pieces.some(hasFile);
+  const addedByAnswers = pieces.filter((item) => item.automatic && !hasFile(item));
   const what = complementCountLabel([...fields.map(() => ({ kind: "FIELD" as const })), ...pieces.map(() => ({ kind: "DOCUMENT" as const }))]);
+  const heading = locked
+    ? `${fields.length} question${fields.length > 1 ? "s" : ""}, puis vos documents`
+    : `${what} ${fields.length > 0 ? "à compléter" : "à nous envoyer"}`;
   // Le dossier sous la forme du formulaire : les informations se remplissent avec les mêmes règles.
   const form = useForm({ defaultValues: request.form?.values ?? {} });
 
@@ -74,7 +84,7 @@ export function ComplementRequestView({ request, space }: { request: ClientCompl
           <header className="mb-6 mt-5">
             <MicroLabel>{kicker}</MicroLabel>
             <h1 className="lp-title mt-1.5 text-[24px] font-bold leading-tight text-slate-900 sm:text-[28px]">
-              {open ? `${what} ${fields.length > 0 ? "à compléter" : "à nous envoyer"}` : "Merci, c'est bien reçu"}
+              {open ? heading : "Merci, c'est bien reçu"}
             </h1>
             <p className="mt-1.5 truncate text-[13px] text-slate-500">{title === request.address ? request.address : `${title} · ${request.address}`}</p>
           </header>
@@ -117,17 +127,21 @@ export function ComplementRequestView({ request, space }: { request: ClientCompl
                 <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-200/80">
                   <div
                     className="h-full rounded-full bg-gradient-to-r from-[#5b85f7] to-[#3563e9] transition-[width] duration-500"
-                    style={{ width: `${total ? (done / total) * 100 : 0}%` }}
+                    style={{ width: `${locked ? (fields.filter(answered).length / fields.length) * 50 : total ? (done / total) * 100 : 0}%` }}
                   />
                 </div>
                 <span className="shrink-0 text-[12.5px] font-semibold tabular-nums text-slate-500">
-                  {done} / {total} prêt{done > 1 ? "s" : ""}
+                  {locked ? "Étape 1 sur 2 · vos réponses" : `${done} / ${total} prêt${done > 1 ? "s" : ""}`}
                 </span>
               </div>
 
               {fields.length > 0 && request.form && (
                 <section className="flex flex-col gap-3">
-                  {pieces.length > 0 && <SectionTitle>Informations à compléter</SectionTitle>}
+                  {staged ? (
+                    <SectionTitle>1 · Vos réponses</SectionTitle>
+                  ) : (
+                    pieces.length > 0 && <SectionTitle>Informations à compléter</SectionTitle>
+                  )}
                   <ul className="flex flex-col gap-3">
                     {fields.map((item) => (
                       <ComplementFieldCard key={item.id} item={item} form={form} ctx={request.form!.ctx} disabled={submitting} />
@@ -136,9 +150,31 @@ export function ComplementRequestView({ request, space }: { request: ClientCompl
                 </section>
               )}
 
-              {pieces.length > 0 && (
+              {pieces.length > 0 && locked && (
                 <section className="flex flex-col gap-3">
-                  {fields.length > 0 && <SectionTitle>Pièces à envoyer</SectionTitle>}
+                  <SectionTitle>2 · Vos documents</SectionTitle>
+                  <Surface tone="plain" className="flex items-start gap-3 px-4 py-4 sm:px-5">
+                    <IconTile icon={Lock} tone="slate" />
+                    <div className="min-w-0">
+                      <p className="text-[14.5px] font-semibold text-slate-900">Juste après vos réponses</p>
+                      <p className="mt-1 text-[13px] leading-relaxed text-slate-500">
+                        Répondez d&apos;abord {fields.length > 1 ? "aux questions" : "à la question"} ci-dessus : la liste des documents à nous envoyer
+                        s&apos;affiche ici, adaptée à vos réponses.
+                      </p>
+                    </div>
+                  </Surface>
+                </section>
+              )}
+
+              {pieces.length > 0 && !locked && (
+                <section className="flex flex-col gap-3">
+                  {fields.length > 0 && <SectionTitle>{staged ? "2 · Vos documents" : "Pièces à envoyer"}</SectionTitle>}
+                  {addedByAnswers.length > 0 && (
+                    <p className="-mt-1 px-1 text-[13px] leading-relaxed text-slate-600">
+                      Suite à vos réponses, nous avons aussi besoin de :{" "}
+                      <span className="font-semibold text-slate-800">{addedByAnswers.map((item) => item.label).join(", ")}</span>.
+                    </p>
+                  )}
                   {grouped && <DiagnosticsCard items={diagnostics} disabled={submitting} />}
                   {singles.length > 0 && (
                     <ul className="flex flex-col gap-3">
@@ -152,7 +188,9 @@ export function ComplementRequestView({ request, space }: { request: ClientCompl
 
               <Surface tone="plain" className="mt-1 flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                 <p className={cn("text-[13px]", left > 0 ? "text-slate-500" : "font-semibold text-emerald-700")}>
-                  {left > 0
+                  {locked
+                    ? `Répondez d'abord ${fields.length > 1 ? "aux questions" : "à la question"}, puis ajoutez vos documents.`
+                    : left > 0
                     ? `Encore ${left} élément${left > 1 ? "s" : ""} avant l'envoi.`
                     : fromNotary
                       ? "Tout est prêt : envoyez votre réponse au notaire."
@@ -269,6 +307,7 @@ function DiagnosticsCard({ items, disabled }: { items: ClientComplementItem[]; d
                 <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", added ? "bg-emerald-500" : problem ? "bg-amber-500" : "bg-slate-300")} />
                 <span className="text-[13px] font-medium text-slate-800">{item.label}</span>
                 {problem && !added && <Pill tone="amber">{REASON_LABELS[item.reason]}</Pill>}
+                {!problem && !added && item.automatic && <Pill tone="blue">Suite à votre réponse</Pill>}
               </div>
               {!added && (problem || item.note) && (
                 <p className="mt-0.5 pl-3.5 text-[12.5px] leading-snug text-slate-500">

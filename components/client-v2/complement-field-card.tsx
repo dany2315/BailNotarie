@@ -173,7 +173,7 @@ export function ComplementFieldCard({
             </div>
             {!answered && (
               <p className="mt-1 text-[13px] leading-relaxed text-slate-500">
-                {reasonSentence(item.reason, "FIELD")}
+                {reasonSentence(item.reason, "FIELD", item.question?.id)}
                 {item.note ? <span className="text-slate-700"> {item.note}</span> : null}
               </p>
             )}

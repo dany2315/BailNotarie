@@ -487,6 +487,7 @@ export async function getComplementComposer(data: unknown): Promise<{ success: t
               reason: item.reason as ComplementReasonValue,
               note: item.note,
               kind: item.kind as ComplementItemKindValue,
+              question: item.fieldKey,
             })),
           }
         : null,
@@ -654,6 +655,7 @@ async function sendRequestEmail(requestId: string, reminder: boolean, customMess
       reason: item.reason as ComplementReasonValue,
       note: item.note,
       kind: item.kind as ComplementItemKindValue,
+      question: item.fieldKey,
     })),
     reminder,
     actionUrl: `${BASE_URL()}${complementRequestPath(request.id)}`,
@@ -973,6 +975,7 @@ export async function getComplementReminderPreview(requestId: string): Promise<{
         reason: item.reason as ComplementReasonValue,
         note: item.note,
         kind: item.kind as ComplementItemKindValue,
+        question: item.fieldKey,
       })),
     },
   };
