@@ -8,7 +8,7 @@ import { ComplementComposer } from "@/components/complements/complement-composer
 import { basketPreselect, type BasketEntry } from "@/components/complements/complement-basket";
 import { CheckList } from "@/components/admin/check-list";
 import { ComplementItemReview } from "@/components/complements/complement-requests-panel";
-import type { StaffComplementItem } from "@/lib/actions/complement-requests";
+import { getMissingFieldAsks, type MissingFieldAsk, type StaffComplementItem } from "@/lib/actions/complement-requests";
 import { REASON_LABELS, type ComplementReasonValue } from "@/lib/utils/complement";
 import { cn } from "@/lib/utils";
 import { RemindRequestButton, Since } from "./fiche-context";
@@ -224,6 +224,7 @@ export function GuidedReview({
           finish={finish}
           audience={audience}
           diagnosticAsks={diagnosticAsks}
+          bailId={bailId}
         />
       )}
     </StepSheet>
@@ -331,7 +332,7 @@ function StepSheet({
 }
 
 /** Une chose à demander à une personne : pièce mise de côté, pièce manquante ou diagnostic. */
-type AskLine = { key: string; label: string; detail: string; entry: BasketEntry };
+type AskLine = { key: string; label: string; detail: string; entry: BasketEntry; info?: boolean };
 
 /**
  * Fin du parcours, par personne : ce qu'elle doit déjà envoyer (à relancer), ce qu'on va lui demander (coché
@@ -347,6 +348,7 @@ function EndStep({
   finish = { title: "Transmettre au notaire", hint: "Le bouton s'active quand tout est vérifié et qu'il ne manque rien." },
   audience = "equipe",
   diagnosticAsks = [],
+  bailId: dossierId,
 }: {
   items: GuidedItem[];
   basket: BasketEntry[];
@@ -357,12 +359,27 @@ function EndStep({
   finish?: { title: string; hint: string };
   audience?: "equipe" | "notaire";
   diagnosticAsks?: DiagnosticAsk[];
+  bailId?: string;
 }) {
   // Décochés par l'équipe, et déjà partis dans une demande : plus proposés.
   const [unchecked, setUnchecked] = React.useState<Set<string>>(() => new Set());
   const [sent, setSent] = React.useState<Set<string>>(() => new Set());
   const [composer, setComposer] = React.useState<"OWNER" | "TENANT" | null>(null);
-  const bailId = items.find((i) => i.group.complement)?.group.complement?.bailId;
+  const bailId = items.find((i) => i.group.complement)?.group.complement?.bailId ?? dossierId;
+  // Informations manquantes (mêmes règles que la fenêtre « Demander ») : relues à chaque arrivée sur cette étape,
+  // donc aussi celles qu'une modification faite pendant la vérification vient de rendre obligatoires.
+  const [fieldAsks, setFieldAsks] = React.useState<Record<"OWNER" | "TENANT", MissingFieldAsk[]> | null>(null);
+  const [fieldsRun, setFieldsRun] = React.useState(0);
+  React.useEffect(() => {
+    if (!bailId) return;
+    let cancelled = false;
+    getMissingFieldAsks(bailId).then((result) => {
+      if (!cancelled && result.success) setFieldAsks(result.data);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [bailId, fieldsRun]);
 
   const verified = items.filter((i) => i.info.state === "ok").length;
   const toCheck = items.filter((i) => (i.info.state === "todo" || i.info.state === "received") && !basket.some((b) => b.key === i.info.requestKey)).length;
@@ -370,13 +387,17 @@ function EndStep({
   const linesFor = (target: "OWNER" | "TENANT"): AskLine[] => {
     const lines: AskLine[] = basket
       .filter((b) => b.target === target)
-      .map((b) => ({ key: b.key, label: b.label, detail: [b.itemId ? "à refaire" : null, REASON_LABELS[b.reason].toLowerCase(), b.note ? `« ${b.note} »` : ""].filter(Boolean).join(" · "), entry: b }));
+      .map((b) => ({ key: b.key, label: b.label, detail: [b.itemId ? "à refaire" : null, REASON_LABELS[b.reason].toLowerCase(), b.note ? `« ${b.note} »` : ""].filter(Boolean).join(" · "), entry: b, info: b.type === "FIELD" }));
     for (const m of items) {
       const key = m.info.requestKey;
       // Diagnostics incomplets : chaque diagnostic manquant part déjà, nommé, avec les diagnostics à demander.
       if (m.info.state !== "missing" || m.info.row.incomplete || !key || m.group.complement?.target !== target || lines.some((l) => l.key === key)) continue;
       const label = `${m.info.label}${m.info.owner ? ` · ${m.info.owner}` : ""}`;
       lines.push({ key, label, detail: "manquante", entry: { key, target, label, reason: "MISSING", note: "" } });
+    }
+    for (const ask of fieldAsks?.[target] ?? []) {
+      if (lines.some((l) => l.key === ask.key)) continue;
+      lines.push({ key: ask.key, label: ask.label, detail: ask.detail, entry: { key: ask.key, target, label: ask.label, reason: "MISSING", note: "" }, info: true });
     }
     if (target === "OWNER") {
       for (const d of diagnosticAsks) {
@@ -393,7 +414,7 @@ function EndStep({
 
   // Personnes à qui on peut écrire, et celles dont on attend déjà quelque chose.
   const targets = (["OWNER", "TENANT"] as const).filter(
-    (target) => items.some((i) => i.group.complement?.target === target) || relances.some((r) => r.target === target),
+    (target) => items.some((i) => i.group.complement?.target === target) || relances.some((r) => r.target === target) || (fieldAsks?.[target].length ?? 0) > 0,
   );
   const nameOf = (target: "OWNER" | "TENANT") => items.find((i) => i.group.complement?.target === target)?.group.name;
   const toAsk = targets.reduce((n, t) => n + entriesFor(t).length, 0);
@@ -426,7 +447,7 @@ function EndStep({
         const entries = entriesFor(target);
         const waiting = relances.filter((r) => r.target === target);
         const name = nameOf(target);
-        const canAsk = items.some((i) => i.group.complement?.target === target);
+        const canAsk = items.some((i) => i.group.complement?.target === target) || (fieldAsks?.[target].length ?? 0) > 0;
         const idle = lines.length === 0 && waiting.length === 0;
         return (
           <section key={target} className="flex flex-col gap-3 rounded-xl border bg-card p-4">
@@ -458,26 +479,41 @@ function EndStep({
             )}
 
             {lines.length > 0 && (
-              <div className="flex flex-col gap-1.5">
+              <div className="flex flex-col gap-2">
                 <p className="text-[12.5px] font-medium text-muted-foreground">À lui demander</p>
-                <ul className="flex flex-col gap-0.5">
-                  {lines.map((line) => (
-                    <li key={line.key}>
-                      <label className="flex cursor-pointer items-start gap-2.5 rounded-md px-1 py-1 text-[14px] hover:bg-muted/60">
-                        <input
-                          type="checkbox"
-                          className="mt-[3px] size-4 shrink-0 accent-primary"
-                          checked={!unchecked.has(line.key)}
-                          onChange={(event) => toggle(line.key, event.target.checked)}
-                        />
-                        <span className="min-w-0">
-                          <span className="font-medium">{line.label}</span>
-                          <span className="text-muted-foreground"> · {line.detail}</span>
-                        </span>
-                      </label>
-                    </li>
+                {/* Pièces, puis informations : tout part dans la même demande. */}
+                {[
+                  { title: "Pièces", list: lines.filter((line) => !line.info) },
+                  { title: "Informations", list: lines.filter((line) => line.info) },
+                ]
+                  .filter((group) => group.list.length > 0)
+                  .map((group, _, groups) => (
+                    <div key={group.title} className="flex flex-col gap-0.5">
+                      {groups.length > 1 && (
+                        <p className="px-1 text-[11.5px] font-semibold uppercase tracking-[0.06em] text-muted-foreground/80">
+                          {group.title} · {group.list.length}
+                        </p>
+                      )}
+                      <ul className="flex flex-col gap-0.5">
+                        {group.list.map((line) => (
+                          <li key={line.key}>
+                            <label className="flex cursor-pointer items-start gap-2.5 rounded-md px-1 py-1 text-[14px] hover:bg-muted/60">
+                              <input
+                                type="checkbox"
+                                className="mt-[3px] size-4 shrink-0 accent-primary"
+                                checked={!unchecked.has(line.key)}
+                                onChange={(event) => toggle(line.key, event.target.checked)}
+                              />
+                              <span className="flex min-w-0 flex-col">
+                                <span className="font-medium leading-snug">{line.label}</span>
+                                <span className="text-[12.5px] leading-snug text-muted-foreground">{line.detail}</span>
+                              </span>
+                            </label>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
                   ))}
-                </ul>
               </div>
             )}
 
@@ -526,6 +562,7 @@ function EndStep({
             setBasket((current) => current.filter((b) => !keys.includes(b.key)));
             setSent((current) => new Set([...current, ...keys]));
             setComposer(null);
+            setFieldsRun((n) => n + 1);
           }}
         />
       )}
