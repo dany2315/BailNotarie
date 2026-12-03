@@ -1082,13 +1082,22 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
       });
     }
   }
+  // Sans locataire, la date de prise d'effet et le jour de paiement sont vides : ils se saisissent en
+  // l'ajoutant (même fenêtre, côté équipe comme côté propriétaire). Ils vont avec « Ajouter le locataire ».
+  const TENANT_DATE_NAMES: Record<string, string> = { effectiveDate: "date de prise d'effet", paymentDay: "jour de paiement" };
+  const datesWithTenant = !tenant && !pastVerification ? Object.keys(TENANT_DATE_NAMES).filter((field) => bailMissing.has(field)) : [];
   if (!tenant && !pastVerification) {
+    const ARTICLE: Record<string, string> = { effectiveDate: "la", paymentDay: "le" };
+    const dateNames = datesWithTenant.map((field) => `${ARTICLE[field]} ${TENANT_DATE_NAMES[field]}`);
     todoRows.push({
       key: "locataire",
       group: "you",
       icon: <UserPlus className="size-4" />,
       title: "Ajouter le locataire",
-      meta: "Sans lui, le dossier ne peut pas avancer",
+      meta:
+        dateNames.length > 0
+          ? `Avec ${dateNames.join(" et ")} du bail · sans lui, le dossier ne peut pas avancer`
+          : "Sans lui, le dossier ne peut pas avancer",
       action: <TenantCreateButton bailId={lease.id} variant="outline" className="h-9" />,
     });
   }
@@ -1320,14 +1329,14 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
     // du bail…) et les règles qui bloquent. Une ligne, un lien vers la première section concernée.
     // Conditions du bail manquantes, nommées (ce qu'on ne peut pas demander tant que le locataire n'est pas là,
     // par exemple la date de prise d'effet).
-    const BAIL_FIELD_NAMES: Record<string, string> = { effectiveDate: "date de prise d'effet", paymentDay: "jour de paiement" };
+    // Sans locataire, ses dates sont dans « Ajouter le locataire » : pas répétées ici.
     const notAskedBailKeys = new Set(notAsked(bailStates).map((st) => st.key));
     const bailMissingNames = bailPoints
       .filter((point) => notAskedBailKeys.has(point.key))
       .flatMap((point) =>
         (((point as { rows?: unknown }).rows ?? []) as Array<{ label: string; missing?: boolean; edit?: string }>)
-          .filter((row) => row.missing)
-          .map((row) => (row.edit && BAIL_FIELD_NAMES[row.edit]) || row.label.charAt(0).toLowerCase() + row.label.slice(1)),
+          .filter((row) => row.missing && !(row.edit && datesWithTenant.includes(row.edit)))
+          .map((row) => (row.edit && TENANT_DATE_NAMES[row.edit]) || row.label.charAt(0).toLowerCase() + row.label.slice(1)),
       );
     const rulesMissing = summarize(rulesStates.filter((st) => !movedRuleKeys.has(st.key))).missing;
     const countPart = (n: number, what: string) => (n ? `${n} ${what}` : null);
