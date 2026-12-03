@@ -15,6 +15,7 @@ export const sendNotificationEmail = inngest.createFunction(
           userName: event.data.userName,
           notificationMessage: event.data.notificationMessage,
           interfaceUrl: event.data.interfaceUrl,
+          ...(event.data.details ?? {}),
         }),
       });
 

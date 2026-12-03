@@ -54,7 +54,15 @@ export function PieceStateChip({ info, className }: { info: PieceInfo; className
         : state === "received"
           ? "● Reçue · à contrôler"
           : state === "sent"
-            ? `⏳ ${claim?.origin === "NOTAIRE" ? "Demandée par le notaire" : info.row.documents.length > 0 ? "Redemandée" : "Demandée"} le ${day(claim?.sentAt)}`
+            ? `⏳ ${
+                claim?.origin === "NOTAIRE"
+                  ? "Demandée par le notaire"
+                  : info.row.incomplete
+                    ? "Complément demandé"
+                    : info.row.documents.length > 0
+                      ? "Redemandée"
+                      : "Demandée"
+              } le ${day(claim?.sentAt)}`
             : state === "plain"
               ? "Déposée"
               : "À vérifier";

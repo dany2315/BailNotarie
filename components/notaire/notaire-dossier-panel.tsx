@@ -281,9 +281,9 @@ export function NotaireDossierPanel({
                 canArchive
                 teamReadOnly
                 sentLabel={(request) => {
-                  if (request.origin === "TEAM") return `Envoyée par l'équipe le ${dayFr(request.createdAt)}`;
+                  if (request.origin === "TEAM") return `Demandée par l'équipe le ${dayFr(request.createdAt)}${request.submittedAt ? "" : " · pas encore de réponse"}`;
                   const mine = reminders[request.target as Target];
-                  return `Envoyée le ${dayFr(request.createdAt)}${mine.count > 0 && mine.lastAt ? `, vous l'avez relancé ${mine.count} fois (dernière le ${dayFr(mine.lastAt)})` : ""}`;
+                  return `Demandée le ${dayFr(request.createdAt)}${mine.count > 0 && mine.lastAt ? `, vous l'avez relancé ${mine.count} fois (dernière le ${dayFr(mine.lastAt)})` : ""}`;
                 }}
               />
             ) : (

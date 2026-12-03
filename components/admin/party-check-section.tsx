@@ -452,6 +452,24 @@ export function buildPartyPoints(
 }
 
 /**
+ * Données manquantes déjà demandées au client : chaque champ manquant du groupe a sa question dans une demande
+ * en cours (attendue ou reçue, pas encore acceptée). Pour l'équipe, elles ne sont plus « à faire » mais attendues.
+ */
+export function askedGroupKeys(data: PartyPoints, activeKeys: Set<string>, commercial = false): Set<string> {
+  const out = new Set<string>();
+  for (const g of data.groups) {
+    if (g.missing.length === 0) continue;
+    const target = g.editor.entity === "person" ? { personId: g.editor.id } : { entrepriseId: g.editor.id };
+    const covered = g.missing.every((field) => {
+      const keys = questionsForDataFields(g.editor.entity, [field], { commercial, primaryPerson: g.primary }).map((qid) => fieldComplementKey(qid, target));
+      return keys.length > 0 && keys.every((key) => activeKeys.has(key));
+    });
+    if (covered) out.add(g.key);
+  }
+  return out;
+}
+
+/**
  * Bloc « Propriétaire » ou « Locataire » de la fiche dossier, comme la
  * maquette : un point par donnée, « Valider » / « ✓ Vérifié », « Tout valider ».
  */
@@ -470,7 +488,10 @@ export function PartyCheckSection({
   number,
   hidePieces = false,
   dataLocked = locked,
+  askedPointKeys,
 }: {
+  /** Points déjà demandés au client (voir askedGroupKeys) : suivis dans la demande, plus « manquants » ici. */
+  askedPointKeys?: Set<string>;
   /** Fiche dossier : modifications des données bloquées (par défaut comme la validation). */
   dataLocked?: boolean;
   id: string;
@@ -525,9 +546,15 @@ export function PartyCheckSection({
   // Ce qui se vérifie dans cette section : ni les pièces, ni les données qu'une pièce prouve (vérifiées avec elle).
   const provenKeys = new Set(data.groups.filter((g) => g.missing.length === 0 && proofRowFor(data, g)).map((g) => g.key));
   const docKeySet = new Set(Object.values(data.docKeys));
-  const sectionPoints = hidePieces ? data.points.filter((pt) => !docKeySet.has(pt.key) && !provenKeys.has(pt.key)) : data.points;
+  // Déjà demandé au client : suivi dans la demande (« demandé le… », « reçu… »), plus compté comme manquant ici.
+  const askedKeys = new Set(data.groups.filter((g) => askedPointKeys?.has(g.key)).map((g) => g.key));
+  const sectionPoints = (hidePieces ? data.points.filter((pt) => !docKeySet.has(pt.key) && !provenKeys.has(pt.key)) : data.points).filter(
+    (pt) => !askedKeys.has(pt.key),
+  );
   const summary = summarize(withVerified(sectionPoints, verifiedKeys, locked));
   const chip = summaryChip(summary);
+  const askedChip =
+    summary.missing === 0 && askedKeys.size > 0 ? <StateChip tone="neutral">{askedKeys.size > 1 ? `${askedKeys.size} demandés au client` : "Demandé au client"}</StateChip> : null;
   const isVerified = (key: string) => isPointVerified(verifiedKeys, key, locked);
   const persons: any[] = party.persons || [];
 
@@ -550,6 +577,7 @@ export function PartyCheckSection({
         actions={
           <>
             {summary.missing > 0 && <StateChip tone="missing">{chip.label}</StateChip>}
+            {askedChip}
             {complement && !dataLocked && (
               <ComplementRequestButton bailId={complement.bailId} target={complement.target} label="Demander" icon={<MessageSquarePlus className="size-4" />} />
             )}
@@ -601,7 +629,7 @@ export function PartyCheckSection({
               actions={
                 !dataLocked && (
                   <>
-                    {missing && complement && (
+                    {missing && complement && !askedKeys.has(g.key) && (
                       <AskFieldsButton
                         bailId={complement.bailId}
                         target={complement.target}
@@ -651,6 +679,7 @@ export function PartyCheckSection({
         hidePieces ? (
           <>
             {summary.missing > 0 && <StateChip tone="missing">{chip.label}</StateChip>}
+            {askedChip}
             {complement && !locked && (
               <ComplementRequestButton
                 bailId={complement.bailId}

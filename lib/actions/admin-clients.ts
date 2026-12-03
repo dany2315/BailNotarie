@@ -7,6 +7,7 @@ import { computeClientMissingData } from "@/lib/utils/completion-status";
 import { describeMissingItems } from "@/lib/utils/missing-items";
 import { formatPhone } from "@/lib/utils/phone-format";
 import { getStage, isActiveStage } from "@/lib/utils/bail-stage";
+import { SENT_DOCUMENTS } from "@/lib/complements/sent";
 
 export interface ClientListRow {
   id: string;
@@ -41,9 +42,9 @@ export async function getClientsList(): Promise<ClientListRow[]> {
   const clients = await prisma.client.findMany({
     orderBy: { updatedAt: "desc" },
     include: {
-      persons: { orderBy: { isPrimary: "desc" }, include: { documents: { select: { kind: true } } } },
-      entreprise: { include: { documents: { select: { kind: true } } } },
-      documents: { select: { kind: true } },
+      persons: { orderBy: { isPrimary: "desc" }, include: { documents: { where: SENT_DOCUMENTS, select: { kind: true } } } },
+      entreprise: { include: { documents: { where: SENT_DOCUMENTS, select: { kind: true } } } },
+      documents: { where: SENT_DOCUMENTS, select: { kind: true } },
       bails: {
         select: {
           id: true,

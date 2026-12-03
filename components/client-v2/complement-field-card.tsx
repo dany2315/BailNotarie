@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Controller, useWatch } from "react-hook-form";
-import { AlertCircle, Check, CheckCircle2, Loader2, PencilLine, TextCursorInput } from "lucide-react";
+import { AlertCircle, ArrowRight, Check, CheckCircle2, Loader2, PencilLine, TextCursorInput } from "lucide-react";
 import { toast } from "sonner";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
@@ -204,8 +204,8 @@ export function ComplementFieldCard({
                 </button>
               )}
               <PrimaryAction onClick={save} disabled={busy} className="h-11 w-full sm:w-auto">
-                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-                Enregistrer
+                Continuer
+                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
               </PrimaryAction>
             </div>
           </div>

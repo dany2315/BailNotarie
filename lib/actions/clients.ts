@@ -53,6 +53,8 @@ import { isBailPaidById } from "@/lib/payments/paid-check";
 import { DATES_REQUIRED_WITH_TENANT, assertEffectiveDateNotPast, assertPaymentDay, missingTenantDates } from "@/lib/bail/dates";
 import { computeBailEndDate } from "@/lib/utils/bail-duration";
 import { birthDateIssue, regimeIfMarried } from "@/lib/utils/person-checks";
+import { SENT_DOCUMENTS } from "@/lib/complements/sent";
+import { diagnosticsDigest, ensureDiagnosticsRead } from "@/lib/diagnostics/run";
 
 // Créer un client basique (email uniquement) et envoyer un email avec formulaire
 export async function createBasicClient(data: unknown) {
@@ -1467,12 +1469,29 @@ export async function submitOwnerForm(data: unknown, paymentIntentId?: string) {
       }
 
       if (ownerIntakeLinkId) {
+        // Un e-mail court : quel dossier, qui a envoyé. Avec des diagnostics, il attend leur lecture
+        // pour en donner le résultat (un seul e-mail, plus de « Diagnostics à régler » à part).
+        const clientName = (clientData ? getClientDisplayName(clientData as any) : "") || "Le propriétaire";
+        const address = property?.fullAddress || property?.label || null;
+        let diagnostics: string | null = null;
+        if (property) {
+          await ensureDiagnosticsRead(property.id);
+          diagnostics = await diagnosticsDigest(property.id);
+        }
         await createNotificationForAllUsers(
           NotificationType.INTAKE_SUBMITTED,
           "INTAKE",
           ownerIntakeLinkId,
           null,
-          { intakeTarget: "OWNER"}
+          { intakeTarget: "OWNER", clientName, propertyLabel: address, diagnostics },
+          {
+            facts: [
+              ["Dossier", address || "—"],
+              ["Envoyé par", `${clientName} (propriétaire)`],
+              ...(diagnostics ? [["Diagnostics", diagnostics] as [string, string]] : []),
+            ],
+            actionLabel: "Voir le formulaire",
+          }
         );
       }
     } catch (error: any) {
@@ -1760,12 +1779,12 @@ export async function submitTenantForm(data: unknown) {
     where: { id: validated.clientId },
     include: {
       persons: {
-        include: { documents: { select: { kind: true } } },
+        include: { documents: { where: SENT_DOCUMENTS, select: { kind: true } } },
       },
       entreprise: {
-        include: { documents: { select: { kind: true } } },
+        include: { documents: { where: SENT_DOCUMENTS, select: { kind: true } } },
       },
-      documents: { select: { kind: true } },
+      documents: { where: SENT_DOCUMENTS, select: { kind: true } },
     },
   });
 
@@ -1981,12 +2000,22 @@ export async function submitTenantForm(data: unknown) {
       }
 
       if (updatedIntakeLinkId) {
+        // Un e-mail court : quel dossier, qui a envoyé.
+        const clientName = (clientData ? getClientDisplayName(clientData as any) : "") || "Le locataire";
+        const address = intakeLink.bail?.property?.fullAddress || intakeLink.property?.fullAddress || null;
         await createNotificationForAllUsers(
           NotificationType.INTAKE_SUBMITTED,
           "INTAKE",
           updatedIntakeLinkId,
           null,
-          { intakeTarget: "TENANT"}
+          { intakeTarget: "TENANT", clientName, propertyLabel: address },
+          {
+            facts: [
+              ["Dossier", address || "—"],
+              ["Envoyé par", `${clientName} (locataire)`],
+            ],
+            actionLabel: "Voir le formulaire",
+          }
         );
       }
     } catch (error: any) {
@@ -2667,15 +2696,15 @@ export async function getClient(id: string) {
       persons: { 
         orderBy: { isPrimary: 'desc' },
         include: {
-          documents: { orderBy: { createdAt: "desc" } },
+          documents: { where: SENT_DOCUMENTS, orderBy: { createdAt: "desc" } },
         },
       },
       entreprise: {
         include: {
-          documents: { orderBy: { createdAt: "desc" } },
+          documents: { where: SENT_DOCUMENTS, orderBy: { createdAt: "desc" } },
         },
       },
-      documents: { orderBy: { createdAt: "desc" } },
+      documents: { where: SENT_DOCUMENTS, orderBy: { createdAt: "desc" } },
       bails: {
         include: {
           property: {
@@ -2693,12 +2722,12 @@ export async function getClient(id: string) {
               profilType: true,
               persons: {
                 include: {
-                  documents: { orderBy: { createdAt: "desc" } },
+                  documents: { where: SENT_DOCUMENTS, orderBy: { createdAt: "desc" } },
                 },
               },
               entreprise: {
                 include: {
-                  documents: { orderBy: { createdAt: "desc" } },
+                  documents: { where: SENT_DOCUMENTS, orderBy: { createdAt: "desc" } },
                 },
               },
             },
@@ -2723,6 +2752,7 @@ export async function getClient(id: string) {
                       email: true,
                       isPrimary: true,
                       documents: {
+                        where: SENT_DOCUMENTS,
                         orderBy: { createdAt: "desc" },
                       },
                     },
@@ -2734,6 +2764,7 @@ export async function getClient(id: string) {
                       name: true,
                       email: true,
                       documents: {
+                        where: SENT_DOCUMENTS,
                         orderBy: { createdAt: "desc" },
                       },
                     },

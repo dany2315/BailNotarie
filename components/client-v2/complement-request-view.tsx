@@ -186,23 +186,31 @@ export function ComplementRequestView({ request, space }: { request: ClientCompl
                 </section>
               )}
 
-              <Surface tone="plain" className="mt-1 flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-                <p className={cn("text-[13px]", left > 0 ? "text-slate-500" : "font-semibold text-emerald-700")}>
-                  {locked
-                    ? `Répondez d'abord ${fields.length > 1 ? "aux questions" : "à la question"}, puis ajoutez vos documents.`
-                    : left > 0
-                    ? `Encore ${left} élément${left > 1 ? "s" : ""} avant l'envoi.`
-                    : fromNotary
-                      ? "Tout est prêt : envoyez votre réponse au notaire."
-                      : fields.length > 0
-                      ? "Tout est prêt : envoyez votre réponse à notre équipe."
-                      : "Tout est prêt : envoyez vos pièces à notre équipe."}
-                </p>
-                <PrimaryAction onClick={submit} disabled={left > 0 || submitting} className="h-11 w-full sm:w-auto">
-                  {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                  {fromNotary ? "Envoyer au notaire" : "Envoyer à l'équipe"}
-                </PrimaryAction>
-              </Surface>
+              {/* Toujours à portée de main : fixée en bas de l'écran (au-dessus de la barre d'onglets sur mobile),
+                  pour qu'on ne quitte pas la page en croyant que déposer les fichiers suffit. */}
+              {/* bottom-0 suffit : la zone de défilement garde déjà la place de la barre d'onglets (pb-[76px]). */}
+              <div className="sticky bottom-0 z-30 -mx-1 mt-1 pb-3">
+                <div
+                  className={cn(
+                    "flex items-center gap-3 rounded-2xl border px-4 py-3 shadow-[0_-6px_24px_-12px_rgba(15,23,42,0.25)] backdrop-blur-xl sm:px-5",
+                    left > 0 || locked ? "border-slate-200 bg-white/95" : "border-emerald-200 bg-emerald-50/95",
+                  )}
+                >
+                  <p className={cn("min-w-0 flex-1 text-[13px] leading-snug", left > 0 || locked ? "text-slate-500" : "font-semibold text-emerald-800")}>
+                    {locked
+                      ? `Répondez d'abord ${fields.length > 1 ? "aux questions" : "à la question"}, puis ajoutez vos documents.`
+                      : left > 0
+                      ? `Encore ${left} élément${left > 1 ? "s" : ""} avant l'envoi.`
+                      : fromNotary
+                        ? "Tout est prêt : il ne reste qu'à envoyer au notaire."
+                        : "Tout est prêt : il ne reste qu'à envoyer."}
+                  </p>
+                  <PrimaryAction onClick={submit} disabled={left > 0 || submitting} className="h-11 shrink-0">
+                    {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                    {fromNotary ? "Envoyer au notaire" : "Envoyer à l'équipe"}
+                  </PrimaryAction>
+                </div>
+              </div>
             </div>
           )}
         </div>

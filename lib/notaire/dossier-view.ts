@@ -16,6 +16,7 @@ import { registryNotes } from "@/lib/utils/company-registry";
 import { FURNITURE_KEYS, isFurnishedBail } from "@/lib/rules/dossier-rules";
 import { formatPhone } from "@/lib/utils/phone-format";
 import { notaireReview, type NotaireReview } from "@/lib/notaire/review";
+import { SENT_DOCUMENTS } from "@/lib/complements/sent";
 
 /* -------------------------------------------------------------------------- */
 /*                                   Modèle                                   */
@@ -133,17 +134,17 @@ async function loadAssignment(assignmentId: string) {
   return prisma.dossierNotaireAssignment.findUnique({
     where: { id: assignmentId },
     include: {
-      property: { include: { documents: { select: docSelect } } },
+      property: { include: { documents: { where: SENT_DOCUMENTS, select: docSelect } } },
       bail: {
         include: {
-          property: { include: { documents: { select: docSelect } } },
-          documents: { select: docSelect },
+          property: { include: { documents: { where: SENT_DOCUMENTS, select: docSelect } } },
+          documents: { where: SENT_DOCUMENTS, select: docSelect },
           commercialTerms: true,
           parties: {
             include: {
-              persons: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], include: { documents: { select: docSelect } } },
-              entreprise: { include: { documents: { select: docSelect } } },
-              documents: { where: { personId: null, entrepriseId: null, propertyId: null, bailId: null }, select: docSelect },
+              persons: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], include: { documents: { where: SENT_DOCUMENTS, select: docSelect } } },
+              entreprise: { include: { documents: { where: SENT_DOCUMENTS, select: docSelect } } },
+              documents: { where: { personId: null, entrepriseId: null, propertyId: null, bailId: null, ...SENT_DOCUMENTS }, select: docSelect },
               intakeLinks: { select: { bailId: true, status: true } },
             },
           },
@@ -151,7 +152,7 @@ async function loadAssignment(assignmentId: string) {
       },
       requests: {
         orderBy: { createdAt: "desc" },
-        select: { id: true, title: true, content: true, status: true, createdAt: true, documents: { select: docSelect } },
+        select: { id: true, title: true, content: true, status: true, createdAt: true, documents: { where: SENT_DOCUMENTS, select: docSelect } },
       },
     },
   });

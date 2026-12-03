@@ -12,18 +12,21 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { InstallationQuestions } from "@/components/properties/installation-questions";
 import { updatePropertyInstallationsAdmin } from "@/lib/actions/admin-property";
-import { declarationSource, installationIssues, installationsSummary, installationsToForm } from "@/lib/utils/installations";
+import { declarationSource, installationIssues, installationsFromForm, installationsSummary, installationsToForm } from "@/lib/utils/installations";
 import type { DiagnosticStateView } from "@/lib/diagnostics/state";
 import { cn } from "@/lib/utils";
 
 export function InstallationsEditor({
   propertyId,
   installations,
+  received = null,
   locked,
   row,
 }: {
   propertyId: string;
   installations: DiagnosticStateView["installations"];
+  /** Réponse du propriétaire reçue dans une demande, pas encore acceptée (champs du formulaire). */
+  received?: Record<string, unknown> | null;
   locked: boolean;
   /** Numéro de ligne : affichée comme une ligne de la lecture des diagnostics (« Corriger » à droite). */
   row?: number;
@@ -35,6 +38,8 @@ export function InstallationsEditor({
   const [saving, setSaving] = React.useState(false);
   const options = { commercial: installations.commercial, period: installations.constructionPeriod };
   const summary = installationsSummary(installations, options);
+  // Réponse reçue : affichée telle quelle, à valider dans la demande (elle n'est écrite sur le bien qu'à l'acceptation).
+  const receivedSummary = received ? installationsSummary(installationsFromForm(received, options), options) : null;
   const title = installations.commercial ? "Permis de construire" : "Installations du logement";
 
   React.useEffect(() => {
@@ -107,10 +112,22 @@ export function InstallationsEditor({
         <span className="mt-0.5 flex size-[22px] items-center justify-center rounded-full bg-primary text-[11.5px] font-bold text-primary-foreground">{row}</span>
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="text-[12px] text-muted-foreground">{title}</span>
-          <span className={cn("break-words text-[15px] font-semibold leading-snug", !summary && "text-red-700")}>
-            {summary ?? "Le propriétaire n'a pas encore répondu"}
-          </span>
-          {summary && <span className="text-[12.5px] text-muted-foreground">{declarationSource(installations.declaredBy, installations.declaredAt)}</span>}
+          {receivedSummary ? (
+            <>
+              <span className="break-words text-[15px] font-semibold leading-snug">{receivedSummary}</span>
+              <span className="flex flex-wrap items-center gap-1.5 text-[12.5px] text-muted-foreground">
+                <span className="rounded-full bg-amber-100 px-1.5 py-px text-[11px] font-semibold text-amber-900">Réponse reçue · à valider</span>
+                à valider dans la demande au propriétaire
+              </span>
+            </>
+          ) : (
+            <>
+              <span className={cn("break-words text-[15px] font-semibold leading-snug", !summary && "text-red-700")}>
+                {summary ?? "Le propriétaire n'a pas encore répondu"}
+              </span>
+              {summary && <span className="text-[12.5px] text-muted-foreground">{declarationSource(installations.declaredBy, installations.declaredAt)}</span>}
+            </>
+          )}
         </span>
         {editor || <span />}
       </li>

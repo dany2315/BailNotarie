@@ -25,6 +25,7 @@ import { PROOF_LABELS } from "@/lib/utils/rent-relocation";
 import { normalizeRegistrationNumber, sirenFromRegistration } from "@/lib/utils/company-registry";
 import { entrepriseRegistryFields } from "@/lib/services/company-registry";
 import { birthDateIssue } from "@/lib/utils/person-checks";
+import { SENT_DOCUMENTS } from "@/lib/complements/sent";
 
 /* ------------------------------------------------------------------ */
 /* Suivi du dossier : notaire, demandes en cours, formulaires          */
@@ -178,7 +179,7 @@ export async function validateAndSendToNotary(
         worksAmount: true,
         worksCompletedAt: true,
         neighborhoodRent: true,
-        documents: { select: { kind: true } },
+        documents: { where: SENT_DOCUMENTS, select: { kind: true } },
         propertyId: true,
         property: {
           select: {

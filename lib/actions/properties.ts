@@ -13,6 +13,7 @@ import { DeletionBlockedError, createDeletionError } from "@/lib/types/deletion-
 import { updatePropertyZoneStatus } from "@/lib/services/zone-tendue";
 import { ensurePropertyGeocoded } from "@/lib/geocode";
 import { INSTALLATION_PATHS, installationsFromForm } from "@/lib/utils/installations";
+import { SENT_DOCUMENTS } from "@/lib/complements/sent";
 
 /**
  * Fonction helper récursive pour sérialiser les Decimal de Prisma
@@ -444,7 +445,7 @@ export async function getProperty(id: string) {
           },
         },
       },
-      documents: true,
+      documents: { where: SENT_DOCUMENTS },
     },
   });
 }
