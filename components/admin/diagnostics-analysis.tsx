@@ -260,9 +260,12 @@ function ItemRow({
   onDecide,
   dpe,
   index,
+  requested,
 }: {
   index: number;
   item: DiagnosticItemView;
+  /** Déjà dans une demande en cours au propriétaire. */
+  requested?: boolean;
   bailId: string;
   propertyId: string;
   state: DiagnosticStateView;
@@ -365,6 +368,7 @@ function ItemRow({
           >
             · {item.who === "owner" ? (item.status === "missing" ? "manquant" : "à remplacer") : item.who === "team" ? "à contrôler" : status.label.toLowerCase()}
           </span>
+          {requested && <span className="rounded-full bg-muted px-1.5 py-px text-[11px] font-semibold text-muted-foreground">Déjà demandé</span>}
         </span>
         {dpe && (dpe.dpeClass || dpe.dpeDate) && !item.unverified ? (
           <span className="flex flex-col gap-1 text-[14px]">
@@ -491,11 +495,14 @@ export function DiagnosticsPanel({
   locked,
   configured,
   dpe,
+  requested = [],
 }: {
   bailId: string;
   propertyId: string;
   dpe: FicheDpe;
   state: DiagnosticStateView;
+  /** Lignes déjà dans une demande en cours au propriétaire : « déjà demandé », plus « à demander ». */
+  requested?: string[];
   /** Bail signé : plus de modification. */
   locked: boolean;
   /** Clé OpenAI présente sur le serveur. */
@@ -523,7 +530,10 @@ export function DiagnosticsPanel({
     });
 
   const noFiles = state.files.length === 0;
-  const { toAsk, toControl } = state.counts;
+  const { toControl } = state.counts;
+  const requestedSet = new Set(requested);
+  const waiting = state.items.filter((item) => item.who === "owner" && requestedSet.has(item.id)).length;
+  const toAsk = state.counts.toAsk - waiting;
   // Une seule liste numérotée, comme les données d'une pièce d'identité : d'abord ce qui manque, puis ce qui
   // est à contrôler, puis ce qui est en ordre. La ligne 1 : les réponses du propriétaire (installations).
   const ordered = [...GROUPS.flatMap((group) => state.items.filter((item) => item.who === group.who)), ...state.items.filter((item) => item.who === "done")];
@@ -538,6 +548,7 @@ export function DiagnosticsPanel({
       locked={locked}
       onDecide={setDialog}
       dpe={item.id === "dpe" ? dpe : undefined}
+      requested={requestedSet.has(item.id)}
     />
   );
   const rereadButton = !locked && configured && !noFiles && (
@@ -552,10 +563,21 @@ export function DiagnosticsPanel({
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
         <p className="text-[12px] font-bold uppercase tracking-[0.07em] text-muted-foreground">Lecture des diagnostics</p>
         {state.items.length > 0 && (
-          <span className={cn("text-[12.5px] font-semibold", toAsk + toControl === 0 ? "text-green-700" : toAsk > 0 ? "text-red-700" : "text-amber-800")}>
-            {toAsk + toControl === 0
+          <span
+            className={cn(
+              "text-[12.5px] font-semibold",
+              toAsk + toControl + waiting === 0 ? "text-green-700" : toAsk > 0 ? "text-red-700" : toControl > 0 ? "text-amber-800" : "text-muted-foreground",
+            )}
+          >
+            {toAsk + toControl + waiting === 0
               ? "✓ Tout est en ordre"
-              : [toAsk ? `${toAsk} à demander au propriétaire` : null, toControl ? `${toControl} à contrôler` : null].filter(Boolean).join(" · ")}
+              : [
+                  toAsk ? `${toAsk} à demander au propriétaire` : null,
+                  waiting ? `${waiting} déjà demandé${waiting > 1 ? "s" : ""}, en attente` : null,
+                  toControl ? `${toControl} à contrôler` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
           </span>
         )}
       </div>

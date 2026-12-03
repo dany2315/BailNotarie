@@ -354,7 +354,17 @@ export function installationsToAsk(items: DiagnosticItemView[]): boolean {
   return items.some((item) => item.who === "owner" && !isToFix(item.status) && !!item.question && !item.decision);
 }
 
-export type DiagnosticsOverall = "conforme" | "a_verifier" | "non_conforme";
+/**
+ * Ce que la demande au propriétaire contient pour cette ligne : le diagnostic lui-même, ou sa réponse sur les
+ * installations (une seule question pour toutes). Null si rien ne part dans une demande.
+ */
+export function ownerAskOf(item: DiagnosticItemView): { kind: "diagnostic"; id: string } | { kind: "installations" } | null {
+  if (item.who !== "owner") return null;
+  if (isToFix(item.status)) return isDiagnosticItemKey(item.id) ? { kind: "diagnostic", id: item.id } : null;
+  return item.question && !item.decision ? { kind: "installations" } : null;
+}
+
+export type DiagnosticsOverall ="conforme" | "a_verifier" | "non_conforme";
 
 export function overallOfItems(items: DiagnosticItemView[]): DiagnosticsOverall {
   if (items.some((item) => isToFix(item.status))) return "non_conforme";

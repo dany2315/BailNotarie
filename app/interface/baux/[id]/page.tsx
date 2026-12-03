@@ -67,7 +67,7 @@ import { PiecesSection, type PieceGroup } from "@/components/admin/fiche/pieces-
 import { StartReviewButton } from "@/components/admin/fiche/guided-review";
 import { questionLabel, questionsForDataFields } from "@/lib/rules/complement-questions";
 import { diagnosticComplementKey, fieldComplementKey } from "@/lib/utils/complement";
-import { diagnosticRequestRows, installationsToAsk } from "@/lib/diagnostics/items";
+import { diagnosticRequestRows, installationsToAsk, ownerAskOf } from "@/lib/diagnostics/items";
 
 /** Règle de la Conformité légale → ligne des « Conditions commerciales » qui la corrige. */
 const TERMS_ROW_FOR_RULE: Record<string, string> = {
@@ -620,6 +620,23 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
           )
           .filter((ask) => !activeComplementKeys.has(ask.key))
       : [];
+  // Diagnostics (ou réponse sur les installations) déjà dans une demande en cours : ils sont « en attente du
+  // client », plus « à demander ». Comptés à part pour ne pas faire doublon avec la demande.
+  const requestedDiagnosticIds =
+    property && diagnosticState
+      ? diagnosticState.items
+          .filter((item) => {
+            const ask = ownerAskOf(item);
+            if (!ask) return false;
+            const key =
+              ask.kind === "diagnostic"
+                ? diagnosticComplementKey(ask.id, { propertyId: property.id })
+                : fieldComplementKey("property.installations", { propertyId: property.id });
+            return activeComplementKeys.has(key);
+          })
+          .map((item) => item.id)
+      : [];
+  const diagnosticsToAsk = diagnosticState ? diagnosticState.counts.toAsk - requestedDiagnosticIds.length : 0;
   const rentCapLines = rentCap ? rentCapOverLines(rentCap) : null;
   // Contrôlé automatiquement : loyer conforme à l'arrêté applicable, ou pas de plafond (commune non encadrée,
   // hors périmètre, bail commercial, logement exclu). Adresse non localisée ou bail hors période : à la main.
@@ -1099,14 +1116,15 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   }
   // Jusqu'à la signature : un diagnostic encore manquant (demande acceptée mais mauvaise pièce, par exemple)
   // reste dans « À faire », même une fois le dossier chez le notaire.
-  if (!teamFrozen && diagnosticState && diagnosticState.counts.toAsk + diagnosticState.counts.toControl > 0) {
+  // Ce qui est déjà demandé au propriétaire est suivi dans « En attente du client » : pas ici en double.
+  if (!teamFrozen && diagnosticState && diagnosticsToAsk + diagnosticState.counts.toControl > 0) {
     todoRows.push({
       key: "diagnostics",
       group: "you",
       icon: <FileWarning className="size-4" />,
       title: "Régler les diagnostics",
       meta: [
-        diagnosticState.counts.toAsk ? `${diagnosticState.counts.toAsk} à demander au propriétaire` : null,
+        diagnosticsToAsk ? `${diagnosticsToAsk} à demander au propriétaire` : null,
         diagnosticState.counts.toControl ? `${diagnosticState.counts.toControl} à contrôler` : null,
       ]
         .filter(Boolean)
@@ -1870,6 +1888,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
                   bailId={lease.id}
                   propertyId={property.id}
                   state={diagnosticState}
+                  requested={requestedDiagnosticIds}
                   dpe={{
                     dpeClass: property.dpeClass ?? null,
                     gesClass: property.gesClass ?? null,
