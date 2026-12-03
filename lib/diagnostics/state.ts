@@ -15,6 +15,7 @@ import {
   type FileRecord,
 } from "./items";
 import { ANALYSIS_STALE_MS, type DiagnosticExtraction, type EnergyLetter } from "./schema";
+import { SENT_DOCUMENTS } from "@/lib/complements/sent";
 
 export interface DiagnosticFileView {
   id: string;
@@ -83,17 +84,21 @@ export async function loadDiagnosticState(
   answers?: Partial<Record<"electricityOver15Years" | "hasGasInstallation" | "gasOver15Years" | "builtBefore1949" | "permitBefore1997", boolean | null>>,
 ): Promise<DiagnosticStateView | null> {
   try {
-    const [property, documents, analyses, decisions] = await Promise.all([
+    const [property, documents, unsent, readings, decisions] = await Promise.all([
       prisma.property.findUnique({ where: { id: propertyId }, select: PROPERTY_SELECT }),
+      // Les dépôts d'une demande pas encore envoyée ne comptent pas : ni leurs fichiers, ni leurs lectures.
       prisma.document.findMany({
-        where: { propertyId, kind: DocumentKind.DIAGNOSTICS },
+        where: { propertyId, kind: DocumentKind.DIAGNOSTICS, ...SENT_DOCUMENTS },
         select: { id: true, kind: true, fileKey: true, mimeType: true, label: true, createdAt: true },
         orderBy: { createdAt: "asc" },
       }),
+      prisma.document.findMany({ where: { propertyId, kind: DocumentKind.DIAGNOSTICS, NOT: SENT_DOCUMENTS }, select: { id: true } }),
       prisma.diagnosticAnalysis.findMany({ where: { propertyId }, orderBy: { createdAt: "asc" }, take: 60 }),
       prisma.diagnosticDecision.findMany({ where: { propertyId, revokedAt: null }, orderBy: { createdAt: "asc" } }),
     ]);
     if (!property) return null;
+    const hidden = new Set(unsent.map((doc) => doc.id));
+    const analyses = hidden.size ? readings.filter((analysis) => !analysis.documentIds.some((id) => hidden.has(id))) : readings;
     // Justificatifs (pièces « Autre » du bien) : seulement pour savoir s'ils existent encore.
     const proofIds = decisions.map((decision) => decision.documentId).filter((id): id is string => !!id);
     const proofs = proofIds.length

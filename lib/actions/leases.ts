@@ -22,6 +22,7 @@ import { HISTORICAL_PAYMENT_SELECT, PAID_WHERE, UNPAID_WHERE, isBailPaid, paymen
 import { DATES_REQUIRED_WITH_TENANT, PAYMENT_DAY_INVALID, assertEffectiveDateNotPast, assertPaymentDay, effectiveDateGiven, missingTenantDates } from "@/lib/bail/dates";
 import { computeBailEndDate } from "@/lib/utils/bail-duration";
 import { newBailAvailability, newBailBlockedMessage } from "@/lib/utils/bail-availability";
+import { SENT_DOCUMENTS } from "@/lib/complements/sent";
 
 /**
  * Réponses du contrôle du loyer à enregistrer sur le bail (espace client), avec le complément de
@@ -690,12 +691,12 @@ export async function getLease(id: string) {
               persons: {
                 orderBy: { isPrimary: 'desc' },
                 include: {
-                  documents: { orderBy: { createdAt: "desc" } },
+                  documents: { where: SENT_DOCUMENTS, orderBy: { createdAt: "desc" } },
                 },
               },
               entreprise: {
                 include: {
-                  documents: { orderBy: { createdAt: "desc" } },
+                  documents: { where: SENT_DOCUMENTS, orderBy: { createdAt: "desc" } },
                 },
               },
             },
@@ -707,12 +708,12 @@ export async function getLease(id: string) {
           persons: {
             orderBy: { isPrimary: 'desc' },
             include: {
-              documents: { orderBy: { createdAt: "desc" } },
+              documents: { where: SENT_DOCUMENTS, orderBy: { createdAt: "desc" } },
             },
           },
           entreprise: {
             include: {
-              documents: { orderBy: { createdAt: "desc" } },
+              documents: { where: SENT_DOCUMENTS, orderBy: { createdAt: "desc" } },
             },
           },
         },
@@ -722,7 +723,7 @@ export async function getLease(id: string) {
       historicalPayment: true,
       createdBy: { select: { id: true, name: true, email: true } },
       updatedBy: { select: { id: true, name: true, email: true } },
-      documents: true,
+      documents: { where: SENT_DOCUMENTS },
     },
   });
 }
@@ -1390,7 +1391,7 @@ export async function getBailMissingData(bailId: string): Promise<BailCompleteMi
       include: {
         property: {
           include: {
-            documents: true,
+            documents: { where: SENT_DOCUMENTS },
           },
         },
         parties: {

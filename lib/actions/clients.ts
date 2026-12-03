@@ -53,6 +53,8 @@ import { isBailPaidById } from "@/lib/payments/paid-check";
 import { DATES_REQUIRED_WITH_TENANT, assertEffectiveDateNotPast, assertPaymentDay, missingTenantDates } from "@/lib/bail/dates";
 import { computeBailEndDate } from "@/lib/utils/bail-duration";
 import { birthDateIssue, regimeIfMarried } from "@/lib/utils/person-checks";
+import { SENT_DOCUMENTS } from "@/lib/complements/sent";
+import { notifyDiagnosticsToReview } from "@/lib/diagnostics/run";
 
 // Créer un client basique (email uniquement) et envoyer un email avec formulaire
 export async function createBasicClient(data: unknown) {
@@ -1355,6 +1357,8 @@ export async function submitOwnerForm(data: unknown, paymentIntentId?: string) {
   await calculateAndUpdateClientStatus(validated.clientId);
   if (property) {
     await calculateAndUpdatePropertyStatus(property.id);
+    // Les diagnostics lus pendant le formulaire : l'équipe n'est prévenue qu'à l'envoi, s'il reste à régler.
+    await notifyDiagnosticsToReview(property.id).catch((error) => console.error("[submitOwnerForm] diagnostics à régler", error));
   }
 
   // Envoyer l'email au locataire avec le formulaire lors de la soumission finale
@@ -1760,12 +1764,12 @@ export async function submitTenantForm(data: unknown) {
     where: { id: validated.clientId },
     include: {
       persons: {
-        include: { documents: { select: { kind: true } } },
+        include: { documents: { where: SENT_DOCUMENTS, select: { kind: true } } },
       },
       entreprise: {
-        include: { documents: { select: { kind: true } } },
+        include: { documents: { where: SENT_DOCUMENTS, select: { kind: true } } },
       },
-      documents: { select: { kind: true } },
+      documents: { where: SENT_DOCUMENTS, select: { kind: true } },
     },
   });
 
@@ -2667,15 +2671,15 @@ export async function getClient(id: string) {
       persons: { 
         orderBy: { isPrimary: 'desc' },
         include: {
-          documents: { orderBy: { createdAt: "desc" } },
+          documents: { where: SENT_DOCUMENTS, orderBy: { createdAt: "desc" } },
         },
       },
       entreprise: {
         include: {
-          documents: { orderBy: { createdAt: "desc" } },
+          documents: { where: SENT_DOCUMENTS, orderBy: { createdAt: "desc" } },
         },
       },
-      documents: { orderBy: { createdAt: "desc" } },
+      documents: { where: SENT_DOCUMENTS, orderBy: { createdAt: "desc" } },
       bails: {
         include: {
           property: {
@@ -2693,12 +2697,12 @@ export async function getClient(id: string) {
               profilType: true,
               persons: {
                 include: {
-                  documents: { orderBy: { createdAt: "desc" } },
+                  documents: { where: SENT_DOCUMENTS, orderBy: { createdAt: "desc" } },
                 },
               },
               entreprise: {
                 include: {
-                  documents: { orderBy: { createdAt: "desc" } },
+                  documents: { where: SENT_DOCUMENTS, orderBy: { createdAt: "desc" } },
                 },
               },
             },
@@ -2723,6 +2727,7 @@ export async function getClient(id: string) {
                       email: true,
                       isPrimary: true,
                       documents: {
+                        where: SENT_DOCUMENTS,
                         orderBy: { createdAt: "desc" },
                       },
                     },
@@ -2734,6 +2739,7 @@ export async function getClient(id: string) {
                       name: true,
                       email: true,
                       documents: {
+                        where: SENT_DOCUMENTS,
                         orderBy: { createdAt: "desc" },
                       },
                     },

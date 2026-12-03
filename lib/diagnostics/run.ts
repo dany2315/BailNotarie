@@ -9,6 +9,7 @@ import { ANALYSIS_STALE_MS, ENERGY_LETTERS, itemReadingHint, type DiagnosticExtr
 import { checkDpeAtAdeme } from "./ademe";
 import { isToFix } from "./items";
 import { isCommercialProperty, loadDiagnosticState } from "./state";
+import { SENT_DOCUMENTS } from "@/lib/complements/sent";
 
 /** Taille totale envoyée à OpenAI (les fichiers partent encodés en base64). */
 export const MAX_TOTAL_BYTES = 40 * 1024 * 1024;
@@ -22,7 +23,8 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function diagnosticDocuments(propertyId: string): Promise<DocToRead[]> {
   return prisma.document.findMany({
-    where: { propertyId, kind: DocumentKind.DIAGNOSTICS },
+    // Pas les dépôts d'une demande pas encore envoyée : ils seront lus à l'envoi.
+    where: { propertyId, kind: DocumentKind.DIAGNOSTICS, ...SENT_DOCUMENTS },
     select: { id: true, fileKey: true, mimeType: true, label: true, size: true },
     orderBy: { createdAt: "asc" },
   });
@@ -163,7 +165,7 @@ export function queueDiagnosticReading(propertyId: string) {
         await sleep(QUIET_MS);
         // Un autre fichier est arrivé entre-temps : c'est sa lecture qui s'en chargera.
         const newer = await prisma.document.findFirst({
-          where: { propertyId, kind: DocumentKind.DIAGNOSTICS, createdAt: { gt: requestedAt } },
+          where: { propertyId, kind: DocumentKind.DIAGNOSTICS, createdAt: { gt: requestedAt }, ...SENT_DOCUMENTS },
           select: { id: true },
         });
         if (newer) return;
@@ -224,6 +226,9 @@ export async function notifyDiagnosticsToReview(propertyId: string) {
     select: { id: true, property: { select: { label: true, fullAddress: true } } },
   });
   if (!bail) return;
+  // Formulaire du propriétaire pas encore envoyé : l'équipe n'a pas à être prévenue (c'est fait à l'envoi).
+  const formPending = await prisma.intakeLink.findFirst({ where: { bailId: bail.id, target: "OWNER", status: "PENDING" }, select: { id: true } });
+  if (formPending) return;
   const state = await loadDiagnosticState(propertyId, await isCommercialProperty(propertyId));
   if (!state) return;
   const toReview = state.items.filter((item) => isToFix(item.status) || item.status === "check");

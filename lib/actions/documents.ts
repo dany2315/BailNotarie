@@ -12,6 +12,7 @@ import {
   updatePropertyCompletionStatus as calculateAndUpdatePropertyStatus 
 } from "@/lib/utils/completion-status";
 import { uploadFileToS3, generateS3FileKey, deleteFileFromS3, extractS3KeyFromUrl } from "@/lib/utils/s3-client";
+import { SENT_DOCUMENTS } from "@/lib/complements/sent";
 
 /**
  * @deprecated Cette fonction est obsolète. Utilisez `/api/blob/generate-upload-token` pour obtenir une URL signée S3.
@@ -117,11 +118,13 @@ export async function getDocuments(params: {
     }
   }
 
+  // Les dépôts d'une demande pas encore envoyée restent du côté du client (page de la demande).
   return prisma.document.findMany({
     where: {
       clientId: params.clientId,
       propertyId: params.propertyId,
       bailId: params.bailId,
+      ...SENT_DOCUMENTS,
     },
     include: {
       uploadedBy: { select: { id: true, name: true, email: true } },

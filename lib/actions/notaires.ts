@@ -14,6 +14,7 @@ import { createBailAuditLog, getActorName, getClientGreetingName } from "@/lib/a
 import { formatAgreementValue } from "@/lib/bail/agreement-terms";
 import { formatEuros, formatFrenchDate } from "@/lib/utils/email-format";
 import { notaireReviewForBail } from "@/lib/notaire/review";
+import { SENT_DOCUMENTS } from "@/lib/complements/sent";
 
 // Schémas de validation
 const createNotaireSchema = z.object({
@@ -338,7 +339,7 @@ export async function getDossiersByNotaire(notaireId?: string) {
                 orderBy: { isPrimary: 'desc' },
               },
               entreprise: true,
-              documents: true,
+              documents: { where: SENT_DOCUMENTS },
             },
           },
         },

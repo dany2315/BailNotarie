@@ -1429,6 +1429,9 @@ model ComplementRequestItem {
   appliedByName String?
 
   providedAt DateTime?
+  // Le client a envoyé cette réponse à l'équipe (« Envoyer »). Tant que c'est vide, ce qu'il a déposé ou
+  // répondu reste de son côté : l'équipe et le notaire ne le voient pas. Remis à vide s'il la modifie.
+  sentAt     DateTime?
   reviewedAt DateTime?
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt

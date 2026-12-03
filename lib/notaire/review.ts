@@ -10,6 +10,7 @@ import { NOTAIRE_KEY_PREFIX, pointKey } from "@/lib/utils/verification";
 import type { PieceGroup } from "@/components/admin/fiche/pieces-section";
 import { documentKindLabels } from "@/lib/utils/document-labels";
 import type { DocumentTargetLike } from "@/lib/utils/document-checklist";
+import { SENT_DOCUMENTS } from "@/lib/complements/sent";
 
 /**
  * Pièce du dossier où le notaire peut ranger un fichier reçu dans la messagerie : une ligne de la
@@ -191,13 +192,13 @@ export async function notaireReviewForBail(bailId: string): Promise<NotaireRevie
   const bail = await prisma.bail.findUnique({
     where: { id: bailId },
     include: {
-      property: { include: { documents: { select: docSelect } } },
-      documents: { select: docSelect },
+      property: { include: { documents: { where: SENT_DOCUMENTS, select: docSelect } } },
+      documents: { where: SENT_DOCUMENTS, select: docSelect },
       parties: {
         include: {
-          persons: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], include: { documents: { select: docSelect } } },
-          entreprise: { include: { documents: { select: docSelect } } },
-          documents: { where: { personId: null, entrepriseId: null, propertyId: null, bailId: null }, select: docSelect },
+          persons: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], include: { documents: { where: SENT_DOCUMENTS, select: docSelect } } },
+          entreprise: { include: { documents: { where: SENT_DOCUMENTS, select: docSelect } } },
+          documents: { where: { personId: null, entrepriseId: null, propertyId: null, bailId: null, ...SENT_DOCUMENTS }, select: docSelect },
         },
       },
     },

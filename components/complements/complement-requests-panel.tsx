@@ -232,7 +232,9 @@ function RequestCard({
 
   const sent = sentLabel
     ? sentLabel(request)
-    : `Envoyée le ${fmtDay(request.createdAt)}${request.sentCount > 1 ? ` · relancée ${request.sentCount - 1} fois` : ""}`;
+    : // « Envoyée » prêtait à confusion (on aurait dit que le client avait répondu) : c'est notre demande.
+      // (Une fois la réponse envoyée, l'en-tête affiche « Réponse reçue le … » à la place.)
+      `Demandée le ${fmtDay(request.createdAt)}${request.sentCount > 1 ? ` · relancée ${request.sentCount - 1} fois` : ""} · pas encore de réponse`;
   // Ce qui est reçu d'abord (à contrôler), puis ce qui est attendu, puis ce qui est accepté.
   const ORDER: Record<string, number> = { PROVIDED: 0, PENDING: 1, ACCEPTED: 2 };
   const items = [...request.items].sort((a, b) => (ORDER[a.status] ?? 3) - (ORDER[b.status] ?? 3));

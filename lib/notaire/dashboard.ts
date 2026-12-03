@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { notaireDossiers } from "@/lib/notaire/dossier-list";
 import { notaireReviewForBail } from "@/lib/notaire/review";
 import { notaireFormWaits, type NotaireFormWait } from "@/lib/notaire/form-reminders";
+import { isUnsentItem } from "@/lib/complements/sent";
 
 /** Délai avant de proposer une relance : 2 jours sans réponse depuis la demande ou la dernière relance du notaire. */
 export const NOTAIRE_REMIND_AFTER_H = 48;
@@ -131,7 +132,7 @@ export async function loadNotaireDashboard(userId: string): Promise<NotaireDashb
           orderBy: { createdAt: "asc" },
           include: {
             client: { include: { persons: { orderBy: { isPrimary: "desc" }, take: 1 }, entreprise: true } },
-            items: { select: { status: true } },
+            items: { select: { status: true, sentAt: true } },
           },
         }),
         prisma.bailReminder.findMany({
@@ -167,7 +168,7 @@ export async function loadNotaireDashboard(userId: string): Promise<NotaireDashb
       });
     }
     if (request.status === ComplementRequestStatus.SUBMITTED) {
-      const received = request.items.filter((i) => i.status === "PROVIDED").length;
+      const received = request.items.filter((i) => i.status === "PROVIDED" && !isUnsentItem(i)).length;
       todo.push({
         key: `answers:${request.id}`,
         kind: "answers",
@@ -185,7 +186,7 @@ export async function loadNotaireDashboard(userId: string): Promise<NotaireDashb
       const mine = reminders.filter((r) => r.bailId === request.bailId && r.target === target);
       const pending = requests
         .filter((r) => r.bailId === request.bailId && r.target === target && r.status === ComplementRequestStatus.OPEN)
-        .reduce((n, r) => n + r.items.filter((i) => i.status === "PENDING").length, 0);
+        .reduce((n, r) => n + r.items.filter((i) => i.status === "PENDING" || isUnsentItem(i)).length, 0);
       if (seenTarget.has(groupKey)) continue;
       seenTarget.add(groupKey);
       const lastContact = Math.max(+request.createdAt, mine[0] ? +mine[0].createdAt : 0);

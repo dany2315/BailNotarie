@@ -12,6 +12,7 @@ import {
 } from "@prisma/client";
 import { createNotificationForAllUsers } from "@/lib/utils/notifications";
 import { getMaritalDocumentKind, getRequiredClientFields, getRequiredPropertyFields, MARITAL_DOCUMENT_KINDS } from "./required-fields";
+import { SENT_DOCUMENTS } from "@/lib/complements/sent";
 
 /**
  * Type pour les données manquantes détaillées par entité
@@ -49,15 +50,15 @@ export async function checkClientCompletionDetailed(clientId: string): Promise<{
     include: {
       persons: {
         include: {
-          documents: true,
+          documents: { where: SENT_DOCUMENTS },
         },
       },
       entreprise: {
         include: {
-          documents: true,
+          documents: { where: SENT_DOCUMENTS },
         },
       },
-      documents: true,
+      documents: { where: SENT_DOCUMENTS },
     },
   });
 
@@ -251,15 +252,15 @@ export async function checkClientCompletion(clientId: string): Promise<{
     include: {
       persons: {
         include: {
-          documents: true,
+          documents: { where: SENT_DOCUMENTS },
         },
       },
       entreprise: {
         include: {
-          documents: true,
+          documents: { where: SENT_DOCUMENTS },
         },
       },
-      documents: true,
+      documents: { where: SENT_DOCUMENTS },
     },
   });
 
@@ -408,7 +409,7 @@ export async function checkPropertyCompletion(propertyId: string): Promise<{
   const property = await prisma.property.findUnique({
     where: { id: propertyId },
     include: {
-      documents: true,
+      documents: { where: SENT_DOCUMENTS },
     },
   });
 
