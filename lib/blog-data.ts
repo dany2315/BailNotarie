@@ -259,7 +259,7 @@ export const blogData = [
             profileUrl: "https://unsplash.com/@sasun1990",
         },
         createdAt: new Date("2026-01-15"),
-        updatedAt: new Date("2026-01-20"),
+        updatedAt: new Date("2026-12-03"),
         categoryId: "1",
       },
       {

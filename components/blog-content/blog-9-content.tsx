@@ -69,21 +69,21 @@ export function Blog9Content() {
     {
       icon: AlertTriangle,
       title: "ERP (État des Risques et Pollutions)",
-      validite: "6 mois",
-      nouveaute: "Il doit être remis ou présenté au candidat locataire dès la première visite",
-      regle: "Si un nouvel arrêté préfectoral tombe (inondation, plan minier), l'ERP doit être refait immédiatement, même s'il a moins de 6 mois"
+      label: "Validité",
+      texte: "Lorsqu’il est requis, l’état des risques doit dater de moins de six mois. Il doit être actualisé si ses informations ne sont plus exactes à la date de signature.",
+      nouveaute: "Il doit être remis ou présenté au candidat locataire dès la première visite"
     },
     {
       icon: Bug,
       title: "Termites",
-      validite: "6 mois maximum",
-      contexte: "Uniquement pour les zones délimitées par arrêté préfectoral"
+      label: "Validité",
+      texte: "En cas de vente d’un bien situé dans une zone délimitée par arrêté préfectoral, le diagnostic termites est valable six mois maximum. Il ne fait pas partie du dossier de diagnostic technique standard d’un bail d’habitation."
     },
     {
       icon: Plane,
-      title: "Bruit (ENSA)",
-      validite: "6 mois maximum",
-      contexte: "Zones proches des aéroports (Plan d'Exposition au Bruit)"
+      title: "Bruit des aéroports (ENSA)",
+      label: "Obligation",
+      texte: "Si le logement se situe dans une zone couverte par un plan d’exposition au bruit (PEB) d’un aéroport, l’état des nuisances sonores aériennes doit être annexé au bail."
     }
   ];
 
@@ -92,7 +92,9 @@ export function Blog9Content() {
     { diagnostic: "Électricité / Gaz", vente: "3 ans", location: "6 ans", condition: "Installation > 15 ans" },
     { diagnostic: "Amiante", vente: "Illimitée*", location: "Illimitée*", condition: "*Si absence d'amiante" },
     { diagnostic: "Plomb", vente: "Illimitée*", location: "Illimitée*", condition: "*Si absence de plomb" },
-    { diagnostic: "Termites / ERP", vente: "6 mois", location: "6 mois", condition: "À jour de l'arrêté préfectoral" },
+    { diagnostic: "Termites", vente: "6 mois maximum", location: "Non requis", condition: "Vente d’un bien situé dans une zone délimitée par arrêté préfectoral" },
+    { diagnostic: "État des risques (ERP)", vente: "Moins de 6 mois", location: "Moins de 6 mois", condition: "Lorsqu’il est requis ; à actualiser si ses informations ne sont plus exactes à la signature" },
+    { diagnostic: "Bruit des aéroports (ENSA)", vente: "À annexer", location: "À annexer", condition: "Logement situé dans une zone couverte par le PEB d’un aéroport" },
     { diagnostic: "Loi Carrez", vente: "Illimitée", location: "Non requis", condition: "Sauf travaux modifiant la surface" }
   ];
 
@@ -302,12 +304,9 @@ export function Blog9Content() {
         <div className="flex items-center mb-6">
           <div className="w-3 h-3 bg-red-500 rounded-full mr-3"></div>
           <h2 id="volatiles" className="text-xl sm:text-2xl font-bold text-gray-900">
-            3. Les Diagnostics "Volatiles" (Validité &lt; 6 mois)
+            3. État des risques, termites et bruit des aéroports
           </h2>
         </div>
-        <p className="text-gray-700 mb-6">
-          Ces documents dépendent de l'environnement extérieur (risques naturels, bruit). Ils périment très vite.
-        </p>
 
         <div className="space-y-6">
           {diagnosticsVolatiles.map((diag, index) => {
@@ -320,22 +319,12 @@ export function Blog9Content() {
                 </div>
                 <div className="space-y-3 text-sm">
                   <div className="bg-white rounded p-3 border border-red-100">
-                    <span className="font-medium text-red-700">Validité :</span>
-                    <span className="text-gray-700 ml-2">{diag.validite}</span>
+                    <span className="font-medium text-red-700">{diag.label} :</span>
+                    <span className="text-gray-700 ml-2">{diag.texte}</span>
                   </div>
                   {diag.nouveaute && (
                     <div className="bg-blue-50 rounded p-3 border border-blue-200">
                       <span className="text-gray-700"><strong>Nouveauté :</strong> {diag.nouveaute}</span>
-                    </div>
-                  )}
-                  {diag.regle && (
-                    <div className="bg-amber-50 rounded p-3 border border-amber-200">
-                      <span className="text-gray-700"><strong>Règle stricte :</strong> {diag.regle}</span>
-                    </div>
-                  )}
-                  {diag.contexte && (
-                    <div className="bg-slate-50 rounded p-3 border border-slate-200">
-                      <span className="text-gray-700"><strong>Contexte :</strong> {diag.contexte}</span>
                     </div>
                   )}
                 </div>
