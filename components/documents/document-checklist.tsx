@@ -36,6 +36,8 @@ export interface ChecklistVerification {
   bailId: string;
   /** Bloc déjà validé : les boutons sont verrouillés. */
   locked: boolean;
+  /** Dossier envoyé au notaire : tout compte comme vérifié, mais l'équipe peut encore retirer une validation. */
+  revocable?: boolean;
   /** Par clé de ligne : clé du point de contrôle et état. */
   points: Record<string, { pointKey: string; verified: boolean }>;
 }

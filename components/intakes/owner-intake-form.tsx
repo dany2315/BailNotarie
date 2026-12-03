@@ -112,6 +112,8 @@ import {
 import useIsMobile from "@/hooks/useIsMobile";
 import { ownerFormSchema } from "@/lib/zod/client";
 import { OWNER_PERIODS, PERIOD_LABELS, ROOMS_LABELS } from "@/lib/utils/rent-cap";
+import { ERP_URL, INSTALLATION_PATHS, installationsToForm, requiredDiagnostics } from "@/lib/utils/installations";
+import { InstallationQuestions } from "@/components/properties/installation-questions";
 import {
   submitIntake,
   savePartialIntake,
@@ -544,6 +546,7 @@ const buildDefaultValues = (intakeLink: IntakeLink): FormWithPersons => {
       propertySyndicEmail,
       propertySyndicPhone,
       propertySubdivisionOver10Years,
+      ...installationsToForm(property),
       propertyInShoppingCenter,
       propertyOutbuildings,
       commercial,
@@ -626,6 +629,7 @@ const buildDefaultValues = (intakeLink: IntakeLink): FormWithPersons => {
       propertySyndicEmail,
       propertySyndicPhone,
       propertySubdivisionOver10Years,
+      ...installationsToForm(property),
       propertyInShoppingCenter,
       propertyOutbuildings,
       commercial,
@@ -1483,7 +1487,8 @@ useEffect(() => {
           "propertyInShoppingCenter",
           "propertyOutbuildings",
           "propertyStatus",
-        ];
+          ...INSTALLATION_PATHS,
+        ] as (keyof FormWithPersons)[];
       case "commercialActivity":
       case "commercialCharges":
       case "commercialClauses":
@@ -4073,6 +4078,7 @@ const PropertyStep = ({ form, isMobile, slice }: PropertyStepProps) => {
               )}
             </div>
             <DpeClassField form={form} isMobile={isMobile} />
+            <IntakeInstallations form={form} commercial={false} />
           </>
         )}
         <div className="space-y-2">
@@ -4110,6 +4116,7 @@ const PropertyStep = ({ form, isMobile, slice }: PropertyStepProps) => {
         </div>
         <LegalStatusDetails form={form} />
         {bailFamily === BailFamille.COMMERCIAL && <CommercialPropertyDetails form={form} />}
+        {bailFamily === BailFamille.COMMERCIAL && <IntakeInstallations form={form} commercial />}
         </>)}
     </div>
   </div>
@@ -4117,6 +4124,56 @@ const PropertyStep = ({ form, isMobile, slice }: PropertyStepProps) => {
 };
 
 const DPE_CLASSES = ["A", "B", "C", "D", "E", "F", "G"] as const;
+
+/** Installations du logement (ou permis du local) : disent quels diagnostics demander (lib/utils/installations.ts). */
+const IntakeInstallations = ({ form, commercial }: { form: any; commercial: boolean }) => {
+  const watched = useWatch({ control: form.control, name: [...INSTALLATION_PATHS, "propertyConstructionPeriod"] as any }) as unknown[];
+  const values = Object.fromEntries(INSTALLATION_PATHS.map((path, index) => [path, watched[index]]));
+  const errors = Object.fromEntries(INSTALLATION_PATHS.map((path) => [path, form.formState.errors[path]?.message as string | undefined]));
+  return (
+    <InstallationQuestions
+      values={values}
+      errors={errors}
+      commercial={commercial}
+      period={watched[INSTALLATION_PATHS.length]}
+      onChange={(path, value) => {
+        form.setValue(path, value, { shouldDirty: true });
+        form.clearErrors(path);
+      }}
+    />
+  );
+};
+
+/** Diagnostics à fournir d'après les réponses aux questions du bien, avec le lien pour faire l'ERP. */
+const DiagnosticsToProvide = ({ form }: { form: any }) => {
+  const watched = useWatch({ control: form.control, name: [...INSTALLATION_PATHS, "propertyConstructionPeriod", "bailFamily"] as any }) as unknown[];
+  const values = Object.fromEntries(INSTALLATION_PATHS.map((path, index) => [path, watched[index]]));
+  const list = requiredDiagnostics(values, {
+    commercial: watched[INSTALLATION_PATHS.length + 1] === BailFamille.COMMERCIAL,
+    period: watched[INSTALLATION_PATHS.length],
+  });
+  return (
+    <div className="mb-3 rounded-xl border bg-muted/30 p-3 text-sm" data-testid="diagnostics-to-provide">
+      <p className="font-medium">D&apos;après vos réponses, il nous faut :</p>
+      <ul className="mt-1.5 list-disc space-y-0.5 pl-5">
+        {list.map((item) => (
+          <li key={item.id}>
+            {item.label}
+            {item.id === "erp" && (
+              <>
+                {" "}
+                <a href={ERP_URL} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline underline-offset-2">
+                  le faire gratuitement sur errial.georisques.gouv.fr
+                </a>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-1.5 text-xs text-muted-foreground">Un seul fichier qui contient tout, ou un fichier par diagnostic : les deux conviennent.</p>
+    </div>
+  );
+};
 
 /** Classe énergétique (DPE) : sert au contrôle du loyer (gel du loyer et pas de complément en F ou G). */
 const DpeClassField = ({ form, isMobile }: { form: any; isMobile: boolean }) => {
@@ -5058,6 +5115,7 @@ const DocumentsStep = ({
         <h3 className="text-lg font-semibold">Documents du bien et du bail</h3>
         <div className="grid gap-3 sm:gap-4 grid-cols-1 md:grid-cols-2">
           <div className="min-w-0 w-full overflow-visible">
+            <DiagnosticsToProvide form={form} />
             <DocumentUploaded token={intakeLink.token} documentKind="DIAGNOSTICS">
               <FileUpload
                 label="Diagnostics *"

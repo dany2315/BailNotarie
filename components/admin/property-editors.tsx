@@ -15,8 +15,8 @@ import type { AddressData } from "@/lib/types/address";
 import { updatePropertyDetailsAdmin, updatePropertyFurnitureAdmin } from "@/lib/actions/admin-property";
 import { surfaceWarning } from "@/lib/utils/surface";
 
-const TYPE_OPTIONS: Record<string, string> = { APPARTEMENT: "Appartement", MAISON: "Maison", BOUTIQUE: "Boutique", BUREAU: "Bureau", LOCAL_ACTIVITE: "Local d'activité", ENTREPOT: "Entrepôt", AUTRE_LOCAL: "Autre local" };
-const LEGAL_OPTIONS: Record<string, string> = {
+export const TYPE_OPTIONS: Record<string, string> = { APPARTEMENT: "Appartement", MAISON: "Maison", BOUTIQUE: "Boutique", BUREAU: "Bureau", LOCAL_ACTIVITE: "Local d'activité", ENTREPOT: "Entrepôt", AUTRE_LOCAL: "Autre local" };
+export const LEGAL_OPTIONS: Record<string, string> = {
   PLEIN_PROPRIETE: "Monopropriété",
   CO_PROPRIETE: "Copropriété",
   LOTISSEMENT: "Lotissement",
@@ -37,12 +37,12 @@ export interface PropertyDetailsValues {
   outbuildings?: string | null;
 }
 
-const SUBDIVISION_OPTIONS: Record<string, string> = {
+export const SUBDIVISION_OPTIONS: Record<string, string> = {
   YES: "Autorisé il y a plus de 10 ans",
   NO: "Autorisé il y a moins de 10 ans",
   UNKNOWN: "Ancienneté inconnue",
 };
-const COMPLEX_OPTIONS: Record<string, string> = {
+export const COMPLEX_OPTIONS: Record<string, string> = {
   NONE: "Dans un immeuble ou une rue",
   SHOPPING_CENTER: "Dans un centre commercial",
   ESTATE_COMPLEX: "Dans un autre ensemble immobilier",

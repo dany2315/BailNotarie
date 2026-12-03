@@ -10,7 +10,8 @@ import { cn } from "@/lib/utils";
 import { useFiche } from "./fiche-context";
 import { PieceCard, pieceInfos, type PieceInfo, type PieceState } from "./piece-cards";
 import { PieceSheet } from "./piece-sheet";
-import { GuidedReview, reviewButtonLabel, START_REVIEW_EVENT, type AnswerInfo, type BasketEntry, type RelanceInfo } from "./guided-review";
+import { useComplementBasket } from "@/components/complements/complement-basket";
+import { GuidedReview, reviewButtonLabel, START_REVIEW_EVENT, type AnswerInfo, type BasketEntry, type DiagnosticAsk, type RelanceInfo } from "./guided-review";
 
 export interface PieceGroup {
   id: string;
@@ -23,6 +24,11 @@ export interface PieceGroup {
   complement?: { bailId: string; target: "OWNER" | "TENANT" };
   editable: boolean;
 }
+
+/** Ouvre une pièce (clé de sa ligne en `detail`) : un fichier tout juste rangé, à valider. */
+export const OPEN_PIECE_EVENT = "fiche:open-piece";
+/** `detail` d'OPEN_PIECE_EVENT : la première pièce à contrôler (réponse reçue, pièce à vérifier, puis pièce réclamée). */
+export const NEXT_TO_CHECK = "next-to-check";
 
 interface Item {
   info: PieceInfo;
@@ -39,9 +45,12 @@ export function PiecesSection({
   bailId,
   diagnostics,
   guided,
+  startButton = true,
 }: {
   groups: PieceGroup[];
   bailId: string;
+  /** Bouton « Commencer / Continuer la vérification » dans l'en-tête (masqué quand la fiche l'a déjà ailleurs). */
+  startButton?: boolean;
   /** « Commencer la vérification » : contrôles légaux, relances et transmission repris dans le parcours. */
   guided?: {
     legalChecks?: React.ReactNode;
@@ -54,6 +63,8 @@ export function PiecesSection({
     audience?: "equipe" | "notaire";
     /** Vérification déjà commencée (pièce validée ou demande envoyée) : « Continuer la vérification ». */
     started?: boolean;
+    /** Diagnostics à demander au propriétaire (absents, expirés…) : cochés d'office dans le récapitulatif. */
+    diagnosticAsks?: DiagnosticAsk[];
   };
   /** Lecture des diagnostics (décisions par diagnostic, envoi au propriétaire) : dans le panneau de la pièce. */
   diagnostics?: React.ReactNode;
@@ -63,7 +74,11 @@ export function PiecesSection({
   const [optionalFor, setOptionalFor] = React.useState<string | null>(null);
   // Parcours guidé : pièces figées au départ ; ce qui est mis de côté part en une demande à la fin.
   const [review, setReview] = React.useState<string[] | null>(null);
-  const [basket, setBasket] = React.useState<BasketEntry[]>([]);
+  // Panier de la fiche (partagé avec la section « Demandes ») ; à défaut, celui de cette section.
+  const shared = useComplementBasket();
+  const [localBasket, setLocalBasket] = React.useState<BasketEntry[]>([]);
+  const basket = shared?.basket ?? localBasket;
+  const setBasket = shared?.setBasket ?? setLocalBasket;
 
   const perGroup = groups.map((group) => {
     const infos = pieceInfos(group.rows, group.verification, group.complement, fiche?.claims, group.name ? `${group.title} · ${group.name}` : group.title);
@@ -83,24 +98,62 @@ export function PiecesSection({
     .join(" · ");
   // Ordre du parcours : réponses reçues, puis pièces à vérifier, puis pièces manquantes.
   const reviewOrder: PieceState[] = ["received", "todo", "missing"];
-  const startReview = React.useCallback(() => {
+  const [startKey, setStartKey] = React.useState<string | undefined>(undefined);
+  // Chaque ouverture repart d'un parcours neuf (figé à l'ouverture).
+  const [run, setRun] = React.useState(0);
+  const reviewKeys = () =>
+    reviewOrder.flatMap((state) =>
+      items.filter((item) => item.info.state === state && !(state === "missing" && !item.group.complement)).map((item) => item.info.row.key),
+    );
+  /**
+   * Ouvre une pièce. Avec la vérification guidée, on entre dans le parcours à cette pièce : « Suivante » passe
+   * par toutes les pièces qui suivent, puis la fin du parcours. Seul « Commencer / Continuer la vérification »
+   * ne retient que ce qui reste à faire (non vérifié, incomplet ou manquant).
+   */
+  const openPiece = (key: string) => {
+    if (!guided) {
+      setReview(null);
+      setOpenKey(key);
+      return;
+    }
+    // Entrée par une pièce : toutes les pièces, dans l'ordre des cartes ; on démarre à celle-ci.
+    setOpenKey(null);
+    setReview(items.map((item) => item.info.row.key));
+    setStartKey(key);
+    setRun((n) => n + 1);
+  };
+  const startReview = () => {
     if (!guided) return;
     setOpenKey(null);
-    setReview(
-      reviewOrder.flatMap((state) =>
-        items.filter((item) => item.info.state === state && !(state === "missing" && !item.group.complement)).map((item) => item.info.row.key),
-      ),
-    );
-  }, [guided, items]); // eslint-disable-line react-hooks/exhaustive-deps
-  const startRef = React.useRef(startReview);
-  startRef.current = startReview;
+    setReview(reviewKeys());
+    setStartKey(undefined);
+    setRun((n) => n + 1);
+  };
+  const actions = React.useRef({ startReview, openPiece, items });
+  actions.current = { startReview, openPiece, items };
   React.useEffect(() => {
     const onStart = () => {
-      startRef.current();
+      actions.current.startReview();
       document.getElementById("bloc-pieces")?.scrollIntoView({ behavior: "smooth", block: "start" });
     };
+    const onOpenPiece = (event: Event) => {
+      let key = (event as CustomEvent<string>).detail;
+      if (typeof key !== "string") return;
+      if (key === NEXT_TO_CHECK) {
+        const next = (["received", "todo", "sent"] as PieceState[])
+          .map((state) => actions.current.items.find((item) => item.info.state === state))
+          .find(Boolean);
+        if (!next) return;
+        key = next.info.row.key;
+      }
+      actions.current.openPiece(key);
+    };
     window.addEventListener(START_REVIEW_EVENT, onStart);
-    return () => window.removeEventListener(START_REVIEW_EVENT, onStart);
+    window.addEventListener(OPEN_PIECE_EVENT, onOpenPiece);
+    return () => {
+      window.removeEventListener(START_REVIEW_EVENT, onStart);
+      window.removeEventListener(OPEN_PIECE_EVENT, onOpenPiece);
+    };
   }, []);
   const openIndex = items.findIndex((item) => item.info.row.key === openKey);
   const open = openIndex >= 0 ? items[openIndex] : null;
@@ -122,7 +175,7 @@ export function PiecesSection({
             </p>
           </div>
         </div>
-        {guided && (
+        {guided && startButton && (
           <Button type="button" className="h-10 gap-1.5" onClick={startReview}>
             <Play className="size-4" />
             {reviewButtonLabel(guided.started)}
@@ -174,7 +227,7 @@ export function PiecesSection({
                       editable={group.editable}
                       complement={group.complement}
                       verification={group.verification}
-                      onOpen={() => setOpenKey(info.row.key)}
+                      onOpen={() => openPiece(info.row.key)}
                     />
                   ))}
                 </div>
@@ -186,8 +239,10 @@ export function PiecesSection({
 
       {review && guided && (
         <GuidedReview
+          key={run}
           items={items}
           pieceKeys={review}
+          startKey={startKey}
           basket={basket}
           setBasket={setBasket}
           legalChecks={guided.legalChecks}
@@ -198,6 +253,7 @@ export function PiecesSection({
           sendButton={guided.sendButton}
           finish={guided.finish}
           audience={guided.audience}
+          diagnosticAsks={guided.diagnosticAsks ?? []}
           diagnostics={diagnostics}
           bailId={bailId}
           onExit={() => setReview(null)}
@@ -210,6 +266,7 @@ export function PiecesSection({
           index={openIndex}
           total={items.length}
           locked={!!open.group.verification?.locked}
+          revocable={!!open.group.verification?.revocable}
           editable={open.group.editable}
           complement={open.group.complement}
           bailId={open.group.verification?.bailId ?? open.group.complement?.bailId ?? bailId}

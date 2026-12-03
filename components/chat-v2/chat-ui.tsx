@@ -204,6 +204,8 @@ export function MessageAttachment({
   /** Réservé au notaire : verser la pièce aux annexes du bail. */
   onAddToBail,
   addToBailLabel = "Ajouter",
+  /** Commande libre à la place de « Ajouter » (le menu du notaire pour ranger la pièce). */
+  action,
 }: {
   name: string;
   meta?: string;
@@ -214,6 +216,7 @@ export function MessageAttachment({
   onDownload?: () => void;
   onAddToBail?: () => void;
   addToBailLabel?: string;
+  action?: React.ReactNode;
 }) {
   const mine = tone === "me";
   return (
@@ -275,7 +278,8 @@ export function MessageAttachment({
           </span>
         )}
       </span>
-      {onAddToBail && (
+      {action}
+      {!action && onAddToBail && (
         <button
           type="button"
           onClick={onAddToBail}

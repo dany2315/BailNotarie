@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import type { ClientComplementRequest } from "@/lib/actions/complement-requests";
-import { complementCountLabel } from "@/lib/utils/complement";
+import { complementTodo } from "./complement-requests";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -256,17 +256,7 @@ export function OwnerDashboard({
         : undefined,
     })),
     // L'équipe demande des pièces ou des informations : la page de la demande ne montre qu'elles.
-    ...complementRequests.map((request) => ({
-      key: `complement-${request.id}`,
-      icon: FileText,
-      tone: "amber" as Tone,
-      kicker: request.origin === "NOTAIRE" ? "À faire · Demande du notaire" : request.items.some((item) => item.type === "FIELD") ? "À faire · Demande de l'équipe" : "À faire · Pièces demandées",
-      title: request.propertyLabel || request.address.split(",")[0] || "Votre dossier",
-      subtitle: null,
-      message: `${complementCountLabel(request.items.map((item) => ({ kind: item.type })))} ${request.items.some((item) => item.type === "FIELD") ? "à compléter" : "à nous envoyer"} : ${request.items.map((item) => item.label).join(" · ")}`,
-      actionLabel: request.items.some((item) => item.type === "FIELD") ? "Compléter" : "Envoyer",
-      href: `/client/proprietaire/demande/${request.id}`,
-    })),
+    ...complementRequests.map((request) => complementTodo(request, "proprietaire")),
     // Le dossier attend le locataire : le propriétaire l'ajoute dès qu'il l'a trouvé.
     ...missingTenantBails.map((bail) => ({
       key: `tenant-${bail.id}`,

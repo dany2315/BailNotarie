@@ -49,6 +49,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { createPropertySchema } from "@/lib/zod/property";
+import { INSTALLATION_PATHS, installationIssues } from "@/lib/utils/installations";
+import { InstallationQuestions } from "@/components/properties/installation-questions";
 import { InfoTooltip } from "@/components/ui/info-tooltip";
 import { OWNER_PERIODS, PERIOD_LABELS, ROOMS_LABELS } from "@/lib/utils/rent-cap";
 import { deleteDocument } from "@/lib/actions/documents";
@@ -384,6 +386,12 @@ export const CreatePropertyForm = forwardRef<CreatePropertyFormRef, CreateProper
       if (!data.constructionPeriod) setError("constructionPeriod" as any, { type: "manual", message: "Indiquez l'époque de construction" });
       return;
     }
+    // Installations du logement : disent quels diagnostics demander (mêmes règles que le formulaire du propriétaire).
+    const installationErrors = installationIssues(data, { commercial: false, period: data.constructionPeriod });
+    if (installationErrors.length > 0) {
+      for (const issue of installationErrors) setError(issue.path as any, { type: "manual", message: issue.message });
+      return;
+    }
     try {
       setIsLoading(true);
       const property = await createProperty(data);
@@ -617,6 +625,16 @@ export const CreatePropertyForm = forwardRef<CreatePropertyFormRef, CreateProper
                   )}
                 </div>
               </div>
+              <InstallationQuestions
+                values={Object.fromEntries(INSTALLATION_PATHS.map((path) => [path, watch(path as any)]))}
+                errors={Object.fromEntries(INSTALLATION_PATHS.map((path) => [path, (errors as any)[path]?.message as string | undefined]))}
+                commercial={false}
+                period={watch("constructionPeriod" as any)}
+                onChange={(path, value) => {
+                  setValue(path as any, value as any, { shouldDirty: true });
+                  clearErrors(path as any);
+                }}
+              />
             </div>
 
             <Separator />

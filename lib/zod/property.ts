@@ -68,6 +68,12 @@ export const createPropertySchema = z.object({
   ),
   isTightZone: z.boolean().optional(),
   hasRentControl: z.boolean().optional(),
+  // Installations du logement (yes | no) : disent quels diagnostics sont exigés (lib/utils/installations.ts).
+  // Converties en colonnes du bien par createProperty ; exigées par le formulaire.
+  propertyElectricityOver15Years: z.preprocess((val) => (val === "" || val === null || val === undefined ? undefined : val), z.enum(["yes", "no"]).optional()),
+  propertyHasGas: z.preprocess((val) => (val === "" || val === null || val === undefined ? undefined : val), z.enum(["yes", "no"]).optional()),
+  propertyGasOver15Years: z.preprocess((val) => (val === "" || val === null || val === undefined ? undefined : val), z.enum(["yes", "no"]).optional()),
+  propertyBuiltBefore1949: z.preprocess((val) => (val === "" || val === null || val === undefined ? undefined : val), z.enum(["yes", "no"]).optional()),
   // Mobilier obligatoire pour location meublée
   ...furnitureFieldsSchema,
 });

@@ -21,6 +21,7 @@ import {
   validateCommercialStep,
   type CommercialStep,
 } from "@/lib/utils/commercial-terms";
+import { installationIssues } from "@/lib/utils/installations";
 
 /* -------------------------------------------------------------------------- */
 /*                               Petites règles                               */
@@ -426,6 +427,8 @@ export interface OwnerFieldContext {
   isTightZone?: boolean | null;
   /** Un locataire est déjà rattaché au bail. */
   hasTenant?: boolean;
+  /** Bail signé (ou clos) : les questions ajoutées depuis (installations) ne sont plus exigées. */
+  signed?: boolean;
 }
 
 /**
@@ -509,6 +512,13 @@ export function ownerFieldIssues(values: any, context: OwnerFieldContext = {}): 
     if (isBlank(v.propertyDpeClass)) add("propertyDetails", "propertyDpeClass", "Indiquez la classe énergétique du logement");
   } else if (isBlank(v.propertyInShoppingCenter)) {
     add("propertyDetails", "propertyInShoppingCenter", "Indiquez où se trouve le local");
+  }
+  // Installations du logement (ou permis du local) : disent quels diagnostics sont exigés.
+  // Pas pour un bail déjà signé : ces questions n'existaient pas quand il a été constitué.
+  if (!context.signed) {
+    for (const issue of installationIssues(v, { commercial, period: v.propertyConstructionPeriod })) {
+      add("propertyDetails", issue.path, issue.message);
+    }
   }
   if (v.propertyLegalStatus === BienLegalStatus.CO_PROPRIETE) {
     if (isBlank(v.propertySyndicName)) add("propertyDetails", "propertySyndicName", "Indiquez le nom du syndic");

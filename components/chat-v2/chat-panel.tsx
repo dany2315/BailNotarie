@@ -44,6 +44,8 @@ export type ChatAttachmentView = {
   /** Qui a envoyé la pièce, et à quel titre. */
   by?: string;
   byBadge?: string;
+  /** Partie (client) qui a envoyé la pièce dans la messagerie ; vide pour le notaire. */
+  partyId?: string | null;
 };
 
 export type ChatMessageView = {
@@ -164,6 +166,8 @@ export type ChatPanelProps = {
   onOpenAttachment?: (attachment: ChatAttachmentView) => void;
   /** Réservé au notaire : verser une pièce du fil aux annexes du bail. */
   onAddAttachmentToBail?: (attachment: ChatAttachmentView) => void;
+  /** Réservé au notaire : la commande posée sur une pièce jointe d'un message (ranger dans le dossier). */
+  renderAttachmentAction?: (attachment: ChatAttachmentView, tone: "me" | "them") => React.ReactNode;
   onDeleteMessage?: (messageId: string) => void;
   /** Le formulaire de réponse d'une demande, rendu par l'appelant. */
   renderRespond?: (request: ChatRequestView) => React.ReactNode;
@@ -184,6 +188,7 @@ export function ChatPanel({
   onDownloadAttachment,
   onOpenAttachment,
   onAddAttachmentToBail,
+  renderAttachmentAction,
   onDeleteMessage,
   renderRespond,
   renderRequestFooter,
@@ -369,6 +374,7 @@ export function ChatPanel({
                                   ? () => onAddAttachmentToBail(attachment)
                                   : undefined
                               }
+                              action={renderAttachmentAction?.(attachment, mine ? "me" : "them")}
                             />
                           ))}
                         </MessageContent>

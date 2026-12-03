@@ -8,6 +8,28 @@ import { buildChecklistRows, toChecklistDocument, type ChecklistRow } from "@/li
 import { getRequiredPropertyFields } from "@/lib/utils/required-fields";
 import { NOTAIRE_KEY_PREFIX, pointKey } from "@/lib/utils/verification";
 import type { PieceGroup } from "@/components/admin/fiche/pieces-section";
+import { documentKindLabels } from "@/lib/utils/document-labels";
+import type { DocumentTargetLike } from "@/lib/utils/document-checklist";
+
+/**
+ * Pièce du dossier où le notaire peut ranger un fichier reçu dans la messagerie : une ligne de la
+ * vérification (pièce d'une partie ou du logement), avec l'endroit où la pièce est rattachée en base.
+ */
+export interface FilingSlot {
+  /** Clé de la ligne dans la vérification (ouvre la pièce pour la valider). */
+  key: string;
+  /** Partie à qui la pièce appartient ; absente pour une pièce du logement. */
+  partyId: string | null;
+  /** « Propriétaire · David Serfaty », « Le logement ». */
+  group: string;
+  /** « Pièce d'identité », « Diagnostics ». */
+  label: string;
+  kind: string;
+  target: DocumentTargetLike;
+  required: boolean;
+  /** Pièces déjà rangées sur cette ligne. */
+  documentIds: string[];
+}
 
 export interface NotaireReview {
   groups: PieceGroup[];
@@ -20,6 +42,8 @@ export interface NotaireReview {
   started: boolean;
   /** Pourquoi « Le bail est signé » n'est pas encore possible (null quand c'est possible). */
   reason: string | null;
+  /** Où ranger un fichier reçu dans la messagerie. */
+  slots: FilingSlot[];
 }
 
 /** Dossier tel que le notaire le lit (parties avec personnes, société et leurs pièces ; bien ; bail). */
@@ -68,6 +92,23 @@ export function notaireReview(
   });
 
   const groups: PieceGroup[] = [];
+  const slots: FilingSlot[] = [];
+  // Les lignes proposées sont celles que le notaire vérifie (déjà fournies ou obligatoires), avec leur cible.
+  const addSlots = (rows: ChecklistRow[], partyId: string | null, group: string) => {
+    for (const row of rows) {
+      if (!row.upload || (row.documents.length === 0 && !row.required)) continue;
+      slots.push({
+        key: row.key,
+        partyId,
+        group,
+        label: row.label || documentKindLabels[row.kind] || row.kind,
+        kind: row.kind,
+        target: row.upload,
+        required: row.required,
+        documentIds: row.documents.map((d) => d.id),
+      });
+    }
+  };
   const parties = bail?.parties ?? [];
   for (const [role, profil, title] of [
     ["OWNER", "PROPRIETAIRE", "Propriétaire"],
@@ -75,7 +116,9 @@ export function notaireReview(
   ] as const) {
     for (const party of parties.filter((p: any) => p.profilType === profil)) {
       const points = buildPartyPoints(party, null, party.documents ?? [], profil, { commercial });
-      const rows = forNotaire(partyPieceRows(points, false, mine));
+      const raw = partyPieceRows(points, false, mine);
+      addSlots(raw, party.id, points.name ? `${title} · ${points.name}` : title);
+      const rows = forNotaire(raw);
       if (rows.length === 0) continue;
       groups.push({
         id: `notaire-${party.id}`,
@@ -89,13 +132,13 @@ export function notaireReview(
     }
   }
   if (property) {
-    const rows = forNotaire(
-      buildChecklistRows(
-        getRequiredPropertyFields(property.legalStatus, property.subdivisionOver10Years).requiredDocuments,
-        (property.documents ?? []).map(toChecklistDocument),
-        { keyPrefix: `property-${property.id}`, target: { propertyId: property.id } },
-      ),
+    const raw = buildChecklistRows(
+      getRequiredPropertyFields(property.legalStatus, property.subdivisionOver10Years).requiredDocuments,
+      (property.documents ?? []).map(toChecklistDocument),
+      { keyPrefix: `property-${property.id}`, target: { propertyId: property.id } },
     );
+    addSlots(raw, null, "Le logement");
+    const rows = forNotaire(raw);
     if (rows.length > 0) {
       groups.push({
         id: "notaire-logement",
@@ -139,7 +182,7 @@ export function notaireReview(
       : missing > 0
         ? `${missing} pièce${missing > 1 ? "s" : ""} obligatoire${missing > 1 ? "s" : ""} manquante${missing > 1 ? "s" : ""} : demandez-la${missing > 1 ? "s" : ""} au client.`
         : null;
-  return { groups, toVerify, missing, done: reason === null, reason, started: mine.size > 0 };
+  return { groups, toVerify, missing, done: reason === null, reason, started: mine.size > 0, slots };
 }
 
 /** État de la vérification d'un notaire sur un bail (pour refuser « signé » côté serveur). */

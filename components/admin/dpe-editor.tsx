@@ -24,12 +24,15 @@ export function DpeEditor({
   dpeClass,
   gesClass,
   dpeDate,
+  link = false,
 }: {
   propertyId: string;
   dpeClass: string | null;
   gesClass: string | null;
   /** « yyyy-MM-dd » */
   dpeDate: string | null;
+  /** « Corriger » en lien, comme les données d'une pièce d'identité. */
+  link?: boolean;
 }) {
   const pathname = usePathname();
   const [open, setOpen] = React.useState(false);
@@ -68,11 +71,19 @@ export function DpeEditor({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button type="button" variant="outline" size="sm" className="h-9 gap-1.5">
-          <Pencil className="size-3.5" />
-          {filled ? "Modifier" : "Saisir"}
-          <span className="sr-only"> le DPE</span>
-        </Button>
+        {link ? (
+          <button type="button" className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[13px] font-semibold text-primary hover:bg-primary/5">
+            <Pencil className="size-3.5" />
+            {filled ? "Corriger" : "Saisir"}
+            <span className="sr-only"> le DPE</span>
+          </button>
+        ) : (
+          <Button type="button" variant="outline" size="sm" className="h-9 gap-1.5">
+            <Pencil className="size-3.5" />
+            {filled ? "Modifier" : "Saisir"}
+            <span className="sr-only"> le DPE</span>
+          </Button>
+        )}
       </PopoverTrigger>
       <PopoverContent align="end" collisionPadding={16} className="w-[min(22rem,calc(100vw-2rem))]">
         <div className="flex flex-col gap-4">

@@ -14,9 +14,11 @@ import { formatPhone } from "@/lib/utils/phone-format";
 import { REGISTERED_LABELS, registryNotes } from "@/lib/utils/company-registry";
 import { CompanyRegistryButton } from "@/components/admin/company-registry-button";
 import { AskFieldsButton, ComplementRequestButton } from "@/components/complements/complement-composer";
-import { pointKey, summarize, summaryChip, type VerificationPointState } from "@/lib/utils/verification";
+import { isPointVerified, pointKey, summarize, summaryChip, type VerificationPointState } from "@/lib/utils/verification";
 import { cn } from "@/lib/utils";
-import { RuleTag } from "@/components/admin/fiche/fiche-context";
+import { ClaimTag, RuleTag } from "@/components/admin/fiche/fiche-context";
+import { DataGroup, DataRow, DataSection } from "@/components/admin/fiche/data-card";
+import { PartyDataRow } from "@/components/admin/fiche/data-edit-row";
 import { documentKindLabels } from "@/lib/utils/document-labels";
 import { questionsForDataFields } from "@/lib/rules/complement-questions";
 import { fieldComplementKey } from "@/lib/utils/complement";
@@ -102,6 +104,7 @@ function fieldDisplay(f: GroupField): string {
   if (f.kind === "registered") return f.value === "yes" ? REGISTERED_LABELS.yes : REGISTERED_LABELS.no;
   if (f.kind === "familyStatus") return FAMILY_STATUS_LABELS[f.value] || f.value;
   if (f.kind === "matrimonialRegime") return MATRIMONIAL_REGIME_LABELS[f.value] || f.value;
+  if (f.kind === "phone") return formatPhone(f.value) || f.value;
   return f.value;
 }
 
@@ -151,7 +154,7 @@ export function partyPieceRows(data: PartyPoints, locked: boolean, verifiedKeys:
     const linked = [
       ...data.groups
         .filter((g) => g.missing.length === 0 && proofRowFor(data, g)?.key === row.key)
-        .map((g) => ({ key: g.key, label: g.label, verified: locked || verifiedKeys.has(g.key) })),
+        .map((g) => ({ key: g.key, label: g.label, verified: isPointVerified(verifiedKeys, g.key, locked) })),
       ...(isKbis ? kbisChecks.filter((check) => !check.auto).map((check) => ({ key: check.key, label: check.ruleLabel, verified: check.verified })) : []),
     ];
     row = linked.length > 0 ? { ...row, linkedPoints: linked } : row;
@@ -218,7 +221,7 @@ export function docRowKeys(rows: ChecklistRow[]): Record<string, string> {
 export function docPoints(rows: ChecklistRow[], keys: Record<string, string>) {
   return rows
     .filter((row) => row.documents.length > 0 || row.required)
-    .map((row) => ({ key: keys[row.key], missing: row.documents.length === 0 }));
+    .map((row) => ({ key: keys[row.key], missing: row.documents.length === 0 || !!row.incomplete }));
 }
 
 /** Ajoute l'état « validé » aux points d'un bloc. */
@@ -227,7 +230,7 @@ export function withVerified(
   verifiedKeys: Set<string>,
   locked: boolean,
 ): VerificationPointState[] {
-  return points.map((p) => ({ ...p, verified: !p.missing && (locked || verifiedKeys.has(p.key)) }));
+  return points.map((p) => ({ ...p, verified: !p.missing && isPointVerified(verifiedKeys, p.key, locked) }));
 }
 
 /**
@@ -466,7 +469,10 @@ export function PartyCheckSection({
   complement,
   number,
   hidePieces = false,
+  dataLocked = locked,
 }: {
+  /** Fiche dossier : modifications des données bloquées (par défaut comme la validation). */
+  dataLocked?: boolean;
   id: string;
   /** Fiche dossier : numéro de la section ; le nom passe dans le sous-titre (il est déjà dans l'en-tête). */
   number?: number;
@@ -522,8 +528,108 @@ export function PartyCheckSection({
   const sectionPoints = hidePieces ? data.points.filter((pt) => !docKeySet.has(pt.key) && !provenKeys.has(pt.key)) : data.points;
   const summary = summarize(withVerified(sectionPoints, verifiedKeys, locked));
   const chip = summaryChip(summary);
-  const isVerified = (key: string) => locked || verifiedKeys.has(key);
+  const isVerified = (key: string) => isPointVerified(verifiedKeys, key, locked);
   const persons: any[] = party.persons || [];
+
+  // Fiche dossier : présentation de l'espace notaire (une ligne par donnée), avec les actions de l'équipe.
+  if (hidePieces) {
+    const plural = persons.length > 1 ? "s" : "";
+    return (
+      <DataSection
+        id={id}
+        title={`${roleTitle}${plural}`}
+        subtitle={
+          <>
+            {join([data.name, data.kindLabel, formNote])}{" "}
+            <Link href={`/interface/clients/${party.id}`} className="ml-1 inline-flex items-center gap-0.5 font-medium text-primary hover:underline">
+              Fiche client
+              <ArrowUpRight className="size-3.5" />
+            </Link>
+          </>
+        }
+        actions={
+          <>
+            {summary.missing > 0 && <StateChip tone="missing">{chip.label}</StateChip>}
+            {complement && !dataLocked && (
+              <ComplementRequestButton bailId={complement.bailId} target={complement.target} label="Demander" icon={<MessageSquarePlus className="size-4" />} />
+            )}
+          </>
+        }
+      >
+        {data.groups.map((g) => {
+          const missing = g.missing.length > 0;
+          const info = g.kind === "coordonnees";
+          const proof = !missing && !info ? proofRowFor(data, g) : undefined;
+          const proofLabel = proof ? proof.label || documentKindLabels[proof.kind] || proof.kind : "";
+          const proofOk = proof ? isVerified(g.key) && isVerified(data.docKeys[proof.key]) : false;
+          const asked = complement
+            ? questionsForDataFields(g.editor.entity, [...g.editor.fields.map((f) => f.field), ...g.missing], {
+                commercial: complement.commercial,
+                primaryPerson: g.primary,
+              }).map((qid) => fieldComplementKey(qid, g.editor.entity === "person" ? { personId: g.editor.id } : { entrepriseId: g.editor.id }))
+            : [];
+          // L'e-mail (celui de l'espace) n'est pas modifiable ici : affiché en tête des coordonnées.
+          const email = info
+            ? g.editor.entity === "entreprise"
+              ? party.entreprise?.email
+              : persons.find((person) => person.id === g.editor.id)?.email
+            : null;
+          const notes = g.kind === "societe" && party.entreprise ? registryNotes(party.entreprise) : [];
+          return (
+            <DataGroup
+              key={g.key}
+              title={g.label}
+              tags={
+                proof || asked.length > 0 || notes.length > 0 ? (
+                  <>
+                    {proof && (
+                      <a href="#bloc-pieces" className="inline-flex">
+                        <RuleTag tone={proofOk ? "ok" : "neutral"}>
+                          {proofOk ? `✓ Vérifiée avec : ${proofLabel.toLowerCase()}` : `À vérifier avec : ${proofLabel.toLowerCase()} →`}
+                        </RuleTag>
+                      </a>
+                    )}
+                    {notes.map((n) => (
+                      <RuleTag key={n} tone={n.startsWith("Vérifiée") ? "ok" : n.startsWith("⚠") ? "bad" : "warn"}>
+                        {n.startsWith("Vérifiée") ? `✓ ${n}` : n}
+                      </RuleTag>
+                    ))}
+                    <ClaimTag keys={asked.length > 0 ? asked : undefined} />
+                  </>
+                ) : undefined
+              }
+              actions={
+                !dataLocked && (
+                  <>
+                    {missing && complement && (
+                      <AskFieldsButton
+                        bailId={complement.bailId}
+                        target={complement.target}
+                        scope={g.editor.entity}
+                        targetId={g.editor.id}
+                        fields={g.missing}
+                        commercial={complement.commercial}
+                        primaryPerson={g.primary}
+                      />
+                    )}
+                    {g.registry && !proof && (
+                      <CompanyRegistryButton entrepriseId={g.registry.entrepriseId} registration={g.registry.registration} representativeName={g.registry.representativeName} />
+                    )}
+                  </>
+                )
+              }
+            >
+              {/* L'e-mail est celui de l'espace client : affiché, pas modifiable ici. */}
+              {info && <DataRow label="E-mail" value={email} missing={g.missing.includes("email")} />}
+              {g.editor.fields.map((f) => (
+                <PartyDataRow key={f.field} entity={g.editor.entity} id={g.editor.id} field={f} display={fieldDisplay(f)} locked={dataLocked} />
+              ))}
+            </DataGroup>
+          );
+        })}
+      </DataSection>
+    );
+  }
 
   return (
     <CheckSection

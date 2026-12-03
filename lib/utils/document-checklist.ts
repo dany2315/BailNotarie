@@ -58,6 +58,11 @@ export interface ChecklistRow {
    * est bonne » les valide en même temps (mêmes clés de point qu'avant).
    */
   linkedPoints?: Array<{ key: string; label: string; verified: boolean }>;
+  /**
+   * Fiche dossier : pièce déposée mais incomplète (diagnostics : un diagnostic obligatoire manque ou est à
+   * refaire). Elle compte comme manquante et ne peut pas être déclarée bonne ; le texte dit ce qui manque.
+   */
+  incomplete?: string;
 }
 
 /**

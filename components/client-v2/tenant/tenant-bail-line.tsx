@@ -11,6 +11,7 @@ import { BailChatSheet } from "@/components/client/bail-chat-sheet";
 import { useOwnerRuntime } from "../owner-runtime";
 import { IconTile, MicroLabel, Pill } from "../owner-ui";
 import { STEPS, tenantBailFacts, type TenantBail } from "./model";
+import { ComplementLineNotice, useBailComplementRequests } from "../complement-requests";
 
 /* =========================================================================
    La ligne d'un bail, côté locataire.
@@ -86,6 +87,7 @@ export function TenantBailLine({
   const { demo } = useOwnerRuntime();
   const facts = tenantBailFacts(bail);
   const [expanded, setExpanded] = React.useState(false);
+  const requests = useBailComplementRequests(bail.id);
 
   const period =
     bail.effectiveDate &&
@@ -100,7 +102,8 @@ export function TenantBailLine({
   return (
     <div className={className}>
       <div className="flex items-start gap-2.5 px-4 py-3">
-        <StatusDot tone={facts.view.tone} />
+        {/* Une demande en attente : le dossier attend quelque chose du locataire. */}
+        <StatusDot tone={requests.length > 0 ? "amber" : facts.view.tone} />
 
         <button
           type="button"
@@ -156,6 +159,9 @@ export function TenantBailLine({
           </button>
         </div>
       </div>
+
+      {/* Une demande de pièces ou d'informations se voit sans déplier. */}
+      <ComplementLineNotice bailId={bail.id} />
 
       {expanded && (
         <div className="border-t border-slate-200/70 bg-white px-4 py-4">

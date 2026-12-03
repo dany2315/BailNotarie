@@ -34,7 +34,7 @@ export interface BailTermInput {
   help?: string;
 }
 
-const OPTIONS: Partial<Record<BailTermField, Record<string, string>>> = {
+export const BAIL_TERM_OPTIONS: Partial<Record<BailTermField, Record<string, string>>> = {
   bailType: {
     BAIL_NU_3_ANS: "Bail nu 3 ans",
     BAIL_NU_6_ANS: "Bail nu 6 ans",
@@ -109,7 +109,7 @@ export function BailTermsEditor({ bailId, title, fields }: { bailId: string; tit
             const id = `bail-${bailId}-${f.field}`;
             const value = drafts[f.field] ?? "";
             const set = (next: string) => setDrafts((prev) => ({ ...prev, [f.field]: next }));
-            const options = OPTIONS[f.field];
+            const options = BAIL_TERM_OPTIONS[f.field];
             return (
               <div key={f.field} className="flex flex-col gap-1.5">
                 <Label htmlFor={id} className="flex items-center gap-2">

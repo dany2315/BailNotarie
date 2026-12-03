@@ -19,20 +19,28 @@ export type FileProgress = {
 };
 
 const IDLE: FileProgress = { status: "idle", loaded: 0, total: null, objectUrl: null, blob: null };
+const LOADING: FileProgress = { ...IDLE, status: "loading" };
 
 /** `mimeType` : type connu de la pièce, prioritaire sur celui du serveur (souvent générique). */
 export function useFileProgress(url: string | null, mimeType?: string | null): FileProgress {
-  const [state, setState] = React.useState<FileProgress>(IDLE);
+  // L'état est rangé avec l'adresse qu'il décrit : quand l'adresse change, l'ancien fichier
+  // (déjà libéré) n'est jamais rendu, même le temps d'un affichage.
+  const [entry, setEntry] = React.useState<{ url: string | null; state: FileProgress }>({ url: null, state: IDLE });
+  const setState = React.useCallback(
+    (next: FileProgress | ((s: FileProgress) => FileProgress), forUrl: string | null) =>
+      setEntry((e) => ({ url: forUrl, state: typeof next === "function" ? next(e.url === forUrl ? e.state : IDLE) : next })),
+    [],
+  );
 
   React.useEffect(() => {
     if (!url) {
-      setState(IDLE);
+      setState(IDLE, null);
       return;
     }
     const controller = new AbortController();
     let cancelled = false;
     let objectUrl: string | null = null;
-    setState({ status: "loading", loaded: 0, total: null, objectUrl: null, blob: null });
+    setState({ status: "loading", loaded: 0, total: null, objectUrl: null, blob: null }, url);
 
     (async () => {
       try {
@@ -52,14 +60,14 @@ export function useFileProgress(url: string | null, mimeType?: string | null): F
           const now = performance.now();
           if (now - lastPaint > 80 && !cancelled) {
             lastPaint = now;
-            setState((s) => ({ ...s, loaded, total }));
+            setState((s) => ({ ...s, loaded, total }), url);
           }
         }
         const blob = new Blob(chunks as BlobPart[], { type: mimeType || response.headers.get("content-type") || "" });
         objectUrl = URL.createObjectURL(blob);
-        if (!cancelled) setState({ status: "done", loaded, total: total ?? loaded, objectUrl, blob });
+        if (!cancelled) setState({ status: "done", loaded, total: total ?? loaded, objectUrl, blob }, url);
       } catch {
-        if (!cancelled) setState((s) => ({ ...s, status: "error" }));
+        if (!cancelled) setState((s) => ({ ...s, status: "error" }), url);
       }
     })();
 
@@ -70,5 +78,6 @@ export function useFileProgress(url: string | null, mimeType?: string | null): F
     };
   }, [url]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return state;
+  if (!url) return IDLE;
+  return entry.url === url ? entry.state : LOADING;
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { cn } from "@/lib/utils";
 
 /*
  * Première page d'un PDF, dessinée dans le navigateur (pdf.js). Chargé seulement côté navigateur
@@ -8,13 +9,28 @@ import * as React from "react";
  * (public/pdfjs), même version que la bibliothèque.
  */
 const WORKER_SRC = "/pdfjs/pdf.worker-6.4.299.min.mjs";
+/*
+ * Décodeurs et polices de pdf.js, servis par le site (public/pdfjs/6.4.299, copiés de pdfjs-dist) :
+ * sans eux, les PDF scannés (images JBIG2 ou JPEG 2000, fréquents chez les diagnostiqueurs et les
+ * notaires) s'affichaient en pages blanches, et les polices non incluses dans le fichier manquaient.
+ */
+const ASSETS = "/pdfjs/6.4.299";
+function documentOptions(url: string) {
+  return {
+    url,
+    // Lecture par morceaux : seul le nécessaire est téléchargé.
+    disableAutoFetch: true,
+    wasmUrl: `${ASSETS}/wasm/`,
+    standardFontDataUrl: `${ASSETS}/standard_fonts/`,
+    iccUrl: `${ASSETS}/iccs/`,
+  };
+}
 const cache = new Map<string, Promise<string>>();
 
 async function render(url: string, width: number): Promise<string> {
   const pdfjs = await import("pdfjs-dist");
   pdfjs.GlobalWorkerOptions.workerSrc = WORKER_SRC;
-  // Lecture par morceaux : seul le début du fichier est téléchargé pour la première page.
-  const task = pdfjs.getDocument({ url, disableAutoFetch: true });
+  const task = pdfjs.getDocument(documentOptions(url));
   const doc = await task.promise;
   try {
     const page = await doc.getPage(1);
@@ -78,7 +94,7 @@ export function PdfPages({ url, onFail }: { url: string; onFail: () => void }) {
       try {
         const pdfjs = await import("pdfjs-dist");
         pdfjs.GlobalWorkerOptions.workerSrc = WORKER_SRC;
-        task = pdfjs.getDocument({ url, disableAutoFetch: true });
+        task = pdfjs.getDocument(documentOptions(url));
         const loaded = await task.promise;
         if (!cancelled) setDoc(loaded);
       } catch {
@@ -103,15 +119,51 @@ export function PdfPages({ url, onFail }: { url: string; onFail: () => void }) {
   );
 }
 
+/*
+ * Deux pages dessinées à la fois au plus : la page qu'on regarde passe avant les suivantes, et un
+ * gros dossier scanné ne fige pas le navigateur.
+ */
+let running = 0;
+const waiting: Array<() => void> = [];
+async function inTurn<T>(job: () => Promise<T>): Promise<T> {
+  if (running >= 2) await new Promise<void>((resolve) => waiting.push(resolve));
+  running++;
+  try {
+    return await job();
+  } finally {
+    running--;
+    waiting.shift()?.();
+  }
+}
+
+/** Premier ancêtre qui défile : la zone de lecture du panneau (sinon la page). */
+function scrollParent(el: HTMLElement): HTMLElement | null {
+  for (let node = el.parentElement; node; node = node.parentElement) {
+    if (/(auto|scroll)/.test(getComputedStyle(node).overflowY)) return node;
+  }
+  return null;
+}
+
+/*
+ * Une page : dessinée un peu avant d'arriver à l'écran, puis gardée en image (JPEG en mémoire).
+ * Avant, chaque page restait une grande toile (5 à 10 Mo) : sur un dossier de 57 pages scannées,
+ * le navigateur finissait par vider ces toiles, et des pages redevenaient blanches. Tant que la page
+ * n'est pas prête, son emplacement l'annonce (« Page 12… ») au lieu d'un blanc.
+ */
 function PdfPage({ doc, number }: { doc: any; number: number }) {
   const holder = React.useRef<HTMLDivElement>(null);
-  const canvasRef = React.useRef<HTMLCanvasElement>(null);
   const [visible, setVisible] = React.useState(number <= 2);
   const [ratio, setRatio] = React.useState(1.414);
+  const [image, setImage] = React.useState<string | null>(null);
+  const [failed, setFailed] = React.useState(false);
   React.useEffect(() => {
     const el = holder.current;
     if (!el || visible) return;
-    const observer = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && setVisible(true), { rootMargin: "600px" });
+    // Observée dans la zone qui défile : la marge prépare les pages suivantes avant qu'on y arrive.
+    const observer = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && setVisible(true), {
+      root: scrollParent(el),
+      rootMargin: "1500px 0px",
+    });
     observer.observe(el);
     return () => observer.disconnect();
   }, [visible]);
@@ -119,29 +171,47 @@ function PdfPage({ doc, number }: { doc: any; number: number }) {
     if (!visible) return;
     let cancelled = false;
     let renderTask: any = null;
-    (async () => {
+    let objectUrl: string | null = null;
+    void inTurn(async () => {
+      if (cancelled) return;
       const page = await doc.getPage(number);
       const base = page.getViewport({ scale: 1 });
       if (cancelled) return;
       setRatio(base.height / base.width);
       const width = holder.current?.clientWidth || 700;
-      const viewport = page.getViewport({ scale: (width * (window.devicePixelRatio || 1)) / base.width });
-      const canvas = canvasRef.current;
-      const context = canvas?.getContext("2d");
-      if (!canvas || !context) return;
+      const viewport = page.getViewport({ scale: (width * Math.min(window.devicePixelRatio || 1, 2)) / base.width });
+      const canvas = document.createElement("canvas");
       canvas.width = Math.ceil(viewport.width);
       canvas.height = Math.ceil(viewport.height);
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("canvas");
       renderTask = page.render({ canvas, canvasContext: context, viewport } as any);
-      await renderTask.promise.catch(() => undefined);
-    })();
+      await renderTask.promise;
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.88));
+      canvas.width = 0;
+      canvas.height = 0;
+      if (!blob) throw new Error("image");
+      objectUrl = URL.createObjectURL(blob);
+      if (!cancelled) setImage(objectUrl);
+    }).catch(() => {
+      if (!cancelled) setFailed(true);
+    });
     return () => {
       cancelled = true;
       renderTask?.cancel?.();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [visible, doc, number]);
   return (
-    <div ref={holder} className="w-full overflow-hidden rounded-md bg-white shadow-sm" style={{ aspectRatio: `1 / ${ratio}` }}>
-      <canvas ref={canvasRef} className="block size-full" aria-label={`Page ${number}`} />
+    <div ref={holder} className="relative w-full overflow-hidden rounded-md bg-white shadow-sm" style={{ aspectRatio: `1 / ${ratio}` }}>
+      {image ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={image} alt={`Page ${number}`} className="block size-full" />
+      ) : (
+        <span className={cn("absolute inset-0 flex items-center justify-center text-[13px] text-muted-foreground", !failed && "animate-pulse bg-slate-100")}>
+          {failed ? `Page ${number} : affichage impossible, téléchargez le fichier.` : `Page ${number}…`}
+        </span>
+      )}
     </div>
   );
 }

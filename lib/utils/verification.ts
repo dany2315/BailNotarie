@@ -20,6 +20,20 @@ export function fingerprint(value: unknown): string {
 /** Validations du notaire : mêmes clés que celles de l'équipe, précédées de ce préfixe (séparées d'elles). */
 export const NOTAIRE_KEY_PREFIX = "notaire:";
 
+/**
+ * Validation retirée par l'équipe après l'envoi au notaire. Une fois le dossier envoyé, tous ses points
+ * comptent comme vérifiés ; cette marque (« retire: » + clé du point) en sort un, sans rien effacer d'autre.
+ */
+export const REVOKED_KEY_PREFIX = "retire:";
+
+/**
+ * Un point est-il vérifié ? Avant l'envoi au notaire : seulement s'il a été validé. Après (`sent`) :
+ * toujours, sauf si l'équipe a retiré sa validation.
+ */
+export function isPointVerified(keys: Set<string>, key: string, sent: boolean): boolean {
+  return sent ? !keys.has(`${REVOKED_KEY_PREFIX}${key}`) : keys.has(key);
+}
+
 export function pointKey(base: string, values: unknown): string {
   return `${base}#${fingerprint(values)}`;
 }

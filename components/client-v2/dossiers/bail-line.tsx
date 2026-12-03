@@ -13,6 +13,7 @@ import { useOwnerRuntime } from "../owner-runtime";
 import { StepBar, useBailFacts, type OwnerBailCardData } from "../owner-bail-card";
 import { MicroLabel } from "../owner-ui";
 import { stageOf } from "./model";
+import { ComplementLineNotice, useBailComplementRequests } from "../complement-requests";
 
 /* =========================================================================
    La ligne d'un bail.
@@ -34,14 +35,15 @@ const DOT_TONE: Record<string, string> = {
   done: "bg-emerald-500",
 };
 
-function StatusDot({ status, className }: { status: string; className?: string }) {
+function StatusDot({ status, waiting = false, className }: { status: string; waiting?: boolean; className?: string }) {
   const stage = stageOf(status);
   const terminal = stage === "done" && status !== "SIGNED";
   return (
     <span
       className={cn(
         "mt-[7px] h-[7px] w-[7px] shrink-0 rounded-full",
-        terminal ? "bg-slate-300" : DOT_TONE[stage],
+        // Une demande en attente : le dossier attend quelque chose du propriétaire.
+        waiting ? DOT_TONE.todo : terminal ? "bg-slate-300" : DOT_TONE[stage],
         className,
       )}
     />
@@ -94,6 +96,7 @@ export function BailLine({ bail, showProperty = false, onOpenDetail, className }
   const facts = useBailFacts(bail);
   const [expanded, setExpanded] = React.useState(false);
   const [tenantDialog, setTenantDialog] = React.useState(false);
+  const requests = useBailComplementRequests(bail.id);
 
   const missingTenant = bail.status === "AWAITING_TENANT" && !facts.tenantName;
   const period =
@@ -115,7 +118,7 @@ export function BailLine({ bail, showProperty = false, onOpenDetail, className }
   return (
     <div className={className}>
       <div className="flex items-start gap-2.5 px-4 py-3">
-        <StatusDot status={bail.status} />
+        <StatusDot status={bail.status} waiting={requests.length > 0} />
 
         <button
           type="button"
@@ -176,6 +179,9 @@ export function BailLine({ bail, showProperty = false, onOpenDetail, className }
           </button>
         </div>
       </div>
+
+      {/* Une demande de pièces ou d'informations se voit sans déplier. */}
+      <ComplementLineNotice bailId={bail.id} />
 
       {/* Le dépli : ce qu'il faut de plus, sans changer de page. */}
       {expanded && (

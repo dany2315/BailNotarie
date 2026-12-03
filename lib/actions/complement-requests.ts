@@ -24,7 +24,11 @@ import MailComplement from "@/emails/mail-complement";
 import MailNotaireComplementAnswered, { complementAnsweredSubject } from "@/emails/mail-notaire-complement-answered";
 import { getActorName, getClientDisplayName, getClientGreetingName } from "@/lib/actions/bail-audit-log";
 import { deleteDocumentFromDB } from "@/lib/document-storage";
-import { queueDiagnosticReading } from "@/lib/diagnostics/run";
+import { queueDiagnosticReading, startItemReading } from "@/lib/diagnostics/run";
+import { loadDiagnosticState } from "@/lib/diagnostics/state";
+import { diagnosticRequestRows, isToFix } from "@/lib/diagnostics/items";
+import { installationsFromForm, requiredDiagnostics } from "@/lib/utils/installations";
+import { DIAGNOSTIC_ITEM_KEYS, isDiagnosticItemKey } from "@/lib/diagnostics/schema";
 import { isValidUploadKey } from "@/lib/upload-access";
 import { createUserForClient } from "@/lib/utils/user-creation";
 import { createNotificationForAllUsers, createNotificationForUser } from "@/lib/utils/notifications";
@@ -48,6 +52,10 @@ import {
   complementItemKey,
   complementKey,
   complementRequestPath,
+  diagnosticComplementKey,
+  diagnosticOfItem,
+  DIAGNOSTIC_FIELD_PREFIX,
+  AUTO_DIAGNOSTIC_PREFIX,
   fieldComplementKey,
   type ComplementItemKindValue,
   type ComplementReasonValue,
@@ -186,6 +194,11 @@ export interface ComposerRow {
   documents: ComposerDocument[];
   /** Déjà dans une demande en cours (en attente du client ou à vérifier). */
   pending: boolean;
+  /**
+   * Diagnostic précis (DPE, électricité…) lu dans les fichiers du bien : la pièce « Diagnostics » est demandée pour lui,
+   * avec le motif et la précision préparés. owner : à demander d'office ; sinon à contrôler d'abord par l'équipe.
+   */
+  diagnostic?: { id: string; status: string; reason: ComplementReasonValue; note: string; owner: boolean };
 }
 
 /** Information qu'on peut demander (une question du formulaire). */
@@ -386,6 +399,25 @@ async function composerRows(bail: LoadedBail, target: ReminderTarget): Promise<C
       });
     }
   }
+
+  // Diagnostics lus dans les fichiers du bien : chacun peut être demandé à part (« Diagnostic électricité »…).
+  if (target === ReminderTarget.OWNER && bail.property) {
+    const state = await loadDiagnosticState(bail.property.id, bail.bailFamily === BailFamille.COMMERCIAL);
+    for (const diag of diagnosticRequestRows(state?.items ?? [])) {
+      const ids = { propertyId: bail.property.id };
+      rows.push({
+        key: diagnosticComplementKey(diag.id, ids),
+        kind: DocumentKind.DIAGNOSTICS,
+        label: diag.label,
+        group: "property",
+        level: diag.owner ? "blocking" : "extra",
+        target: ids,
+        documents: [],
+        pending: false,
+        diagnostic: { id: diag.id, status: diag.status, reason: diag.reason, note: diag.note, owner: diag.owner },
+      });
+    }
+  }
   return rows;
 }
 
@@ -494,7 +526,13 @@ const itemSchema = z.object({
   note: z.string().trim().max(COMPLEMENT_NOTE_MAX).optional(),
   target: targetSchema,
   replacesDocumentIds: z.array(z.string().min(1)).max(20).default([]),
+  /** Diagnostic précis visé par la pièce « Diagnostics » (DPE, électricité…). */
+  diagnostic: z.enum(DIAGNOSTIC_ITEM_KEYS as [string, ...string[]]).optional(),
 });
+
+/** Clé d'une pièce envoyée par l'équipe (un diagnostic précis a la sienne). */
+const itemKey = (item: z.infer<typeof itemSchema>) =>
+  item.diagnostic ? diagnosticComplementKey(item.diagnostic, item.target) : complementKey(item.kind, item.target);
 
 const fieldItemSchema = z.object({
   question: z.enum(FIELD_QUESTION_IDS),
@@ -510,8 +548,19 @@ const sendSchema = z
     message: z.string().trim().max(COMPLEMENT_MESSAGE_MAX).optional(),
     items: z.array(itemSchema).max(40).default([]),
     fields: z.array(fieldItemSchema).max(40).default([]),
+    // Réponses reçues que l'équipe fait refaire : elles repartent dans la même demande, avec le même e-mail.
+    redo: z
+      .array(
+        z.object({
+          itemId: z.string().min(1),
+          reason: z.nativeEnum(ComplementReason),
+          note: z.string().trim().max(COMPLEMENT_NOTE_MAX).optional(),
+        }),
+      )
+      .max(40)
+      .default([]),
   })
-  .refine((data) => data.items.length + data.fields.length > 0, { message: "Choisissez au moins une pièce ou une information" });
+  .refine((data) => data.items.length + data.fields.length + data.redo.length > 0, { message: "Choisissez au moins une pièce ou une information" });
 
 /** Question demandée : elle existe pour cette personne, et sa cible appartient bien au dossier. */
 function resolveField(state: DossierState, field: z.infer<typeof fieldItemSchema>): { ref: QuestionRef; label: string; previousValue: Record<string, unknown> } | string {
@@ -540,6 +589,7 @@ function checkItemTargets(bail: LoadedBail, party: NonNullable<ReturnType<typeof
       (target === ReminderTarget.OWNER && t.propertyId && bail.property?.id === t.propertyId) ||
       (t.bailId && bail.id === t.bailId);
     if (!ok) return `« ${item.label} » ne concerne pas ${target === ReminderTarget.OWNER ? "le propriétaire" : "le locataire"}`;
+    if (item.diagnostic && (item.kind !== DocumentKind.DIAGNOSTICS || !t.propertyId)) return `« ${item.label} » doit être demandé sur les diagnostics du bien`;
     const docs = docsAt(bail, party, t);
     if (item.replacesDocumentIds.some((id) => !docs.some((doc) => doc.id === id && doc.kind === item.kind))) {
       return `La pièce à remplacer ne correspond pas à « ${item.label} »`;
@@ -604,7 +654,7 @@ function revalidateBail(bailId: string) {
 export async function sendComplementRequest(data: unknown): Promise<{ success: true; data: { requestId: string; email: string } } | Fail> {
   const parsed = sendSchema.safeParse(data);
   if (!parsed.success) return { success: false, error: parsed.error.issues[0]?.message || "Données invalides" };
-  const { bailId, target, message, items, fields } = parsed.data;
+  const { bailId, target, message, items, fields, redo } = parsed.data;
   const access = await allowed(() => requireRequester(bailId));
   if (!access) return { success: false, error: "Accès refusé" };
   const { user, origin } = access;
@@ -642,16 +692,26 @@ export async function sendComplementRequest(data: unknown): Promise<{ success: t
   const existing = await prisma.complementRequest.findFirst({
     where: { bailId, clientId: party.id, origin, status: { in: ACTIVE_STATUSES } },
     orderBy: { createdAt: "desc" },
-    include: { items: true },
+    include: { items: { include: { documents: { select: { id: true } } } } },
   });
+
+  // Réponses à redemander : reçues, dans la demande en cours de cette personne.
+  const redoItems = redo.map((line) => ({ line, item: existing?.items.find((item) => item.id === line.itemId) }));
+  for (const { item } of redoItems) {
+    if (!item || item.status !== ComplementItemStatus.PROVIDED) return { success: false, error: "Une des réponses à redemander n'est plus à vérifier : rechargez la page" };
+  }
+  for (const { line, item } of redoItems) {
+    const fieldReason = line.reason === "WRONG_VALUE" || line.reason === "TO_CONFIRM";
+    if ((item!.kind === ComplementItemKind.FIELD) !== fieldReason) return { success: false, error: `Motif invalide pour « ${item!.label} »` };
+  }
 
   // Une ligne déjà attendue n'est pas ajoutée deux fois.
   const pendingKeys = new Set(
     (existing?.items ?? []).filter((item) => item.status === ComplementItemStatus.PENDING).map((item) => complementItemKey(item)),
   );
-  const fresh = items.filter((item) => !pendingKeys.has(complementKey(item.kind, item.target)));
+  const fresh = items.filter((item) => !pendingKeys.has(itemKey(item)));
   const freshFields = resolvedFields.filter(({ field }) => !pendingKeys.has(fieldComplementKey(field.question, field.target)));
-  if (existing && fresh.length === 0 && freshFields.length === 0) return { success: false, error: "Tout cela est déjà demandé" };
+  if (existing && fresh.length === 0 && freshFields.length === 0 && redoItems.length === 0) return { success: false, error: "Tout cela est déjà demandé" };
 
   const startAt = existing?.items.length ?? 0;
   const itemData = [
@@ -662,6 +722,7 @@ export async function sendComplementRequest(data: unknown): Promise<{ success: t
       reason: item.reason,
       note: item.note || null,
       replacesDocumentIds: item.replacesDocumentIds,
+      fieldKey: item.diagnostic ? `${DIAGNOSTIC_FIELD_PREFIX}${item.diagnostic}` : null,
       ...item.target,
     })),
     ...freshFields.map(({ field, label, previousValue }) => ({
@@ -678,6 +739,51 @@ export async function sendComplementRequest(data: unknown): Promise<{ success: t
   let requestId: string;
   let createdItemIds: string[] = [];
   const previous = existing ? { status: existing.status, message: existing.message, sentCount: existing.sentCount, lastSentAt: existing.lastSentAt, submittedAt: existing.submittedAt } : null;
+  // Lignes redemandées : remises en attente (le fichier refusé reste dans le dossier jusqu'à ce que le
+  // nouveau soit accepté), comme « Redemander » sur une ligne, mais dans le même e-mail que le reste.
+  const redoBefore = redoItems.map(({ item }) => ({
+    id: item!.id,
+    documentIds: item!.documents.map((doc) => doc.id),
+    data: {
+      status: item!.status,
+      reason: item!.reason,
+      note: item!.note,
+      replacesDocumentIds: item!.replacesDocumentIds,
+      providedAt: item!.providedAt,
+      ...(sharedFileOf(item!) ? { providedValue: { sameFileAs: sharedFileOf(item!)! } } : {}),
+    },
+  }));
+  if (redoItems.length > 0) {
+    await prisma.$transaction(
+      redoItems.flatMap(({ line, item }) => {
+        const providedIds = item!.documents.map((doc) => doc.id);
+        return [
+          prisma.document.updateMany({ where: { id: { in: providedIds } }, data: { complementItemId: null } }),
+          prisma.complementRequestItem.update({
+            where: { id: item!.id },
+            data: {
+              status: ComplementItemStatus.PENDING,
+              reason: line.reason,
+              note: line.note || null,
+              replacesDocumentIds: Array.from(new Set([...item!.replacesDocumentIds, ...providedIds])),
+              providedAt: null,
+              ...(sharedFileOf(item!) ? { providedValue: Prisma.DbNull } : {}),
+            },
+          }),
+        ];
+      }),
+    );
+  }
+  const undoRedo = async () => {
+    if (redoBefore.length === 0) return;
+    await prisma.$transaction(
+      redoBefore.flatMap((before) => [
+        prisma.document.updateMany({ where: { id: { in: before.documentIds } }, data: { complementItemId: before.id } }),
+        prisma.complementRequestItem.update({ where: { id: before.id }, data: before.data }),
+      ]),
+    );
+  };
+
   if (existing) {
     const created = await prisma.$transaction(itemData.map((item) => prisma.complementRequestItem.create({ data: { ...item, requestId: existing.id }, select: { id: true } })));
     createdItemIds = created.map((item) => item.id);
@@ -715,6 +821,7 @@ export async function sendComplementRequest(data: unknown): Promise<{ success: t
   const sendError = await sendRequestEmail(requestId, false);
   if (sendError) {
     // Rien d'envoyé : on remet la demande dans l'état d'avant.
+    await undoRedo();
     if (existing && previous) {
       await prisma.complementRequestItem.deleteMany({ where: { id: { in: createdItemIds } } });
       await prisma.complementRequest.update({ where: { id: existing.id }, data: previous });
@@ -730,7 +837,7 @@ export async function sendComplementRequest(data: unknown): Promise<{ success: t
       notaireName: getActorName(user),
       clientName: getClientDisplayName(party),
       propertyLabel: bail.property?.label || bail.property?.fullAddress || null,
-      count: items.length + fields.length,
+      count: items.length + fields.length + redo.length,
     }).catch((error) => console.error("[complement-requests] notification notaire", error));
   }
   revalidateBail(bailId);
@@ -934,6 +1041,17 @@ async function recalculate(targets: Array<{ personId?: string | null; entreprise
   for (const id of propertyIds) await updatePropertyCompletionStatus(id).catch((error) => console.error("[complement-requests] bien", error));
 }
 
+/**
+ * Ligne de diagnostic couverte par le fichier d'une autre ligne : le client a envoyé un seul fichier qui
+ * contient plusieurs diagnostics demandés. Le fichier reste rattaché à une seule ligne (jamais deux lignes
+ * Document pour un même fichier) ; les autres le désignent ici. Renvoie l'id du fichier, sinon null.
+ */
+function sharedFileOf(item: { kind: ComplementItemKind | string; providedValue?: unknown }): string | null {
+  if (item.kind !== ComplementItemKind.DOCUMENT) return null;
+  const value = item.providedValue as { sameFileAs?: unknown } | null | undefined;
+  return value && typeof value === "object" && typeof value.sameFileAs === "string" ? value.sameFileAs : null;
+}
+
 type ReviewActor = { id: string; name: string };
 type ItemTarget = { personId: string | null; entrepriseId: string | null; clientId: string | null; propertyId: string | null; bailId: string | null };
 
@@ -955,8 +1073,13 @@ const sameJson = (a: unknown, b: unknown) => JSON.stringify(sortedKeys(a ?? null
  * même endroit du dossier, et celles que la demande visait (illisible, expirée…). Jamais les fichiers que
  * le client vient d'envoyer pour cette ligne.
  */
-async function replaceableDocuments(item: ItemTarget & { id: string; documentKind: DocumentKind | null; replacesDocumentIds: string[] }, db: Prisma.TransactionClient = prisma) {
+async function replaceableDocuments(
+  item: ItemTarget & { id: string; requestId: string; kind: ComplementItemKind; documentKind: DocumentKind | null; replacesDocumentIds: string[]; providedValue?: unknown },
+  db: Prisma.TransactionClient = prisma,
+) {
   if (!item.documentKind) return [];
+  // Fichier commun à plusieurs diagnostics : c'est la nouvelle pièce de cette ligne, pas une ancienne.
+  const shared = sharedFileOf(item);
   // Une « autre pièce » est libre : rien ne dit laquelle elle remplace, sauf celles désignées sur la ligne.
   const sameKindHere = item.documentKind === DocumentKind.OTHER
     ? []
@@ -965,11 +1088,14 @@ async function replaceableDocuments(item: ItemTarget & { id: string; documentKin
     where: {
       archivedAt: null,
       // Jamais les fichiers de la messagerie ni ceux d'une demande du notaire : ce ne sont pas des pièces du dossier.
-      bailMessages: { none: {} },
+      // Sauf un fichier de la messagerie que le notaire a rangé sur une pièce (il a quitté le bail pour sa fiche).
       notaireRequestId: null,
       AND: [
-        // Pas les fichiers envoyés pour cette ligne (une pièce sans demande d'origine reste éligible).
-        { OR: [{ complementItemId: null }, { complementItemId: { not: item.id } }] },
+        { OR: [{ bailMessages: { none: {} } }, { bailId: null }] },
+        // Pas les fichiers envoyés pour cette demande (cette ligne ou une autre : plusieurs diagnostics
+        // demandés ensemble) ; une pièce sans demande d'origine reste éligible.
+        { OR: [{ complementItemId: null }, { complementItem: { requestId: { not: item.requestId } } }] },
+        ...(shared ? [{ id: { not: shared } }] : []),
         { OR: [...sameKindHere, { id: { in: item.replacesDocumentIds } }] },
       ],
     },
@@ -1005,7 +1131,7 @@ async function acceptItem(
 
   if (item.kind === ComplementItemKind.DOCUMENT) {
     const wanted = Array.from(new Set(options.archiveDocumentIds ?? []));
-    const newDocumentId = item.documents[0]?.id ?? null;
+    const newDocumentId = item.documents[0]?.id ?? sharedFileOf(item);
     if (wanted.length > 0 && !newDocumentId) return { ok: false, error: "Aucune nouvelle pièce ne remplace les anciennes" };
     await prisma.$transaction(async (tx) => {
       if (wanted.length > 0) {
@@ -1035,6 +1161,11 @@ async function acceptItem(
       }
       await tx.complementRequestItem.update({ where: { id: item.id }, data: reviewed });
     });
+    // Diagnostics : la nouvelle pièce est lue dès sa réception. Si elle remplace d'anciens fichiers, l'ensemble
+    // a changé : tous les diagnostics du bien sont relus, pour voir ce qui est réglé et ce qui manque encore.
+    if (item.documentKind === DocumentKind.DIAGNOSTICS && item.propertyId && wanted.length > 0) {
+      queueDiagnosticReading(item.propertyId);
+    }
     await recalculate([item]);
     return { ok: true };
   }
@@ -1147,7 +1278,15 @@ export async function reviewComplementItem(data: unknown): Promise<{ success: tr
 
   const { reason, note } = parsed.data;
   const providedIds = item.documents.map((doc) => doc.id);
-  const before = { status: item.status, reason: item.reason, note: item.note, replacesDocumentIds: item.replacesDocumentIds, providedAt: item.providedAt };
+  const shared = sharedFileOf(item);
+  const before = {
+    status: item.status,
+    reason: item.reason,
+    note: item.note,
+    replacesDocumentIds: item.replacesDocumentIds,
+    providedAt: item.providedAt,
+    ...(shared ? { providedValue: { sameFileAs: shared } } : {}),
+  };
   const requestBefore = { status: item.request.status, submittedAt: item.request.submittedAt, message: item.request.message };
   await prisma.$transaction([
     // Le fichier refusé reste dans le dossier jusqu'à ce que le nouveau soit accepté.
@@ -1160,6 +1299,8 @@ export async function reviewComplementItem(data: unknown): Promise<{ success: tr
         note: note || null,
         replacesDocumentIds: Array.from(new Set([...item.replacesDocumentIds, ...providedIds])),
         providedAt: null,
+        // Diagnostic reçu dans un fichier commun : redemandé, il ne s'appuie plus sur ce fichier.
+        ...(shared ? { providedValue: Prisma.DbNull } : {}),
       },
     }),
     // Le message du premier envoi ne correspond plus : la page du client ne l'affiche plus.
@@ -1235,6 +1376,8 @@ export interface StaffComplementItem {
   proposal: boolean;
   /** Pièce reçue : anciennes pièces que l'équipe peut choisir de retirer en l'acceptant. */
   replaceable: Array<ComposerDocument & { suggested: boolean }>;
+  /** Diagnostic reçu dans le même fichier qu'un autre diagnostic de la demande. */
+  sameFile: boolean;
 }
 
 export interface StaffComplementRequest {
@@ -1260,6 +1403,13 @@ export interface StaffComplementRequest {
 export async function getBailComplementRequests(bailId: string): Promise<StaffComplementRequest[]> {
   await requireRole([Role.ADMINISTRATEUR, Role.OPERATEUR, Role.REVIEWER]);
   return loadStaffRequests({ bailId, status: { in: ACTIVE_STATUSES } });
+}
+
+/** Demandes terminées d'un dossier (tout accepté), les plus récentes d'abord : la section les garde en historique. */
+export async function getBailComplementHistory(bailId: string): Promise<StaffComplementRequest[]> {
+  await requireRole([Role.ADMINISTRATEUR, Role.OPERATEUR, Role.REVIEWER]);
+  const requests = await loadStaffRequests({ bailId, status: ComplementRequestStatus.ACCEPTED });
+  return requests.reverse();
 }
 
 /** Pièces que le notaire connecté a lui-même archivées dans ce dossier : il peut toujours les rouvrir. */
@@ -1309,6 +1459,8 @@ async function loadStaffRequests(where: Prisma.ComplementRequestWhereInput): Pro
     },
   });
   const replaceable = new Map<string, StaffComplementItem["replaceable"]>();
+  // Fichiers envoyés via les demandes : une ligne couverte par le fichier d'une autre l'affiche aussi.
+  const sentFiles = new Map(requests.flatMap((request) => request.items.flatMap((item) => item.documents.map((doc) => [doc.id, doc] as const))));
   for (const request of requests) {
     for (const item of request.items) {
       if (item.kind !== ComplementItemKind.DOCUMENT || item.status !== ComplementItemStatus.PROVIDED) continue;
@@ -1340,7 +1492,8 @@ async function loadStaffRequests(where: Prisma.ComplementRequestWhereInput): Pro
       note: item.note,
       status: item.status,
       replaces: item.replacesDocumentIds.length,
-      documents: item.documents.map(toComposerDoc),
+      documents: (item.documents.length > 0 ? item.documents : [sentFiles.get(sharedFileOf(item) ?? "")].filter((doc) => !!doc)).map((doc) => toComposerDoc(doc!)),
+      sameFile: item.documents.length === 0 && !!sharedFileOf(item),
       changes:
         item.kind === ComplementItemKind.FIELD && item.providedValue
           ? describeChanges(item.previousValue as Record<string, unknown> | null, item.providedValue as Record<string, unknown>)
@@ -1372,6 +1525,10 @@ export interface ClientComplementItem {
   question: QuestionRef | null;
   /** Pièce ajoutée d'elle-même après une réponse (ex. contrat de mariage). */
   automatic: boolean;
+  /** Diagnostic précis demandé (DPE, électricité…), sinon null. */
+  diagnostic: string | null;
+  /** Diagnostic couvert par un fichier envoyé pour un autre diagnostic (id de ce fichier), sinon null. */
+  sameFileAs: string | null;
 }
 
 export interface ClientComplementRequest {
@@ -1440,6 +1597,8 @@ function toClientRequest(request: any, state: DossierState | null = null): Clien
         question:
           field && state ? { id: item.fieldKey as FieldQuestionId, personIndex: item.personId ? personIndexOf(state, item.personId) : null } : null,
         automatic: !!item.fieldKey?.startsWith("auto:"),
+        diagnostic: diagnosticOfItem(item),
+        sameFileAs: item.documents.length === 0 ? sharedFileOf(item) : null,
       };
     }),
     form: hasFields && state ? { values: state.values, ctx: state.ctx } : null,
@@ -1491,6 +1650,8 @@ const addSchema = z.object({
   fileName: z.string().trim().min(1).max(300),
   mimeType: z.string().max(200).optional(),
   size: z.number().int().nonnegative().max(50 * 1024 * 1024).optional(),
+  // Un seul fichier pour plusieurs diagnostics demandés : les autres lignes de diagnostic qu'il couvre.
+  alsoItemIds: z.array(z.string().min(1)).max(10).optional(),
 });
 
 /** Fichier envoyé par le client pour une pièce demandée : il rejoint le dossier, marqué « reçu via la demande ». */
@@ -1501,7 +1662,19 @@ export async function addComplementDocument(data: unknown): Promise<{ success: t
     const { user, item } = await myOpenItem(parsed.data.itemId);
     if (item.kind !== ComplementItemKind.DOCUMENT || !item.documentKind) return { success: false, error: "Cette ligne attend une information, pas un fichier" };
     if (item.status === ComplementItemStatus.ACCEPTED) return { success: false, error: "Cette pièce a déjà été acceptée" };
-    await prisma.$transaction([
+    const alsoIds = Array.from(new Set(parsed.data.alsoItemIds ?? [])).filter((id) => id !== item.id);
+    const also = alsoIds.length
+      ? await prisma.complementRequestItem.findMany({ where: { id: { in: alsoIds }, requestId: item.requestId } })
+      : [];
+    if (alsoIds.length > 0) {
+      const isDiagnostic = (line: { kind: ComplementItemKind; documentKind: DocumentKind | null; fieldKey: string | null; propertyId: string | null }) =>
+        line.kind === ComplementItemKind.DOCUMENT && line.documentKind === DocumentKind.DIAGNOSTICS && !!diagnosticOfItem(line) && line.propertyId === item.propertyId;
+      if (!isDiagnostic(item) || also.length !== alsoIds.length || !also.every(isDiagnostic)) {
+        return { success: false, error: "Un fichier commun ne vaut que pour les diagnostics demandés" };
+      }
+      if (also.some((line) => line.status === ComplementItemStatus.ACCEPTED)) return { success: false, error: "Un de ces diagnostics a déjà été accepté" };
+    }
+    const [document] = await prisma.$transaction([
       prisma.document.create({
         data: {
           kind: item.documentKind,
@@ -1517,10 +1690,31 @@ export async function addComplementDocument(data: unknown): Promise<{ success: t
           bailId: item.bailId,
           complementItemId: item.id,
         },
+        select: { id: true },
       }),
-      prisma.complementRequestItem.update({ where: { id: item.id }, data: { status: ComplementItemStatus.PROVIDED, providedAt: new Date() } }),
+      // Un fichier à elle : la ligne ne dépend plus d'un fichier commun.
+      prisma.complementRequestItem.update({
+        where: { id: item.id },
+        data: { status: ComplementItemStatus.PROVIDED, providedAt: new Date(), providedValue: Prisma.DbNull },
+      }),
     ]);
-    if (item.documentKind === DocumentKind.DIAGNOSTICS && item.propertyId) queueDiagnosticReading(item.propertyId);
+    if (also.length > 0) {
+      await prisma.complementRequestItem.updateMany({
+        where: { id: { in: also.map((line) => line.id) } },
+        data: { status: ComplementItemStatus.PROVIDED, providedAt: new Date(), providedValue: { sameFileAs: document.id } },
+      });
+    }
+    if (item.documentKind === DocumentKind.DIAGNOSTICS && item.propertyId) {
+      // Diagnostic précis demandé : le fichier est lu seul, pour ce diagnostic ; sinon (fichier commun à
+      // plusieurs diagnostics, ou pièce « Diagnostics » en général) tous les fichiers sont relus.
+      const diagnostic = diagnosticOfItem(item);
+      if (diagnostic && isDiagnosticItemKey(diagnostic) && also.length === 0) {
+        const started = await startItemReading(item.propertyId, diagnostic, document.id, { bailId: item.request.bailId, actor: null });
+        if (started.error) console.error("[complement-requests] lecture du diagnostic", started.error);
+      } else {
+        queueDiagnosticReading(item.propertyId);
+      }
+    }
     await recalculate([item]);
     revalidateClient(item.requestId);
     revalidateBail(item.request.bailId);
@@ -1646,6 +1840,7 @@ export async function answerComplementField(
     let added: { label: string }[] = [];
     try {
       added = await addDocumentsRequiredByAnswers(item, ref, before);
+      if (ref.id === "property.installations") added = [...added, ...(await syncInstallationDiagnostics(item, result.merged))];
     } catch (error) {
       console.error("[complement-requests] pièces induites par la réponse, recalcul reporté", error);
     }
@@ -1691,6 +1886,7 @@ async function addDocumentsRequiredByAnswers(item: any, ref: QuestionRef, before
       (line) =>
         line.kind === ComplementItemKind.DOCUMENT &&
         line.fieldKey?.startsWith("auto:") &&
+        !line.fieldKey.startsWith(AUTO_DIAGNOSTIC_PREFIX) &&
         line.status === ComplementItemStatus.PENDING &&
         line._count.documents === 0 &&
         !after.has(complementItemKey(line)),
@@ -1698,6 +1894,66 @@ async function addDocumentsRequiredByAnswers(item: any, ref: QuestionRef, before
     if (obsolete.length > 0) await prisma.complementRequestItem.deleteMany({ where: { id: { in: obsolete.map((line) => line.id) } } });
     return added;
   }
+}
+
+/**
+ * Réponse « Électricité, gaz et date de construction » : les diagnostics qu'elle rend obligatoires (installation
+ * de plus de 15 ans, logement d'avant 1949…) et qui manquent dans les fichiers du bien sont ajoutés à la même
+ * demande ; ceux ajoutés ainsi et devenus inutiles (réponse changée, sans fichier) sont retirés.
+ */
+async function syncInstallationDiagnostics(item: any, merged: any): Promise<{ label: string }[]> {
+  if (item.request.target !== ReminderTarget.OWNER) return [];
+  const bail = await prisma.bail.findUnique({ where: { id: item.request.bailId }, select: { bailFamily: true, propertyId: true } });
+  if (!bail?.propertyId) return [];
+  const commercial = bail.bailFamily === BailFamille.COMMERCIAL;
+  const period = merged?.propertyConstructionPeriod;
+  const answers = installationsFromForm(merged ?? {}, { commercial, period });
+  if (!answers) return [];
+  const conditional = new Set(["plomb", "electricite", "gaz", "amiante"]);
+
+  // Ce que la réponse rendrait obligatoire, d'après les fichiers déjà lus ; sans lecture, d'après la réponse seule.
+  const state = await loadDiagnosticState(bail.propertyId, commercial, answers);
+  const needed: Array<{ id: string; label: string; note: string | null }> = state?.items.length
+    ? state.items
+        .filter((line) => conditional.has(line.id) && isToFix(line.status) && line.who === "owner")
+        .map((line) => ({ id: line.id, label: line.label, note: line.message }))
+    : requiredDiagnostics(merged ?? {}, { commercial, period })
+        .filter((diag) => conditional.has(diag.id))
+        .map((diag) => ({ id: diag.id, label: diag.label, note: null }));
+
+  const lines = await prisma.complementRequestItem.findMany({
+    where: { requestId: item.requestId },
+    select: { id: true, kind: true, documentKind: true, fieldKey: true, status: true, propertyId: true, _count: { select: { documents: true } } },
+  });
+  const asked = new Set(
+    lines.filter((line) => line.status !== ComplementItemStatus.ACCEPTED).map((line) => diagnosticOfItem(line)).filter((id): id is string => !!id),
+  );
+  const added = needed.filter((diag) => !asked.has(diag.id));
+  if (added.length > 0) {
+    await prisma.complementRequestItem.createMany({
+      data: added.map((diag, index) => ({
+        requestId: item.requestId,
+        position: lines.length + index,
+        kind: ComplementItemKind.DOCUMENT,
+        documentKind: DocumentKind.DIAGNOSTICS,
+        fieldKey: `${AUTO_DIAGNOSTIC_PREFIX}${diag.id}`,
+        label: diag.label,
+        reason: ComplementReason.MISSING,
+        note: diag.note,
+        propertyId: bail.propertyId,
+      })),
+    });
+  }
+  const neededIds = new Set(needed.map((diag) => diag.id));
+  const obsolete = lines.filter(
+    (line) =>
+      line.fieldKey?.startsWith(AUTO_DIAGNOSTIC_PREFIX) &&
+      line.status === ComplementItemStatus.PENDING &&
+      line._count.documents === 0 &&
+      !neededIds.has(diagnosticOfItem(line) ?? ""),
+  );
+  if (obsolete.length > 0) await prisma.complementRequestItem.deleteMany({ where: { id: { in: obsolete.map((line) => line.id) } } });
+  return added.map((diag) => ({ label: diag.label }));
 }
 
 /** Retire un fichier envoyé par erreur, tant que la demande n'est pas partie chez l'équipe. */
@@ -1709,8 +1965,41 @@ export async function removeComplementDocument(data: unknown): Promise<{ success
     if (!document?.complementItemId) return { success: false, error: "Fichier introuvable" };
     const { item } = await myOpenItem(document.complementItemId);
     await deleteDocumentFromDB(document.id);
+    // Plusieurs diagnostics demandés ensemble : le client les dépose au même endroit, et n'importe lequel de
+    // ses fichiers restants les couvre encore. Une ligne ne redevient attendue que s'il n'en reste aucun.
+    const isDiagnosticLine = item.kind === ComplementItemKind.DOCUMENT && item.documentKind === DocumentKind.DIAGNOSTICS && !!diagnosticOfItem(item);
+    const otherDiagnosticFile = isDiagnosticLine
+      ? await prisma.document.findFirst({
+          where: { id: { not: document.id }, archivedAt: null, kind: DocumentKind.DIAGNOSTICS, propertyId: item.propertyId, complementItem: { requestId: item.requestId } },
+          orderBy: { createdAt: "desc" },
+          select: { id: true },
+        })
+      : null;
     const left = await prisma.document.count({ where: { complementItemId: item.id } });
-    if (left === 0) await prisma.complementRequestItem.update({ where: { id: item.id }, data: { status: ComplementItemStatus.PENDING, providedAt: null } });
+    if (left === 0) {
+      await prisma.complementRequestItem.update({
+        where: { id: item.id },
+        data: otherDiagnosticFile
+          ? { providedValue: { sameFileAs: otherDiagnosticFile.id } }
+          : { status: ComplementItemStatus.PENDING, providedAt: null },
+      });
+    }
+    // Les lignes que ce fichier couvrait (sans fichier à elles) passent sur un autre fichier, sinon sont de nouveau attendues.
+    const covered = await prisma.complementRequestItem.findMany({
+      where: { requestId: item.requestId, providedValue: { path: ["sameFileAs"], equals: document.id } },
+      select: { id: true, _count: { select: { documents: true } } },
+    });
+    for (const line of covered) {
+      await prisma.complementRequestItem.update({
+        where: { id: line.id },
+        data:
+          line._count.documents > 0
+            ? { providedValue: Prisma.DbNull }
+            : otherDiagnosticFile
+              ? { providedValue: { sameFileAs: otherDiagnosticFile.id } }
+              : { status: ComplementItemStatus.PENDING, providedAt: null, providedValue: Prisma.DbNull },
+      });
+    }
     await recalculate([item]);
     revalidateClient(item.requestId);
     revalidateBail(item.request.bailId);
@@ -1735,7 +2024,7 @@ export async function submitComplementRequest(data: unknown): Promise<{ success:
     const missing = request.items.filter(
       (item) =>
         item.status === ComplementItemStatus.PENDING ||
-        (item.kind === ComplementItemKind.DOCUMENT && item.status === ComplementItemStatus.PROVIDED && item._count.documents === 0),
+        (item.kind === ComplementItemKind.DOCUMENT && item.status === ComplementItemStatus.PROVIDED && item._count.documents === 0 && !sharedFileOf(item)),
     );
     if (missing.length > 0) {
       return { success: false, error: `Il manque encore : ${missing.map((item) => item.label).join(", ")}.` };

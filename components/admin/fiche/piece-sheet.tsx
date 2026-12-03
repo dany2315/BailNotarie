@@ -54,6 +54,7 @@ export function PieceSheet({
   index,
   total,
   locked,
+  revocable = false,
   editable,
   complement,
   bailId,
@@ -79,6 +80,8 @@ export function PieceSheet({
   index: number;
   total: number;
   locked: boolean;
+  /** Dossier envoyé au notaire : on peut encore retirer (ou remettre) la validation, rien d'autre. */
+  revocable?: boolean;
   editable: boolean;
   complement?: { bailId: string; target: "OWNER" | "TENANT" };
   bailId: string | null;
@@ -93,7 +96,10 @@ export function PieceSheet({
   );
   const [fileIndex, setFileIndex] = React.useState(0);
   const doc = files[Math.min(fileIndex, Math.max(0, files.length - 1))];
-  const [url, setUrl] = React.useState<string | null>(null);
+  // L'adresse est rangée avec la clé du fichier : en passant d'un fichier à l'autre, l'ancienne adresse
+  // n'est jamais affichée sous le nom du nouveau (avant, l'ancien fichier restait un instant à l'écran).
+  const [signed, setSigned] = React.useState<{ key: string; url: string } | null>(null);
+  const url = doc && signed?.key === doc.fileKey ? signed.url : null;
   const [pending, startTransition] = React.useTransition();
   const [redo, setRedo] = React.useState(false);
   const [reason, setReason] = React.useState<ComplementReasonValue>("ILLEGIBLE");
@@ -102,6 +108,8 @@ export function PieceSheet({
   const [pdfFailed, setPdfFailed] = React.useState(false);
   const { downloadFile, isFileDownloading } = useDownloadFile();
   const canUpload = editable && !!row.upload && !locked;
+  // Dossier chez le notaire : on peut encore valider, redemander et suivre ses demandes (pas d'envoi de fichier ni de saisie).
+  const actionsLocked = locked && !revocable;
 
   React.useEffect(() => {
     setFileIndex(0);
@@ -114,8 +122,8 @@ export function PieceSheet({
   React.useEffect(() => {
     if (!doc) return;
     let cancelled = false;
-    setUrl(null);
-    signedUrl(doc.fileKey).then((value) => !cancelled && setUrl(value));
+    const key = doc.fileKey;
+    signedUrl(key).then((value) => !cancelled && setSigned({ key, url: value }));
     return () => {
       cancelled = true;
     };
@@ -124,6 +132,10 @@ export function PieceSheet({
   const setVerified = (verified: boolean) =>
     startTransition(async () => {
       if (!point || !bailId) return;
+      if (verified && row.incomplete) {
+        toast.error(`${info.label} : ${row.incomplete.toLowerCase()}`);
+        return;
+      }
       // La pièce et les données qu'elle prouve (identité, société, situation familiale) : un seul geste.
       const pointKeys = [point.pointKey, ...(row.linkedPoints ?? []).map((linked) => linked.key)];
       const result = await setVerificationPoints({ bailId, pointKeys, verified });
@@ -132,6 +144,8 @@ export function PieceSheet({
         return;
       }
       if (verified) {
+        // Bonne finalement : elle ne part plus dans la demande de fin de vérification.
+        if (guided?.inBasket) guided.removeFromBasket();
         toast.success(`${info.label} : vérifiée`);
         onNext?.();
       }
@@ -293,7 +307,7 @@ export function PieceSheet({
                   <p className="font-semibold">● Nouvelle pièce envoyée en réponse{claim.submittedAt ? ` le ${day(claim.submittedAt)}` : ""}</p>
                   <p>{claim.origin === "NOTAIRE" ? "Demandée par le notaire : c'est lui qui la contrôle." : "Regardez-la puis acceptez-la, ou redemandez-la."}</p>
                 </div>
-                {claim.origin === "TEAM" && <ComplementItemReview item={claim.item} locked={locked} canArchive />}
+                {claim.origin === "TEAM" && <ComplementItemReview item={claim.item} target={claim.target} locked={actionsLocked} canArchive />}
               </div>
             )}
             {claim?.status === "PENDING" && (
@@ -305,7 +319,7 @@ export function PieceSheet({
                 <p>
                   {REASON_LABELS[claim.reason]} · pas encore de réponse{claim.sentCount > 1 ? ` · relancée ${claim.sentCount - 1} fois` : ""}
                 </p>
-                {!locked && claim.origin === "TEAM" && claim.requestStatus === "OPEN" && (
+                {!actionsLocked && claim.origin === "TEAM" && claim.requestStatus === "OPEN" && (
                   <RemindRequestButton requestId={claim.requestId} email={claim.email} className="mt-2 bg-white" />
                 )}
               </div>
@@ -326,39 +340,74 @@ export function PieceSheet({
             )}
 
             {row.compareSpec ? (
-              <InlineFields spec={row.compareSpec} locked={locked || !editable} />
+              <InlineFields spec={row.compareSpec} locked={revocable ? false : locked || !editable} />
             ) : row.compare ? (
               <div className="text-[14px]">{row.compare}</div>
             ) : null}
             {row.extra && <div className="flex flex-wrap items-center gap-2 text-[13.5px]">{row.extra}</div>}
-            {extra && (
-              <div className="flex flex-col gap-2">
-                <p className="text-[12px] font-bold uppercase tracking-[0.07em] text-muted-foreground">Lecture des diagnostics</p>
-                <div className="rounded-xl border bg-card p-3">{extra}</div>
-              </div>
-            )}
+            {/* Lecture des diagnostics : même présentation que les données à comparer d'une pièce d'identité. */}
+            {extra}
 
-            {guided?.inBasket && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13.5px] text-red-950">
-                <span>
-                  <span className="font-semibold">✗ Mise de côté pour la demande</span> · {REASON_LABELS[guided.inBasket.reason].toLowerCase()}
-                  {guided.inBasket.note ? ` · « ${guided.inBasket.note} »` : ""}
-                </span>
-                <button type="button" className="text-[13px] font-semibold text-red-800 hover:underline" onClick={guided.removeFromBasket}>
-                  Retirer
-                </button>
+            {/* Mise de côté : un seul encadré dit ce qui partira, à la place des boutons de réponse. */}
+            {guided?.inBasket && !redo && (
+              <div className="flex flex-col gap-2.5 rounded-xl border border-red-200 bg-red-50/70 p-3.5">
+                <div className="flex flex-col gap-0.5">
+                  <p className="flex items-center gap-1.5 text-[14.5px] font-semibold text-red-900">
+                    <X className="size-4" strokeWidth={3} />
+                    {guided.inBasket.reason === "MISSING" ? "À demander" : "À redemander"} · {REASON_LABELS[guided.inBasket.reason].toLowerCase()}
+                  </p>
+                  {guided.inBasket.note && <p className="text-[13.5px] text-red-950">« {guided.inBasket.note} »</p>}
+                  <p className="text-[12.5px] text-muted-foreground">
+                    Part avec la demande {complement?.target === "TENANT" ? "au locataire" : "au propriétaire"}, à la fin de la vérification.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {doc && point && !row.incomplete && (
+                    <Button type="button" size="sm" className="h-9 gap-1.5 bg-green-700 hover:bg-green-800" disabled={pending} onClick={() => setVerified(true)}>
+                      {pending ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" strokeWidth={3} />}
+                      Finalement, la pièce est bonne
+                    </Button>
+                  )}
+                  {doc && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-9 bg-white"
+                      onClick={() => {
+                        setReason(guided.inBasket!.reason);
+                        setNote(guided.inBasket!.note);
+                        setRedo(true);
+                      }}
+                    >
+                      Changer le motif
+                    </Button>
+                  )}
+                  <Button type="button" size="sm" variant="ghost" className="h-9 text-red-800 hover:bg-red-100 hover:text-red-900" onClick={guided.removeFromBasket}>
+                    Retirer de la demande
+                  </Button>
+                </div>
               </div>
             )}
 
             {/* La réponse */}
-            {!locked && point && state !== "received" && (
+            {!actionsLocked && point && state !== "received" && !guided?.inBasket && (
               <div className="flex flex-col gap-2">
                 {(row.linkedPoints ?? []).length > 0 && (
                   <p className="text-[12.5px] text-muted-foreground">
                     « La pièce est bonne » valide aussi : {(row.linkedPoints ?? []).map((linked) => linked.label.toLowerCase()).join(", ")}.
                   </p>
                 )}
-                {point.verified && (row.linkedPoints ?? []).every((linked) => linked.verified) ? (
+                {row.incomplete ? (
+                  // Diagnostics incomplets : la pièce ne peut pas être « bonne » tant qu'un diagnostic obligatoire manque.
+                  <div className="flex flex-col gap-1 rounded-xl border border-red-200 bg-red-50/70 px-3.5 py-3">
+                    <p className="text-[14.5px] font-semibold text-red-900">Incomplète · {row.incomplete.replace(/^Il manque : /, "il manque ")}</p>
+                    <p className="text-[13px] text-red-950">
+                      Impossible de la déclarer bonne tant qu&apos;ils manquent : ils partent dans la demande au propriétaire, à la fin de la vérification.
+                      Un diagnostic qui ne concerne pas ce logement se marque « non concerné » dans la lecture.
+                    </p>
+                  </div>
+                ) : point.verified && (row.linkedPoints ?? []).every((linked) => linked.verified) ? (
                   <p className="flex items-center gap-2 text-[14.5px] font-semibold text-green-800">
                     <Check className="size-4" strokeWidth={3} />
                     Vérifiée
@@ -426,7 +475,7 @@ export function PieceSheet({
                         onNext?.();
                       }}
                     >
-                      Mettre de côté et continuer
+                      {guided.inBasket ? "Enregistrer et continuer" : "Mettre de côté et continuer"}
                     </Button>
                   ) : (
                     <Button type="button" className="h-10 flex-1" onClick={() => setComposing(true)}>
@@ -443,7 +492,7 @@ export function PieceSheet({
               </div>
             )}
             {/* Pièce manquante : la demander au client (fenêtre « Demander », motif « manquante »), ou l'ajouter soi-même */}
-            {row.documents.length === 0 && !locked && state !== "sent" && (
+            {row.documents.length === 0 && !actionsLocked && state !== "sent" && !guided?.inBasket && (
               <div className="flex flex-col gap-2 rounded-xl border border-red-200 bg-red-50/60 p-3.5">
                 <p className="text-[14px] font-semibold text-red-900">{row.required ? "Cette pièce manque au dossier." : "Pièce facultative, pas encore fournie."}</p>
                 {complement && requestKey ? (
@@ -462,16 +511,21 @@ export function PieceSheet({
                     }}
                   >
                     {guided
-                      ? guided.inBasket
-                        ? "Déjà mise de côté"
-                        : `À demander ${complement.target === "OWNER" ? "au propriétaire" : "au locataire"} · à la fin`
+                      ? `À demander ${complement.target === "OWNER" ? "au propriétaire" : "au locataire"} · à la fin`
                       : `Demander ${complement.target === "OWNER" ? "au propriétaire" : "au locataire"}`}
                   </Button>
                 ) : null}
                 <p className="text-[12.5px] text-muted-foreground">
                   {complement && requestKey ? "Vous relisez l'e-mail avant l'envoi. " : ""}
-                  Vous l&apos;avez reçue par un autre moyen ? Ajoutez-la ci-dessous.
+                  {canUpload && <>Vous l&apos;avez reçue par un autre moyen ? Ajoutez-la ci-dessous.</>}
                 </p>
+              </div>
+            )}
+
+            {/* Dossier chez le notaire : on ne dépose plus de fichier soi-même, mais on peut encore en supprimer un. */}
+            {!canUpload && revocable && doc && (
+              <div className="flex flex-wrap gap-2">
+                <DocumentDeleteButton key={`delete-${doc.id}`} documentId={doc.id} fileName={name} />
               </div>
             )}
 
@@ -480,9 +534,10 @@ export function PieceSheet({
               <div className="flex flex-wrap gap-2">
                 {doc ? (
                   <>
-                    <DocumentUploadButton target={row.upload!} kind={row.kind} replaceIds={[doc.id]} />
+                    {/* Une clé par fichier : un fichier supprimé ou remplacé ne laisse pas son état au suivant. */}
+                    <DocumentUploadButton key={`replace-${doc.id}`} target={row.upload!} kind={row.kind} replaceIds={[doc.id]} />
                     <DocumentUploadButton target={row.upload!} kind={row.kind} label="Ajouter un fichier" />
-                    <DocumentDeleteButton documentId={doc.id} fileName={name} />
+                    <DocumentDeleteButton key={`delete-${doc.id}`} documentId={doc.id} fileName={name} />
                   </>
                 ) : (
                   <DocumentUploadButton target={row.upload!} kind={row.kind} />
@@ -514,10 +569,18 @@ export function PieceSheet({
                 <ArrowLeft className="size-4" />
                 Précédente
               </Button>
-              <Button type="button" variant="outline" className="h-10 gap-1.5" disabled={!onNext} onClick={onNext}>
-                Suivante
-                <ArrowRight className="size-4" />
-              </Button>
+              {onNext ? (
+                <Button type="button" variant="outline" className="h-10 gap-1.5" onClick={onNext}>
+                  Suivante
+                  <ArrowRight className="size-4" />
+                </Button>
+              ) : (
+                // Dernière pièce du dossier : rien après, on referme plutôt qu'un bouton grisé.
+                <Button type="button" className="h-10 gap-1.5" onClick={onClose}>
+                  <Check className="size-4" />
+                  Terminer
+                </Button>
+              )}
             </div>
             </div>
           </div>

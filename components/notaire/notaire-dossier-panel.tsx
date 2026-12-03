@@ -26,6 +26,7 @@ import {
 import { DocumentViewer } from "@/components/leases/document-viewer";
 import { ComplementComposer } from "@/components/complements/complement-composer";
 import { ComplementRequestsPanel } from "@/components/complements/complement-requests-panel";
+import { ComplementBasketProvider } from "@/components/complements/complement-basket";
 import { ArchivedDocuments, type ArchivedDocumentRow } from "@/components/admin/archived-documents";
 import { NotaireBailChatSheet } from "@/components/notaire/notaire-bail-chat-sheet";
 import { NotaireDiagnosticsCard } from "@/components/notaire/notaire-diagnostics";
@@ -42,7 +43,7 @@ import type { NotaireReminderSummary, StaffComplementRequest } from "@/lib/actio
 import { NotaireRemindButton } from "@/components/notaire/notaire-remind";
 import type { NotaireFormWait } from "@/lib/notaire/form-reminders";
 import { cn } from "@/lib/utils";
-import { PiecesSection } from "@/components/admin/fiche/pieces-section";
+import { OPEN_PIECE_EVENT, PiecesSection } from "@/components/admin/fiche/pieces-section";
 import { NotaireStatusActions } from "@/components/notaire/notaire-status-actions";
 import { DossierDownloadMenu } from "@/components/notaire/dossier-download-menu";
 
@@ -121,6 +122,8 @@ export function NotaireDossierPanel({
   ].filter(Boolean);
 
   return (
+    // Panier des demandes du notaire : ce qu'il met de côté (réponse à refaire, pièce manquante), envoyé en une fois.
+    <ComplementBasketProvider bailId={view.bailId ?? ""}>
     <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-5 px-4 py-5 sm:px-6 lg:py-7">
       {/* En-tête */}
       <header className="flex flex-col gap-4 rounded-2xl border bg-background p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-6">
@@ -349,6 +352,14 @@ export function NotaireDossierPanel({
           bailId={view.bailId}
           dossierId={view.assignmentId}
           bailParties={view.chatParties as any}
+          filingSlots={view.review?.slots ?? []}
+          onValidatePiece={(slotKey) => {
+            // La conversation se ferme : la pièce s'ouvre dans la vérification, prête à être validée.
+            // Un instant plus tard : ouverte pendant le clic sur la notification, la fenêtre de la pièce perdait
+            // aussitôt le focus et se refermait.
+            setChat({ open: false, partyId: null });
+            window.setTimeout(() => window.dispatchEvent(new CustomEvent(OPEN_PIECE_EVENT, { detail: slotKey })), 150);
+          }}
           selectedPartyId={chat.partyId}
           open={chat.open}
           onOpenChange={(open) =>
@@ -383,6 +394,7 @@ export function NotaireDossierPanel({
         />
       )}
     </div>
+    </ComplementBasketProvider>
   );
 }
 

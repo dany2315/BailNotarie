@@ -1,6 +1,7 @@
 // Pas de "use server" : fonctions de lecture appelées par la page du notaire et la route du zip,
 // après le contrôle d'accès de loadNotaireDossier.
 
+import { declarationSource, installationsSummary } from "@/lib/utils/installations";
 import { ClientType, ProfilType, Role } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth-helpers";
@@ -167,6 +168,17 @@ export async function loadNotaireDossier(assignmentId: string): Promise<NotaireD
   return buildView(assignment);
 }
 
+/**
+ * Dossier tel que le notaire assigné le lit, à partir du bail (e-mail « dossier complet » de l'équipe).
+ * Sans contrôle d'accès : l'appelant vérifie que c'est l'équipe.
+ */
+export async function loadNotaireViewForBail(bailId: string): Promise<NotaireDossierView | null> {
+  const found = await prisma.dossierNotaireAssignment.findFirst({ where: { bailId }, orderBy: { assignedAt: "desc" }, select: { id: true } });
+  if (!found) return null;
+  const assignment = await loadAssignment(found.id);
+  return assignment ? buildView(assignment) : null;
+}
+
 async function buildView(a: Assignment): Promise<NotaireDossierView> {
   const bail = a.bail;
   const property = bail?.property ?? a.property;
@@ -271,6 +283,14 @@ async function buildView(a: Assignment): Promise<NotaireDossierView> {
         ["Pièces principales", !commercial && p.mainRooms ? ROOMS_LABELS[p.mainRooms] ?? String(p.mainRooms) : null],
         ["Époque de construction", !commercial && p.constructionPeriod ? PERIOD_LABELS[p.constructionPeriod] ?? p.constructionPeriod : null],
         ["Classe énergétique (DPE)", p.dpeClass ? `Classe ${p.dpeClass}` : null],
+        // Réponses qui disent quels diagnostics sont exigés, avec qui a répondu et quand.
+        [
+          commercial ? "Permis de construire" : "Installations du logement",
+          (() => {
+            const summary = installationsSummary(p, { commercial, period: p.constructionPeriod });
+            return summary ? `${summary} (${declarationSource(p.installationsDeclaredBy, p.installationsDeclaredAt)})` : null;
+          })(),
+        ],
         ["Régime juridique", p.legalStatus ? LEGAL_STATUS[p.legalStatus] ?? p.legalStatus : null],
         ["Syndic", p.legalStatus === "CO_PROPRIETE" ? [p.syndicName, p.syndicEmail, formatPhone(p.syndicPhone)].filter(Boolean).join(" · ") : null],
         [

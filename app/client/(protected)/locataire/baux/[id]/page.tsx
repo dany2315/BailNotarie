@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import { BailStatus, ProfilType } from "@prisma/client";
 
 import { TenantBailDetail } from "@/components/client-v2/tenant/tenant-bail-detail";
+import { getMyOpenComplementRequests } from "@/lib/actions/complement-requests";
 
 export const dynamic = "force-dynamic";
 export const fetchCache = "force-no-store";
@@ -108,6 +109,8 @@ export default async function LocataireBailDetailPage({
       : "Non défini";
 
   const notaire = bail.dossierAssignments[0]?.notaire;
+  // Demandes de l'équipe ou du notaire sur ce bail : visibles ici, pas seulement à l'accueil.
+  const complementRequests = await getMyOpenComplementRequests(bailId);
 
   return (
     <TenantBailDetail
@@ -117,6 +120,7 @@ export default async function LocataireBailDetailPage({
       hasProprietaire={Boolean(proprietaire)}
       notaire={notaire ?? null}
       openChat={openChat}
+      complementRequests={complementRequests}
     />
   );
 }

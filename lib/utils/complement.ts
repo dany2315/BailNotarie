@@ -150,7 +150,27 @@ export function fieldComplementKey(question: string, target: TargetIds) {
   return complementKey(`field:${question}`, target);
 }
 
+/** Préfixe du `fieldKey` d'une pièce qui vise un diagnostic précis (« diag:electricite »). */
+export const DIAGNOSTIC_FIELD_PREFIX = "diag:";
+/** Diagnostic ajouté de lui-même à la demande après une réponse du propriétaire (« auto:diag:gaz »). */
+export const AUTO_DIAGNOSTIC_PREFIX = "auto:diag:";
+
+/** Diagnostic visé par une ligne de demande (pièce « Diagnostics » demandée pour un diagnostic précis), sinon null. */
+export function diagnosticOfItem(item: { kind?: string | null; fieldKey?: string | null }): string | null {
+  if (item.kind === "FIELD" || !item.fieldKey) return null;
+  if (item.fieldKey.startsWith(DIAGNOSTIC_FIELD_PREFIX)) return item.fieldKey.slice(DIAGNOSTIC_FIELD_PREFIX.length);
+  if (item.fieldKey.startsWith(AUTO_DIAGNOSTIC_PREFIX)) return item.fieldKey.slice(AUTO_DIAGNOSTIC_PREFIX.length);
+  return null;
+}
+
+/** Clé d'un diagnostic précis demandé (DPE, électricité…) : distincte de la pièce « Diagnostics » en général. */
+export function diagnosticComplementKey(diagnostic: string, target: TargetIds) {
+  return complementKey(`DIAGNOSTICS#${diagnostic}`, target);
+}
+
 /** Clé d'une ligne de demande, pièce ou information. */
 export function complementItemKey(item: TargetIds & { kind?: string | null; documentKind?: string | null; fieldKey?: string | null }) {
-  return item.kind === "FIELD" ? fieldComplementKey(item.fieldKey ?? "", item) : complementKey(item.documentKind ?? "", item);
+  if (item.kind === "FIELD") return fieldComplementKey(item.fieldKey ?? "", item);
+  const diagnostic = diagnosticOfItem(item);
+  return diagnostic ? diagnosticComplementKey(diagnostic, item) : complementKey(item.documentKind ?? "", item);
 }
