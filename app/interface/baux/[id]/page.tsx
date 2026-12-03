@@ -1112,16 +1112,26 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
       TENANT_TO_ADD: "Le propriétaire doit indiquer son locataire",
       TENANT_VIA_OWNER: "Le propriétaire doit faire remplir le formulaire à son locataire",
     };
-    todoRows.push({
+    const relanceMeta = need
+      ? `${need.contacts > 0 && need.lastContactAt ? `Relancé ${need.contacts} fois, la dernière le ${fmtShort(need.lastContactAt)}` : "Jamais relancé"}${need.due ? " · relance conseillée" : ""}`
+      : null;
+    const tenantRow = todoRows.find((row) => row.key === "locataire");
+    if (!rent && need?.reason === "TENANT_TO_ADD" && tenantRow) {
+      // Le locataire manque : le propriétaire l'indique (on le relance) ou l'équipe l'ajoute. Une seule ligne,
+      // les deux boutons.
+      tenantRow.meta = `Le propriétaire doit l'indiquer, ou ajoutez-le vous-même · ${relanceMeta?.charAt(0).toLowerCase()}${relanceMeta?.slice(1)}`;
+      tenantRow.action = (
+        <span className="flex flex-wrap gap-2">
+          <QuickFormRemind bailId={lease.id} panel={reminderData} title={remind.title} label="Relancer le propriétaire" icon={<BellRing className="size-4" />} className="h-9" />
+          <TenantCreateButton bailId={lease.id} variant="outline" className="h-9" />
+        </span>
+      );
+    } else todoRows.push({
       key: "relance",
       group: rent ? "you" : "client",
       icon: rent ? <Euro className="size-4" /> : <BellRing className="size-4" />,
       title: rent ? "Prévenir le propriétaire : loyer au-dessus du plafond" : (need && WAITING_TITLES[need.reason]) || remind.title,
-      meta: need
-        ? `${need.contacts > 0 && need.lastContactAt ? `Relancé ${need.contacts} fois, la dernière le ${fmtShort(need.lastContactAt)}` : "Jamais relancé"}${need.due ? " · relance conseillée" : ""}`
-        : rent
-          ? "Le bail ne peut pas dépasser le loyer de référence majoré"
-          : undefined,
+      meta: relanceMeta ?? (rent ? "Le bail ne peut pas dépasser le loyer de référence majoré" : undefined),
       action: (
         <QuickFormRemind
           bailId={lease.id}
