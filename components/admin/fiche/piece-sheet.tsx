@@ -397,7 +397,7 @@ export function PieceSheet({
             <div className="flex min-h-0 flex-1">
               {/* Les fichiers de la pièce, même s'il n'y en a qu'un : remplacer et supprimer sous chacun, ajouter en dessous. */}
               {files.length > 0 && (
-                <nav aria-label="Fichiers de la pièce" className="flex w-[88px] shrink-0 flex-col items-center gap-3 overflow-y-auto border-r bg-white/70 px-2 py-3">
+                <nav aria-label="Fichiers de la pièce" className="flex w-[88px] shrink-0 flex-col items-center gap-3 overflow-y-auto overflow-x-hidden border-r bg-white/70 px-2 py-3 [scrollbar-width:thin]">
                   {files.map((f, i) => (
                     <div key={f.id} className="flex flex-col items-center gap-1">
                       <button
