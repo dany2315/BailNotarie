@@ -1121,7 +1121,8 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
       // les deux boutons.
       tenantRow.meta = `Le propriétaire doit l'indiquer, ou ajoutez-le vous-même · ${relanceMeta?.charAt(0).toLowerCase()}${relanceMeta?.slice(1)}`;
       tenantRow.action = (
-        <span className="flex flex-wrap gap-2">
+        // Téléphone : les deux boutons passent l'un sous l'autre et prennent toute la largeur.
+        <span className="flex flex-wrap gap-2 [&>*]:flex-auto">
           <QuickFormRemind bailId={lease.id} panel={reminderData} title={remind.title} label="Relancer le propriétaire" icon={<BellRing className="size-4" />} className="h-9" />
           <TenantCreateButton bailId={lease.id} variant="outline" className="h-9" />
         </span>
@@ -2031,7 +2032,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
                         {label}
                         <span className="rounded-full bg-muted px-1.5 text-[11.5px] tabular-nums">{rows.length}</span>
                       </p>
-                      <ul className="flex flex-col divide-y">
+                      <ul className="@container flex flex-col divide-y">
                         {rows.map((row) => (
                           <li key={row.key} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
                             {/* Le bouton passe sous le texte quand la place manque (au lieu d'écraser le texte). */}
@@ -2042,7 +2043,9 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
                               <span className="text-[14px] font-semibold leading-snug">{row.title}</span>
                               {row.meta ? <span className="text-[12.5px] leading-snug text-muted-foreground">{row.meta}</span> : null}
                             </span>
-                            {row.action ? <span className="ml-11 flex shrink-0 sm:ml-auto">{row.action}</span> : null}
+                            {/* Carte étroite (téléphone, ou colonne étroite à côté du panneau) : le bouton reste sous le
+                                texte et jamais plus large que lui, pour ne pas sortir de la carte. */}
+                            {row.action ? <span className="ml-11 flex min-w-0 max-w-[calc(100%-2.75rem)] shrink-0 @md:ml-auto @md:max-w-none">{row.action}</span> : null}
                           </li>
                         ))}
                       </ul>
