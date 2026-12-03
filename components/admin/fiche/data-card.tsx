@@ -59,7 +59,8 @@ export function DataGroup({
         </div>
         {actions && <div className="flex flex-wrap items-center gap-1.5">{actions}</div>}
       </div>
-      {children && <dl className="flex flex-col">{children}</dl>}
+      {/* Lignes sur trois colonnes seulement si le bloc est assez large (pas dans la colonne étroite à côté du panneau). */}
+      {children && <dl className="@container flex flex-col">{children}</dl>}
     </div>
   );
 }
@@ -68,8 +69,8 @@ export function DataGroup({
 export function DataRow({ label, value, missing = false }: { label: ReactNode; value?: ReactNode; missing?: boolean }) {
   const empty = value == null || value === "";
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 px-5 py-1 sm:grid-cols-[minmax(7.5rem,10rem)_minmax(0,1fr)_auto] sm:gap-x-4">
-      <dt className="col-span-2 pt-1 text-[12.5px] text-muted-foreground sm:col-span-1 sm:pt-0">{label}</dt>
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 px-5 py-1 @md:grid-cols-[minmax(7.5rem,10rem)_minmax(0,1fr)_auto] @md:gap-x-4">
+      <dt className="col-span-2 pt-1 text-[12.5px] text-muted-foreground @md:col-span-1 @md:pt-0">{label}</dt>
       <dd
         className={cn(
           "min-w-0 whitespace-pre-line break-words py-1.5 text-[14px] font-medium",

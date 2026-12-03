@@ -1,4 +1,4 @@
-import { isValidPhoneNumber } from "libphonenumber-js";
+import { isValidPhoneNumber, parsePhoneNumberFromString } from "libphonenumber-js";
 
 /**
  * Fonction de validation de numéro de téléphone
@@ -96,3 +96,14 @@ export function isValidPhoneNumberClient(phoneNumber: string | undefined | null)
   }
 }
 
+
+/**
+ * Numéro valide → forme internationale normalisée (« 06 12… », « +33 06 12… » → « +33612… ») ; sinon la saisie
+ * telle quelle (le contrôle de validité la refuse à part). Sert à enregistrer un numéro « bien mis ».
+ */
+export function normalizePhoneNumber(phoneNumber: string | null | undefined): string | null {
+  if (!phoneNumber || phoneNumber.trim() === "") return null;
+  const cleaned = phoneNumber.trim().replace(/^00/, "+");
+  const parsed = parsePhoneNumberFromString(cleaned, "FR");
+  return parsed && parsed.isValid() ? parsed.number : phoneNumber.trim();
+}

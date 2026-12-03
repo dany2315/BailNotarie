@@ -50,6 +50,7 @@ import {
   isActiveStage,
 } from "@/lib/utils/bail-stage";
 import { cn } from "@/lib/utils";
+import { formatPhone } from "@/lib/utils/phone-format";
 import { format } from "date-fns";
 import type { BailTermInput } from "@/components/admin/bail-terms-editor";
 import { assessDpe } from "@/lib/utils/dpe";
@@ -1814,7 +1815,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
           ? ([
               { label: "Syndic", value: property.syndicName, prop: { field: "syndicName", value: property.syndicName } },
               { label: "E-mail du syndic", value: property.syndicEmail, prop: { field: "syndicEmail", value: property.syndicEmail } },
-              { label: "Téléphone du syndic", value: property.syndicPhone, prop: { field: "syndicPhone", value: property.syndicPhone } },
+              { label: "Téléphone du syndic", value: formatPhone(property.syndicPhone), prop: { field: "syndicPhone", value: property.syndicPhone } },
             ] as DataLine[])
           : []),
         ...(property.legalStatus === "LOTISSEMENT"

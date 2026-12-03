@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DateInput } from "@/components/ui/date-picker";
 import { AddressAutocomplete } from "@/components/ui/address-autocomplete";
+import { PhoneInput } from "@/components/ui/phone-input";
 import type { AddressData } from "@/lib/types/address";
 import { FieldInput, type GroupField } from "@/components/admin/inline-field-editor";
 import { BAIL_TERM_OPTIONS, type BailTermInput } from "@/components/admin/bail-terms-editor";
@@ -56,7 +57,7 @@ function Row({
   return (
     <div
       className={cn(
-        "group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 px-5 py-1 sm:grid-cols-[minmax(7.5rem,10rem)_minmax(0,1fr)_auto] sm:gap-x-4",
+        "group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 px-5 py-1 @md:grid-cols-[minmax(7.5rem,10rem)_minmax(0,1fr)_auto] @md:gap-x-4",
         editing && "bg-primary/[0.03]",
       )}
       onKeyDown={(event) => {
@@ -66,7 +67,7 @@ function Row({
         }
       }}
     >
-      <dt className="col-span-2 pt-1 text-[12.5px] text-muted-foreground sm:col-span-1 sm:pt-0">{label}</dt>
+      <dt className="col-span-2 pt-1 text-[12.5px] text-muted-foreground @md:col-span-1 @md:pt-0">{label}</dt>
       <dd className="min-w-0 py-0.5">
         {editing ? (
           input
@@ -375,13 +376,25 @@ export function PropertyDataRow({
       />
     ) : options ? (
       <Choice id={inputId} value={e.draft} onChange={e.setDraft} options={options} />
+    ) : field === "syndicPhone" ? (
+      // Même champ que le téléphone du propriétaire et du locataire : choix du pays, numéro complet au format international.
+      <div
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            save();
+          }
+        }}
+      >
+        <PhoneInput id={inputId} value={e.draft || undefined} onChange={(next) => e.setDraft(next || "")} defaultCountry="FR" />
+      </div>
     ) : (
       <div className="relative">
         <Input
           id={inputId}
           autoFocus
           inputMode={field === "surfaceM2" ? "decimal" : undefined}
-          type={field === "syndicEmail" ? "email" : field === "syndicPhone" ? "tel" : "text"}
+          type={field === "syndicEmail" ? "email" : "text"}
           autoComplete="off"
           className={cn("h-9", field === "surfaceM2" && "pr-10")}
           value={e.draft}

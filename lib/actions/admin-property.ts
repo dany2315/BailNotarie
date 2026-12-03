@@ -8,7 +8,7 @@ import { requireRole } from "@/lib/auth-helpers";
 import { updatePropertyZoneStatus } from "@/lib/services/zone-tendue";
 import { updatePropertyCompletionStatus } from "@/lib/utils/completion-status";
 import { OUTSIDE_PERIMETER, periodForTerritory } from "@/lib/utils/rent-cap";
-import { isValidPhoneNumberSafe } from "@/lib/utils/phone-validation";
+import { isValidPhoneNumberSafe, normalizePhoneNumber } from "@/lib/utils/phone-validation";
 import { installationIssues, installationsFromForm } from "@/lib/utils/installations";
 
 const schema = z.object({
@@ -199,7 +199,8 @@ export async function updatePropertyDetailsAdmin(
   if (values.legalStatus) update.legalStatus = values.legalStatus;
   if (values.syndicName !== undefined) update.syndicName = values.syndicName || null;
   if (values.syndicEmail !== undefined) update.syndicEmail = values.syndicEmail || null;
-  if (values.syndicPhone !== undefined) update.syndicPhone = values.syndicPhone || null;
+  // Numéro enregistré au format international, comme celui du propriétaire et du locataire.
+  if (values.syndicPhone !== undefined) update.syndicPhone = normalizePhoneNumber(values.syndicPhone);
   if (values.subdivisionOver10Years !== undefined) update.subdivisionOver10Years = values.subdivisionOver10Years;
   if (values.complexType !== undefined) {
     update.inShoppingCenter = values.complexType !== "NONE";
