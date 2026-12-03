@@ -11,7 +11,7 @@ import { useFiche } from "./fiche-context";
 import { PieceCard, pieceInfos, type PieceInfo, type PieceState } from "./piece-cards";
 import { PieceSheet } from "./piece-sheet";
 import { useComplementBasket } from "@/components/complements/complement-basket";
-import { GuidedReview, reviewButtonLabel, START_REVIEW_EVENT, type AnswerInfo, type BasketEntry, type DiagnosticAsk, type RelanceInfo } from "./guided-review";
+import { GuidedReview, reviewButtonLabel, START_ASKS_EVENT, START_REVIEW_EVENT, type AnswerInfo, type BasketEntry, type DiagnosticAsk, type RelanceInfo } from "./guided-review";
 
 export interface PieceGroup {
   id: string;
@@ -101,6 +101,7 @@ export function PiecesSection({
   const [startKey, setStartKey] = React.useState<string | undefined>(undefined);
   // Chaque ouverture repart d'un parcours neuf (figé à l'ouverture).
   const [run, setRun] = React.useState(0);
+  const [asksOnly, setAsksOnly] = React.useState(false);
   const reviewKeys = () =>
     reviewOrder.flatMap((state) =>
       items.filter((item) => item.info.state === state && !(state === "missing" && !item.group.complement)).map((item) => item.info.row.key),
@@ -120,6 +121,7 @@ export function PiecesSection({
     setOpenKey(null);
     setReview(items.map((item) => item.info.row.key));
     setStartKey(key);
+    setAsksOnly(false);
     setRun((n) => n + 1);
   };
   const startReview = () => {
@@ -127,10 +129,21 @@ export function PiecesSection({
     setOpenKey(null);
     setReview(reviewKeys());
     setStartKey(undefined);
+    setAsksOnly(false);
     setRun((n) => n + 1);
   };
-  const actions = React.useRef({ startReview, openPiece, items });
-  actions.current = { startReview, openPiece, items };
+  // Depuis une ligne « à demander » : les pièces manquantes ou incomplètes (diagnostics), puis la demande prête.
+  // Rien à regarder (seulement des informations) : on arrive directement sur la demande.
+  const startAsks = () => {
+    if (!guided) return;
+    setOpenKey(null);
+    setReview(items.filter((item) => (item.info.state === "missing" && item.group.complement) || item.info.row.incomplete).map((item) => item.info.row.key));
+    setStartKey(undefined);
+    setAsksOnly(true);
+    setRun((n) => n + 1);
+  };
+  const actions = React.useRef({ startReview, startAsks, openPiece, items });
+  actions.current = { startReview, startAsks, openPiece, items };
   React.useEffect(() => {
     const onStart = () => {
       actions.current.startReview();
@@ -148,10 +161,13 @@ export function PiecesSection({
       }
       actions.current.openPiece(key);
     };
+    const onStartAsks = () => actions.current.startAsks();
     window.addEventListener(START_REVIEW_EVENT, onStart);
+    window.addEventListener(START_ASKS_EVENT, onStartAsks);
     window.addEventListener(OPEN_PIECE_EVENT, onOpenPiece);
     return () => {
       window.removeEventListener(START_REVIEW_EVENT, onStart);
+      window.removeEventListener(START_ASKS_EVENT, onStartAsks);
       window.removeEventListener(OPEN_PIECE_EVENT, onOpenPiece);
     };
   }, []);
@@ -256,6 +272,7 @@ export function PiecesSection({
           diagnosticAsks={guided.diagnosticAsks ?? []}
           diagnostics={diagnostics}
           bailId={bailId}
+          asksOnly={asksOnly}
           onExit={() => setReview(null)}
         />
       )}

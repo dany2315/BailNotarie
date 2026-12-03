@@ -33,6 +33,27 @@ export function StartReviewButton({ started, className }: { started?: boolean; c
   );
 }
 
+/** Parcours réduit à ce qui manque (pièces manquantes ou incomplètes), puis la fin : la demande prête à envoyer. */
+export const START_ASKS_EVENT = "fiche:start-asks";
+
+/** « Vérifier » d'une ligne « à demander » : ouvre le parcours sur les manques, ou directement sur la demande. */
+export function VerifyAsksButton({ className }: { className?: string }) {
+  return (
+    <Button
+      type="button"
+      size="sm"
+      className={cn("h-9 gap-1.5", className)}
+      onClick={() => {
+        document.getElementById("bloc-pieces")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        window.dispatchEvent(new Event(START_ASKS_EVENT));
+      }}
+    >
+      <ClipboardCheck className="size-3.5" />
+      Vérifier
+    </Button>
+  );
+}
+
 export interface GuidedItem {
   info: PieceInfo;
   group: PieceGroup;
@@ -100,6 +121,7 @@ export function GuidedReview({
   diagnosticAsks = [],
   diagnostics,
   bailId,
+  asksOnly = false,
   onExit,
 }: {
   items: GuidedItem[];
@@ -122,13 +144,15 @@ export function GuidedReview({
   diagnosticAsks?: DiagnosticAsk[];
   diagnostics?: React.ReactNode;
   bailId: string;
+  /** Ouvert depuis une ligne « à demander » : seulement les pièces qui manquent, puis la fin (ni réponses ni contrôles). */
+  asksOnly?: boolean;
   onExit: () => void;
 }) {
   const steps: Step[] = React.useMemo(
     () => [
       ...pieceKeys.map((key) => ({ kind: "piece" as const, key })),
-      ...(answers.length > 0 ? [{ kind: "answers" as const }] : []),
-      ...(legalPending > 0 && legalChecks ? [{ kind: "legal" as const }] : []),
+      ...(answers.length > 0 && !asksOnly ? [{ kind: "answers" as const }] : []),
+      ...(legalPending > 0 && legalChecks && !asksOnly ? [{ kind: "legal" as const }] : []),
       { kind: "end" as const },
     ],
     // Le parcours est figé à l'ouverture : valider une étape ne la fait pas disparaître.
@@ -522,7 +546,7 @@ function EndStep({
                 {entries.length > 0 ? (
                   <Button type="button" className="h-10 gap-1.5" onClick={() => setComposer(target)}>
                     <Send className="size-4" />
-                    Préparer la demande ({entries.length})
+                    Demander {WHO[target]} ({entries.length})
                   </Button>
                 ) : (
                   <button type="button" className="text-[13px] font-medium text-primary hover:underline" onClick={() => setComposer(target)}>
