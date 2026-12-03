@@ -54,7 +54,7 @@ import { DATES_REQUIRED_WITH_TENANT, assertEffectiveDateNotPast, assertPaymentDa
 import { computeBailEndDate } from "@/lib/utils/bail-duration";
 import { birthDateIssue, regimeIfMarried } from "@/lib/utils/person-checks";
 import { SENT_DOCUMENTS } from "@/lib/complements/sent";
-import { notifyDiagnosticsToReview } from "@/lib/diagnostics/run";
+import { diagnosticsDigest, ensureDiagnosticsRead } from "@/lib/diagnostics/run";
 
 // Créer un client basique (email uniquement) et envoyer un email avec formulaire
 export async function createBasicClient(data: unknown) {
@@ -1357,8 +1357,6 @@ export async function submitOwnerForm(data: unknown, paymentIntentId?: string) {
   await calculateAndUpdateClientStatus(validated.clientId);
   if (property) {
     await calculateAndUpdatePropertyStatus(property.id);
-    // Les diagnostics lus pendant le formulaire : l'équipe n'est prévenue qu'à l'envoi, s'il reste à régler.
-    await notifyDiagnosticsToReview(property.id).catch((error) => console.error("[submitOwnerForm] diagnostics à régler", error));
   }
 
   // Envoyer l'email au locataire avec le formulaire lors de la soumission finale
@@ -1471,12 +1469,29 @@ export async function submitOwnerForm(data: unknown, paymentIntentId?: string) {
       }
 
       if (ownerIntakeLinkId) {
+        // Un e-mail court : quel dossier, qui a envoyé. Avec des diagnostics, il attend leur lecture
+        // pour en donner le résultat (un seul e-mail, plus de « Diagnostics à régler » à part).
+        const clientName = (clientData ? getClientDisplayName(clientData as any) : "") || "Le propriétaire";
+        const address = property?.fullAddress || property?.label || null;
+        let diagnostics: string | null = null;
+        if (property) {
+          await ensureDiagnosticsRead(property.id);
+          diagnostics = await diagnosticsDigest(property.id);
+        }
         await createNotificationForAllUsers(
           NotificationType.INTAKE_SUBMITTED,
           "INTAKE",
           ownerIntakeLinkId,
           null,
-          { intakeTarget: "OWNER"}
+          { intakeTarget: "OWNER", clientName, propertyLabel: address, diagnostics },
+          {
+            facts: [
+              ["Dossier", address || "—"],
+              ["Envoyé par", `${clientName} (propriétaire)`],
+              ...(diagnostics ? [["Diagnostics", diagnostics] as [string, string]] : []),
+            ],
+            actionLabel: "Voir le formulaire",
+          }
         );
       }
     } catch (error: any) {
@@ -1985,12 +2000,22 @@ export async function submitTenantForm(data: unknown) {
       }
 
       if (updatedIntakeLinkId) {
+        // Un e-mail court : quel dossier, qui a envoyé.
+        const clientName = (clientData ? getClientDisplayName(clientData as any) : "") || "Le locataire";
+        const address = intakeLink.bail?.property?.fullAddress || intakeLink.property?.fullAddress || null;
         await createNotificationForAllUsers(
           NotificationType.INTAKE_SUBMITTED,
           "INTAKE",
           updatedIntakeLinkId,
           null,
-          { intakeTarget: "TENANT"}
+          { intakeTarget: "TENANT", clientName, propertyLabel: address },
+          {
+            facts: [
+              ["Dossier", address || "—"],
+              ["Envoyé par", `${clientName} (locataire)`],
+            ],
+            actionLabel: "Voir le formulaire",
+          }
         );
       }
     } catch (error: any) {

@@ -1,13 +1,11 @@
 // Module serveur interne : lectures des diagnostics par l'IA, en tâche de fond (après la réponse).
 import { after } from "next/server";
-import { DocumentKind, EnergyClass, NotificationType, Role } from "@prisma/client";
+import { DocumentKind, EnergyClass } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { generateSignedDownloadUrl } from "@/lib/utils/s3-client";
-import { triggerNotificationEmail } from "@/lib/inngest/helpers";
 import { DiagnosticAnalysisError, diagnosticModel, isDiagnosticAnalysisConfigured, readDiagnostics, type DiagnosticFile } from "./openai";
 import { ANALYSIS_STALE_MS, ENERGY_LETTERS, itemReadingHint, type DiagnosticExtraction, type DiagnosticItemKey } from "./schema";
 import { checkDpeAtAdeme } from "./ademe";
-import { isToFix } from "./items";
 import { isCommercialProperty, loadDiagnosticState } from "./state";
 import { SENT_DOCUMENTS } from "@/lib/complements/sent";
 
@@ -139,7 +137,11 @@ export async function syncPropertyDpe(propertyId: string): Promise<boolean> {
   return true;
 }
 
-/** Lecture complète, puis une seconde si des fichiers ont changé pendant la première ; notification si automatique. */
+/**
+ * Lecture complète, puis une seconde si des fichiers ont changé pendant la première.
+ * Pas d'e-mail ici : l'équipe est prévenue par l'e-mail de l'envoi du client (demande ou formulaire),
+ * qui attend la lecture pour en donner le résultat (voir ensureDiagnosticsRead et diagnosticsDigest).
+ */
 async function readAll(propertyId: string, options: { bailId?: string | null; actor: Actor }) {
   for (let round = 0; round < 2; round++) {
     const started = await startFullReading(propertyId, options);
@@ -148,7 +150,61 @@ async function readAll(propertyId: string, options: { bailId?: string | null; ac
     const now = (await diagnosticDocuments(propertyId)).map((doc) => doc.id).sort();
     if (now.join(",") === started.documents.map((doc) => doc.id).sort().join(",")) break;
   }
-  if (!options.actor) await notifyDiagnosticsToReview(propertyId).catch((error) => console.error("[diagnostics] notification", error));
+}
+
+/** Attente maximale d'une lecture déjà en cours avant de prévenir l'équipe quand même. */
+const WAIT_READING_MS = 4 * 60_000;
+
+/**
+ * Envoi du client (demande, formulaire) : s'assure que les fichiers de diagnostics actuels du bien sont lus
+ * avant de prévenir l'équipe. Attend une lecture en cours ; relit si la dernière lecture ne couvre pas les
+ * fichiers actuels. Ne lève jamais d'erreur (au pire, l'équipe est prévenue sans le résultat).
+ */
+export async function ensureDiagnosticsRead(propertyId: string): Promise<void> {
+  if (!isDiagnosticAnalysisConfigured()) return;
+  try {
+    const deadline = Date.now() + WAIT_READING_MS;
+    while (Date.now() < deadline) {
+      const files = (await diagnosticDocuments(propertyId)).map((doc) => doc.id).sort().join(",");
+      if (!files) return;
+      if (await runningReading(propertyId, null)) {
+        await sleep(5_000);
+        continue;
+      }
+      const last = await prisma.diagnosticAnalysis.findFirst({
+        where: { propertyId, item: null, status: "SUCCEEDED" },
+        orderBy: { createdAt: "desc" },
+        select: { documentIds: true },
+      });
+      if (last && [...last.documentIds].sort().join(",") === files) return;
+      await readAll(propertyId, { actor: null });
+      return;
+    }
+  } catch (error) {
+    console.error("[diagnostics] lecture avant notification", propertyId, error);
+  }
+}
+
+/**
+ * Résultat de la lecture en une ligne, pour l'e-mail de l'équipe :
+ * « 2 à contrôler par l'équipe · 1 à redemander au propriétaire », « Tout est en ordre ». null sans fichier.
+ */
+export async function diagnosticsDigest(propertyId: string): Promise<string | null> {
+  try {
+    const files = await diagnosticDocuments(propertyId);
+    if (files.length === 0) return null;
+    const state = await loadDiagnosticState(propertyId, await isCommercialProperty(propertyId));
+    if (!state || state.items.length === 0) return "pas encore lus : à contrôler sur la fiche";
+    if (state.reading === "failed" || state.reading === "stalled") return "lecture échouée : à contrôler sur la fiche";
+    const { toControl, toAsk } = state.counts;
+    if (toControl + toAsk === 0) return "tout est en ordre";
+    return [toControl ? `${toControl} à contrôler par l'équipe` : null, toAsk ? `${toAsk} à redemander au propriétaire` : null]
+      .filter(Boolean)
+      .join(" · ");
+  } catch (error) {
+    console.error("[diagnostics] résumé", propertyId, error);
+    return null;
+  }
 }
 
 /**
@@ -213,64 +269,4 @@ export async function startItemReading(
   });
   after(() => runReading(analysis.id, [doc], item));
   return {};
-}
-
-/**
- * Notification aux administrateurs (dans l'application et par e-mail) quand une lecture automatique
- * trouve des diagnostics à régler. Pas de doublon : rien si la dernière notification du dossier disait la même chose.
- */
-export async function notifyDiagnosticsToReview(propertyId: string) {
-  const bail = await prisma.bail.findFirst({
-    where: { propertyId, status: { notIn: ["SIGNED", "TERMINATED"] } },
-    orderBy: { createdAt: "desc" },
-    select: { id: true, property: { select: { label: true, fullAddress: true } } },
-  });
-  if (!bail) return;
-  // Formulaire du propriétaire pas encore envoyé : l'équipe n'a pas à être prévenue (c'est fait à l'envoi).
-  const formPending = await prisma.intakeLink.findFirst({ where: { bailId: bail.id, target: "OWNER", status: "PENDING" }, select: { id: true } });
-  if (formPending) return;
-  const state = await loadDiagnosticState(propertyId, await isCommercialProperty(propertyId));
-  if (!state) return;
-  const toReview = state.items.filter((item) => isToFix(item.status) || item.status === "check");
-  if (toReview.length === 0) return;
-  const lines = toReview.map((item) => `${item.label} : ${item.text}`);
-
-  const last = await prisma.notification.findFirst({
-    where: { type: NotificationType.DIAGNOSTICS_TO_REVIEW, targetType: "BAIL", targetId: bail.id },
-    orderBy: { createdAt: "desc" },
-    select: { metadata: true },
-  });
-  if (JSON.stringify((last?.metadata as any)?.items ?? null) === JSON.stringify(lines)) return;
-
-  const admins = await prisma.user.findMany({ where: { role: Role.ADMINISTRATEUR }, select: { id: true, email: true } });
-  if (admins.length === 0) return;
-  const propertyLabel = bail.property?.fullAddress || bail.property?.label || "un bien";
-  await prisma.notification.createMany({
-    data: admins.map((admin) => ({
-      type: NotificationType.DIAGNOSTICS_TO_REVIEW,
-      targetType: "BAIL",
-      targetId: bail.id,
-      recipientId: admin.id,
-      metadata: {
-        propertyLabel,
-        toFix: state.counts.toFix,
-        toCheck: state.counts.toCheck,
-        items: lines,
-      },
-    })),
-  });
-
-  // Un seul e-mail pour tous les administrateurs (même circuit que les autres notifications).
-  const emails = admins.map((admin) => admin.email).filter((email): email is string => !!email);
-  if (emails.length > 0) {
-    const counts = [state.counts.toFix ? `${state.counts.toFix} à remplacer` : null, state.counts.toCheck ? `${state.counts.toCheck} à vérifier` : null]
-      .filter(Boolean)
-      .join(", ");
-    await triggerNotificationEmail({
-      to: emails,
-      userName: null,
-      notificationMessage: `Diagnostics à régler — ${propertyLabel}${counts ? ` : ${counts}` : ""}`,
-      interfaceUrl: `${process.env.NEXT_PUBLIC_URL || "http://localhost:3000"}/interface/baux/${bail.id}`,
-    }).catch((error) => console.error("[diagnostics] e-mail de notification", error));
-  }
 }

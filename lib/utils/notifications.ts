@@ -67,7 +67,10 @@ function getNotificationMessageText(
     case "BAIL_STATUS_CHANGED":
       return `Statut du bail changé: ${meta.oldStatus} → ${meta.newStatus}`;
     case "INTAKE_SUBMITTED":
-      return `Formulaire ${meta.intakeTarget === "OWNER" ? "propriétaire" : "locataire"} soumis`;
+      // Court : qui a envoyé son formulaire, sur quel dossier.
+      return meta.clientName
+        ? `Formulaire reçu — ${meta.clientName} (${meta.intakeTarget === "OWNER" ? "propriétaire" : "locataire"})${meta.propertyLabel ? ` · ${meta.propertyLabel}` : ""}`
+        : `Formulaire ${meta.intakeTarget === "OWNER" ? "propriétaire" : "locataire"} soumis`;
     case "INTAKE_REVOKED":
       return "Lien d'intake révoqué";
     case "COMPLETION_STATUS_CHANGED": {
@@ -84,8 +87,9 @@ function getNotificationMessageText(
       return `Diagnostics à régler — ${meta.propertyLabel || "un bien"}${parts.length ? ` : ${parts.join(", ")}` : ""}`;
     }
     case "COMPLEMENT_SUBMITTED":
-      return meta.sentLabel
-        ? `Réponse reçue — ${meta.clientName || "le client"} a envoyé ${meta.sentLabel}${meta.propertyLabel ? ` (${meta.propertyLabel})` : ""}`
+      // Court : qui a répondu, sur quel dossier.
+      return meta.role
+        ? `Réponse reçue — ${meta.clientName || "le client"} (${meta.role})${meta.propertyLabel ? ` · ${meta.propertyLabel}` : ""}`
         : `Réponse reçue — ${meta.clientName || "le client"} a répondu à la demande${meta.propertyLabel ? ` (${meta.propertyLabel})` : ""}`;
     case "COMPLEMENT_REQUESTED_BY_NOTAIRE":
       return `Demande du notaire — ${meta.notaireName || "le notaire"} a demandé ${meta.count || ""} élément${(meta.count || 0) > 1 ? "s" : ""} à ${meta.clientName || "un client"}${meta.propertyLabel ? ` (${meta.propertyLabel})` : ""}`;

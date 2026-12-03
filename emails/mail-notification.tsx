@@ -48,21 +48,12 @@ export default function MailNotification({ notificationMessage, interfaceUrl, fa
 
 MailNotification.PreviewProps = {
   userName: "Laetitia",
-  notificationMessage: "Réponse reçue — Thomas Bernard a envoyé 3 pièces et 1 information",
+  notificationMessage: "Réponse reçue — Thomas Bernard (propriétaire) · 12 rue des Lilas, 75011 Paris",
   interfaceUrl: "https://www.bailnotarie.fr/interface/notifications",
   facts: [
-    ["Client", "Thomas Bernard (propriétaire)"],
-    ["Bien", "12 rue des Lilas, 75011 Paris"],
-    ["Demande", "de l'équipe, envoyée le 28/11"],
-    ["Réponse", "le 03/12 à 12:48"],
+    ["Dossier", "12 rue des Lilas, 75011 Paris"],
+    ["Répondu par", "Thomas Bernard (propriétaire)"],
+    ["Diagnostics", "2 à contrôler par l'équipe · 1 à redemander au propriétaire"],
   ],
-  listTitle: "Ce qu'il a envoyé",
-  items: [
-    { title: "Électricité, gaz et date de construction :", text: "Électricité : plus de 15 ans · Gaz : aucun" },
-    { title: "État des risques (ERP) :", text: "1 fichier" },
-    { title: "Constat plomb (CREP) :", text: "dans le même fichier que l'état des risques (ERP)" },
-    { title: "Diagnostic électricité :", text: "1 fichier" },
-  ],
-  lead: "À contrôler dans la fiche : validez chaque élément ou redemandez-le. Les diagnostics envoyés sont lus automatiquement.",
   actionLabel: "Contrôler la réponse",
 } satisfies MailNotificationProps;

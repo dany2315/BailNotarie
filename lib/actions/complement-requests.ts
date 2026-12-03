@@ -24,7 +24,8 @@ import MailComplement from "@/emails/mail-complement";
 import MailNotaireComplementAnswered, { complementAnsweredSubject } from "@/emails/mail-notaire-complement-answered";
 import { getActorName, getClientDisplayName, getClientGreetingName } from "@/lib/actions/bail-audit-log";
 import { deleteDocumentFromDB } from "@/lib/document-storage";
-import { queueDiagnosticReading, startItemReading } from "@/lib/diagnostics/run";
+import { diagnosticsDigest, ensureDiagnosticsRead, queueDiagnosticReading, startItemReading } from "@/lib/diagnostics/run";
+import { after } from "next/server";
 import { isUnsentItem, SENT_DOCUMENTS, WAITING_ITEMS } from "@/lib/complements/sent";
 import { loadDiagnosticState } from "@/lib/diagnostics/state";
 import { diagnosticRequestRows, isToFix } from "@/lib/diagnostics/items";
@@ -50,7 +51,6 @@ import {
   COMPLEMENT_MESSAGE_MAX,
   COMPLEMENT_NOTE_MAX,
   complementEmailContent,
-  complementCountLabel,
   complementItemKey,
   complementKey,
   complementRequestPath,
@@ -2083,8 +2083,6 @@ export async function submitComplementRequest(data: unknown): Promise<{ success:
     // Informations : revérifiées sur le dossier tel qu'il serait avec les réponses proposées (mêmes règles
     // que le formulaire). Les réponses ne sont toujours pas écrites dans le dossier.
     const fieldItems = request.items.filter((item) => item.kind === ComplementItemKind.FIELD && item.status !== ComplementItemStatus.ACCEPTED);
-    // Réponses en une ligne, pour l'e-mail de l'équipe (« Électricité : plus de 15 ans · Gaz : aucun »).
-    const answerSummaries = new Map<string, string>();
     if (fieldItems.length > 0) {
       const current = await loadDossierState(request.bailId, request.target);
       if (!current) return { success: false, error: "Dossier introuvable" };
@@ -2094,8 +2092,6 @@ export async function submitComplementRequest(data: unknown): Promise<{ success:
         const errors = questionErrors(ref, state.values, state.ctx);
         const first = Object.values(errors)[0];
         if (first) return { success: false, error: `${item.label} : ${first}` };
-        const summary = questionSummary(ref, state.values, state.ctx);
-        if (summary) answerSummaries.set(item.id, summary);
       }
     }
     const sentAt = new Date();
@@ -2111,7 +2107,9 @@ export async function submitComplementRequest(data: unknown): Promise<{ success:
     const diagnosticProperties = new Set(
       sentItems.filter((item) => item.kind === ComplementItemKind.DOCUMENT && item.documentKind === DocumentKind.DIAGNOSTICS && item.propertyId).map((item) => item.propertyId as string),
     );
-    for (const propertyId of diagnosticProperties) queueDiagnosticReading(propertyId);
+    // Les diagnostics envoyés sont lus après la réponse ; l'e-mail à l'équipe (plus bas) attend cette lecture.
+    const [diagnosticProperty, ...otherDiagnosticProperties] = Array.from(diagnosticProperties);
+    for (const propertyId of otherDiagnosticProperties) queueDiagnosticReading(propertyId);
     if (request.origin === ComplementOrigin.NOTAIRE) {
       // Le notaire qui a fait la demande est prévenu de la réponse.
       const assignment = await prisma.dossierNotaireAssignment.findFirst({
@@ -2147,43 +2145,35 @@ export async function submitComplementRequest(data: unknown): Promise<{ success:
         }
       }
     }
-    // L'e-mail dit d'un coup d'œil qui a répondu, pour quel bien, et ce qui est arrivé ligne par ligne.
+    // Un e-mail court : quel dossier, qui a répondu ; avec des diagnostics, il attend leur lecture pour en donner le résultat.
     const clientName = getClientDisplayName(client as any) || "Le client";
-    const day = (date: Date) => date.toLocaleDateString("fr-FR", { timeZone: "Europe/Paris", day: "2-digit", month: "2-digit" });
-    const hour = (date: Date) => date.toLocaleTimeString("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" });
-    const sentLines = request.items.filter((item) => item.status === ComplementItemStatus.PROVIDED);
-    await createNotificationForAllUsers(
-      NotificationType.COMPLEMENT_SUBMITTED,
-      "BAIL",
-      request.bailId,
-      user.id,
-      {
-        clientName,
-        propertyLabel: request.bail.property?.label || request.bail.property?.fullAddress || null,
-        count: request.items.length,
-        sentLabel: complementCountLabel(sentLines.map((item) => ({ kind: item.kind }))),
-      },
-      {
-        facts: [
-          ["Client", `${clientName} (${request.target === "TENANT" ? "locataire" : "propriétaire"})`],
-          ["Bien", request.bail.property?.fullAddress || request.bail.property?.label || "—"],
-          ["Demande", `${request.origin === ComplementOrigin.NOTAIRE ? "du notaire" : "de l'équipe"}, envoyée le ${day(request.lastSentAt)}`],
-          ["Réponse", `le ${day(sentAt)} à ${hour(sentAt)}`],
-        ],
-        listTitle: "Ce qui a été envoyé",
-        items: sentLines.map((item) => ({
-          title: `${item.label} :`,
-          text:
-            item.kind === ComplementItemKind.FIELD
-              ? answerSummaries.get(item.id) || "réponse reçue"
-              : item._count.documents > 0
-                ? `${item._count.documents} fichier${item._count.documents > 1 ? "s" : ""}`
-                : "dans le même fichier qu'un autre diagnostic",
-        })),
-        lead: "À contrôler dans la fiche du dossier : validez chaque élément ou redemandez-le. Les diagnostics envoyés sont lus automatiquement, le résultat s'affiche sur la fiche.",
-        actionLabel: "Contrôler la réponse",
-      },
-    ).catch((error) => console.error("[complement-requests] notification", error));
+    const role = request.target === "TENANT" ? "locataire" : "propriétaire";
+    const address = request.bail.property?.fullAddress || request.bail.property?.label || null;
+    const notifyTeam = async (diagnostics: string | null) => {
+      await createNotificationForAllUsers(
+        NotificationType.COMPLEMENT_SUBMITTED,
+        "BAIL",
+        request.bailId,
+        user.id,
+        { clientName, role, propertyLabel: address, count: request.items.length, diagnostics },
+        {
+          facts: [
+            ["Dossier", address || "—"],
+            ["Répondu par", `${clientName} (${role})`],
+            ...(diagnostics ? [["Diagnostics", diagnostics] as [string, string]] : []),
+          ],
+          actionLabel: "Contrôler la réponse",
+        },
+      ).catch((error) => console.error("[complement-requests] notification", error));
+    };
+    if (diagnosticProperty) {
+      after(async () => {
+        await ensureDiagnosticsRead(diagnosticProperty);
+        await notifyTeam(await diagnosticsDigest(diagnosticProperty));
+      });
+    } else {
+      await notifyTeam(null);
+    }
     revalidateClient(request.id);
     revalidateBail(request.bailId);
     return { success: true };
