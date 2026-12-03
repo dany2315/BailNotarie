@@ -261,11 +261,14 @@ function ItemRow({
   dpe,
   index,
   requested,
+  received,
 }: {
   index: number;
   item: DiagnosticItemView;
   /** Déjà dans une demande en cours au propriétaire. */
   requested?: boolean;
+  /** Demandé, et le client l'a envoyé : à valider dans la demande. */
+  received?: boolean;
   bailId: string;
   propertyId: string;
   state: DiagnosticStateView;
@@ -378,7 +381,12 @@ function ItemRow({
                 ? "à contrôler"
                 : status.label.toLowerCase()}
           </span>
-          {requested && (
+          {received ? (
+            <span className="rounded-full bg-amber-100 px-1.5 py-px text-[11px] font-semibold text-amber-900">
+              {/* Électricité, gaz : c'est la réponse sur les installations qui est arrivée. */}
+              {item.who === "owner" && !isToFix(item.status) ? "Réponse reçue · à valider" : "Reçu · à valider"}
+            </span>
+          ) : requested && (
             <span className="rounded-full bg-muted px-1.5 py-px text-[11px] font-semibold text-muted-foreground">
               {/* Électricité, gaz : c'est la question qui est posée, pas encore le diagnostic. */}
               {item.who === "owner" && !isToFix(item.status) ? "Question posée" : "Déjà demandé"}
@@ -511,6 +519,8 @@ export function DiagnosticsPanel({
   configured,
   dpe,
   requested = [],
+  received = [],
+  receivedInstallations = null,
 }: {
   bailId: string;
   propertyId: string;
@@ -518,6 +528,10 @@ export function DiagnosticsPanel({
   state: DiagnosticStateView;
   /** Lignes déjà dans une demande en cours au propriétaire : « déjà demandé », plus « à demander ». */
   requested?: string[];
+  /** Parmi elles, celles que le client a envoyées : « reçu, à valider ». */
+  received?: string[];
+  /** Réponse du propriétaire sur ses installations, reçue et pas encore acceptée (champs du formulaire). */
+  receivedInstallations?: Record<string, unknown> | null;
   /** Bail signé : plus de modification. */
   locked: boolean;
   /** Clé OpenAI présente sur le serveur. */
@@ -547,10 +561,14 @@ export function DiagnosticsPanel({
   const noFiles = state.files.length === 0;
   const { toControl } = state.counts;
   const requestedSet = new Set(requested);
-  const waiting = state.items.filter((item) => item.who === "owner" && isToFix(item.status) && requestedSet.has(item.id)).length;
+  const receivedSet = new Set(received);
+  const asked = state.items.filter((item) => item.who === "owner" && isToFix(item.status) && requestedSet.has(item.id));
+  // Envoyés par le client : à valider dans la demande ; les autres attendent encore sa réponse.
+  const arrived = asked.filter((item) => receivedSet.has(item.id)).length;
+  const waiting = asked.length - arrived;
   // Électricité, gaz : exigés ou non selon la réponse du propriétaire sur ses installations (question posée ou à poser).
   const byAnswer = state.items.filter((item) => item.who === "owner" && !isToFix(item.status)).length;
-  const toAsk = state.counts.toAsk - waiting - byAnswer;
+  const toAsk = state.counts.toAsk - asked.length - byAnswer;
   // Une seule liste numérotée, comme les données d'une pièce d'identité : d'abord ce qui manque, puis ce qui
   // est à contrôler, puis ce qui est en ordre. La ligne 1 : les réponses du propriétaire (installations).
   const ordered = [...GROUPS.flatMap((group) => state.items.filter((item) => item.who === group.who)), ...state.items.filter((item) => item.who === "done")];
@@ -566,6 +584,7 @@ export function DiagnosticsPanel({
       onDecide={setDialog}
       dpe={item.id === "dpe" ? dpe : undefined}
       requested={requestedSet.has(item.id)}
+      received={receivedSet.has(item.id)}
     />
   );
   const rereadButton = !locked && configured && !noFiles && (
@@ -583,15 +602,22 @@ export function DiagnosticsPanel({
           <span
             className={cn(
               "text-[12.5px] font-semibold",
-              toAsk + toControl + waiting + byAnswer === 0 ? "text-green-700" : toAsk > 0 ? "text-red-700" : toControl > 0 ? "text-amber-800" : "text-muted-foreground",
+              toAsk + toControl + waiting + arrived + byAnswer === 0
+                ? "text-green-700"
+                : toAsk > 0
+                  ? "text-red-700"
+                  : toControl + arrived > 0
+                    ? "text-amber-800"
+                    : "text-muted-foreground",
             )}
           >
-            {toAsk + toControl + waiting + byAnswer === 0
+            {toAsk + toControl + waiting + arrived + byAnswer === 0
               ? "✓ Tout est en ordre"
               : [
                   toAsk ? `${toAsk} à demander au propriétaire` : null,
                   byAnswer ? `${byAnswer} selon sa réponse` : null,
                   waiting ? `${waiting} déjà demandé${waiting > 1 ? "s" : ""}, en attente` : null,
+                  arrived ? `${arrived} reçu${arrived > 1 ? "s" : ""}, à valider` : null,
                   toControl ? `${toControl} à contrôler` : null,
                 ]
                   .filter(Boolean)
@@ -629,7 +655,7 @@ export function DiagnosticsPanel({
       ) : null}
 
       <ol className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
-        <InstallationsEditor propertyId={propertyId} installations={state.installations} locked={locked} row={1} />
+        <InstallationsEditor propertyId={propertyId} installations={state.installations} received={receivedInstallations} locked={locked} row={1} />
         {ordered.map(row)}
       </ol>
 

@@ -627,20 +627,39 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
       : [];
   // Diagnostics (ou réponse sur les installations) déjà dans une demande en cours : ils sont « en attente du
   // client », plus « à demander ». Comptés à part pour ne pas faire doublon avec la demande.
+  const diagnosticAskKey = (item: NonNullable<typeof diagnosticState>["items"][number]) => {
+    const ask = property ? ownerAskOf(item) : null;
+    if (!ask || !property) return null;
+    return ask.kind === "diagnostic"
+      ? diagnosticComplementKey(ask.id, { propertyId: property.id })
+      : fieldComplementKey("property.installations", { propertyId: property.id });
+  };
   const requestedDiagnosticIds =
     property && diagnosticState
       ? diagnosticState.items
           .filter((item) => {
-            const ask = ownerAskOf(item);
-            if (!ask) return false;
-            const key =
-              ask.kind === "diagnostic"
-                ? diagnosticComplementKey(ask.id, { propertyId: property.id })
-                : fieldComplementKey("property.installations", { propertyId: property.id });
-            return activeComplementKeys.has(key);
+            const key = diagnosticAskKey(item);
+            return !!key && activeComplementKeys.has(key);
           })
           .map((item) => item.id)
       : [];
+  // Parmi eux, ceux que le client a envoyés : « reçu, à valider » (l'équipe les accepte dans la demande).
+  const receivedComplementKeys = new Set(
+    complementRequests.flatMap((request) => request.items.filter((item) => item.status === "PROVIDED").map((item) => item.key)),
+  );
+  const receivedDiagnosticIds =
+    property && diagnosticState
+      ? diagnosticState.items
+          .filter((item) => {
+            const key = diagnosticAskKey(item);
+            return !!key && receivedComplementKeys.has(key);
+          })
+          .map((item) => item.id)
+      : [];
+  // Réponse du propriétaire sur ses installations, reçue et pas encore acceptée.
+  const installationsKey = property ? fieldComplementKey("property.installations", { propertyId: property.id }) : null;
+  const receivedInstallations =
+    complementRequests.flatMap((request) => request.items).find((item) => item.key === installationsKey && item.status === "PROVIDED")?.answer ?? null;
   const rentCapLines = rentCap ? rentCapOverLines(rentCap) : null;
   // Contrôlé automatiquement : loyer conforme à l'arrêté applicable, ou pas de plafond (commune non encadrée,
   // hors périmètre, bail commercial, logement exclu). Adresse non localisée ou bail hors période : à la main.
@@ -1959,6 +1978,8 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
                   propertyId={property.id}
                   state={diagnosticState}
                   requested={requestedDiagnosticIds}
+                  received={receivedDiagnosticIds}
+                  receivedInstallations={receivedInstallations}
                   dpe={{
                     dpeClass: property.dpeClass ?? null,
                     gesClass: property.gesClass ?? null,

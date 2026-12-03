@@ -28,8 +28,14 @@ export function complementKicker(request: ClientComplementRequest) {
   return hasFields(request) ? "À faire · Demande de l'équipe" : "À faire · Pièces demandées";
 }
 
+/** Tout est déposé ou répondu : il ne reste qu'à envoyer la demande. */
+export function complementReady(request: ClientComplementRequest) {
+  return request.items.length > 0 && request.items.every((item) => item.status === "PROVIDED");
+}
+
 /** « 2 pièces à nous envoyer », « 1 information à compléter »… */
 export function complementSummary(request: ClientComplementRequest) {
+  if (complementReady(request)) return "Tout est prêt : il ne reste qu'à envoyer";
   return `${complementCountLabel(request.items.map((item) => ({ kind: item.type })))} ${hasFields(request) ? "à compléter" : "à nous envoyer"}`;
 }
 
@@ -38,6 +44,7 @@ export function complementHref(request: ClientComplementRequest, space: Compleme
 }
 
 export function complementActionLabel(request: ClientComplementRequest) {
+  if (complementReady(request)) return "Envoyer";
   return hasFields(request) ? "Compléter" : "Envoyer";
 }
 
@@ -50,7 +57,9 @@ export function complementTodo(request: ClientComplementRequest, space: Compleme
     kicker: complementKicker(request),
     title: request.propertyLabel || request.address.split(",")[0] || "Votre dossier",
     subtitle: null,
-    message: `${complementSummary(request)} : ${request.items.map((item) => item.label).join(" · ")}`,
+    message: complementReady(request)
+      ? "Tout est prêt : vos réponses et vos documents sont enregistrés. Il ne reste qu'à les envoyer à l'équipe."
+      : `${complementSummary(request)} : ${request.items.map((item) => item.label).join(" · ")}`,
     actionLabel: complementActionLabel(request),
     href: complementHref(request, space),
   };

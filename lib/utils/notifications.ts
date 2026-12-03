@@ -3,6 +3,7 @@
 import { prisma } from "@/lib/prisma";
 import { NotificationType, ProfilType, Role } from "@prisma/client";
 import { triggerNotificationEmail } from "@/lib/inngest/helpers";
+import type { NotificationEmailDetails } from "@/emails/mail-notification";
 
 /**
  * Génère le message de notification à partir du type et des métadonnées
@@ -83,7 +84,9 @@ function getNotificationMessageText(
       return `Diagnostics à régler — ${meta.propertyLabel || "un bien"}${parts.length ? ` : ${parts.join(", ")}` : ""}`;
     }
     case "COMPLEMENT_SUBMITTED":
-      return `Réponse reçue — ${meta.clientName || "le client"} a répondu à la demande${meta.propertyLabel ? ` (${meta.propertyLabel})` : ""}`;
+      return meta.sentLabel
+        ? `Réponse reçue — ${meta.clientName || "le client"} a envoyé ${meta.sentLabel}${meta.propertyLabel ? ` (${meta.propertyLabel})` : ""}`
+        : `Réponse reçue — ${meta.clientName || "le client"} a répondu à la demande${meta.propertyLabel ? ` (${meta.propertyLabel})` : ""}`;
     case "COMPLEMENT_REQUESTED_BY_NOTAIRE":
       return `Demande du notaire — ${meta.notaireName || "le notaire"} a demandé ${meta.count || ""} élément${(meta.count || 0) > 1 ? "s" : ""} à ${meta.clientName || "un client"}${meta.propertyLabel ? ` (${meta.propertyLabel})` : ""}`;
     case "LEAD_CONVERTED":
@@ -133,7 +136,9 @@ export async function createNotificationForAllUsers(
   targetType: string | null,
   targetId: string | null,
   createdById: string | null,
-  metadata?: Record<string, any>
+  metadata?: Record<string, any>,
+  /** Détail affiché dans l'e-mail (en plus du message de la notification). */
+  emailDetails?: NotificationEmailDetails
 ) {
   // Récupérer tous les administrateurs sauf celui qui a créé l'événement
   const users = await prisma.user.findMany({
@@ -176,6 +181,7 @@ export async function createNotificationForAllUsers(
         userName: null,
         notificationMessage,
         interfaceUrl,
+        ...(emailDetails ? { details: emailDetails } : {}),
       });
     } catch (error) {
       console.error("Erreur lors du déclenchement de l'email admin:", error);

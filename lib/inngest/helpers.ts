@@ -1,5 +1,6 @@
 import { inngest } from "./client";
 import { prisma } from "@/lib/prisma";
+import type { NotificationEmailDetails } from "@/emails/mail-notification";
 
 /**
  * Enregistre l'envoi d'un formulaire sur son lien (compteur et date du dernier
@@ -78,6 +79,8 @@ export async function triggerNotificationEmail(data: {
   userName: string | null;
   notificationMessage: string;
   interfaceUrl: string;
+  /** Détail facultatif affiché dans l'e-mail (repères, liste, consigne, bouton). */
+  details?: NotificationEmailDetails;
 }) {
   await inngest.send({
     name: "email/notification.send",

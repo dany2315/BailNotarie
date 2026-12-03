@@ -50,6 +50,7 @@ import {
   COMPLEMENT_MESSAGE_MAX,
   COMPLEMENT_NOTE_MAX,
   complementEmailContent,
+  complementCountLabel,
   complementItemKey,
   complementKey,
   complementRequestPath,
@@ -1415,6 +1416,8 @@ export interface StaffComplementItem {
   automatic: boolean;
   /** Information reçue, pas encore écrite dans le dossier : elle le sera à l'acceptation. */
   proposal: boolean;
+  /** Information reçue : les valeurs envoyées par le client (champs du formulaire), sinon null. */
+  answer: Record<string, unknown> | null;
   /** Pièce reçue : anciennes pièces que l'équipe peut choisir de retirer en l'acceptant. */
   replaceable: Array<ComposerDocument & { suggested: boolean }>;
   /** Diagnostic reçu dans le même fichier qu'un autre diagnostic de la demande. */
@@ -1554,6 +1557,10 @@ async function loadStaffRequests(where: Prisma.ComplementRequestWhereInput): Pro
           : [],
       automatic: !!item.fieldKey?.startsWith("auto:"),
       proposal: item.kind === ComplementItemKind.FIELD && item.status === ComplementItemStatus.PROVIDED && !!item.proposedAnswer,
+      answer:
+        item.kind === ComplementItemKind.FIELD && item.status === ComplementItemStatus.PROVIDED && item.providedValue && typeof item.providedValue === "object"
+          ? (item.providedValue as Record<string, unknown>)
+          : null,
       replaceable: replaceable.get(item.id) ?? [],
     })),
   }));
@@ -2076,6 +2083,8 @@ export async function submitComplementRequest(data: unknown): Promise<{ success:
     // Informations : revérifiées sur le dossier tel qu'il serait avec les réponses proposées (mêmes règles
     // que le formulaire). Les réponses ne sont toujours pas écrites dans le dossier.
     const fieldItems = request.items.filter((item) => item.kind === ComplementItemKind.FIELD && item.status !== ComplementItemStatus.ACCEPTED);
+    // Réponses en une ligne, pour l'e-mail de l'équipe (« Électricité : plus de 15 ans · Gaz : aucun »).
+    const answerSummaries = new Map<string, string>();
     if (fieldItems.length > 0) {
       const current = await loadDossierState(request.bailId, request.target);
       if (!current) return { success: false, error: "Dossier introuvable" };
@@ -2085,6 +2094,8 @@ export async function submitComplementRequest(data: unknown): Promise<{ success:
         const errors = questionErrors(ref, state.values, state.ctx);
         const first = Object.values(errors)[0];
         if (first) return { success: false, error: `${item.label} : ${first}` };
+        const summary = questionSummary(ref, state.values, state.ctx);
+        if (summary) answerSummaries.set(item.id, summary);
       }
     }
     const sentAt = new Date();
@@ -2136,11 +2147,43 @@ export async function submitComplementRequest(data: unknown): Promise<{ success:
         }
       }
     }
-    await createNotificationForAllUsers(NotificationType.COMPLEMENT_SUBMITTED, "BAIL", request.bailId, user.id, {
-      clientName: getClientDisplayName(client as any),
-      propertyLabel: request.bail.property?.label || request.bail.property?.fullAddress || null,
-      count: request.items.length,
-    }).catch((error) => console.error("[complement-requests] notification", error));
+    // L'e-mail dit d'un coup d'œil qui a répondu, pour quel bien, et ce qui est arrivé ligne par ligne.
+    const clientName = getClientDisplayName(client as any) || "Le client";
+    const day = (date: Date) => date.toLocaleDateString("fr-FR", { timeZone: "Europe/Paris", day: "2-digit", month: "2-digit" });
+    const hour = (date: Date) => date.toLocaleTimeString("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" });
+    const sentLines = request.items.filter((item) => item.status === ComplementItemStatus.PROVIDED);
+    await createNotificationForAllUsers(
+      NotificationType.COMPLEMENT_SUBMITTED,
+      "BAIL",
+      request.bailId,
+      user.id,
+      {
+        clientName,
+        propertyLabel: request.bail.property?.label || request.bail.property?.fullAddress || null,
+        count: request.items.length,
+        sentLabel: complementCountLabel(sentLines.map((item) => ({ kind: item.kind }))),
+      },
+      {
+        facts: [
+          ["Client", `${clientName} (${request.target === "TENANT" ? "locataire" : "propriétaire"})`],
+          ["Bien", request.bail.property?.fullAddress || request.bail.property?.label || "—"],
+          ["Demande", `${request.origin === ComplementOrigin.NOTAIRE ? "du notaire" : "de l'équipe"}, envoyée le ${day(request.lastSentAt)}`],
+          ["Réponse", `le ${day(sentAt)} à ${hour(sentAt)}`],
+        ],
+        listTitle: "Ce qui a été envoyé",
+        items: sentLines.map((item) => ({
+          title: `${item.label} :`,
+          text:
+            item.kind === ComplementItemKind.FIELD
+              ? answerSummaries.get(item.id) || "réponse reçue"
+              : item._count.documents > 0
+                ? `${item._count.documents} fichier${item._count.documents > 1 ? "s" : ""}`
+                : "dans le même fichier qu'un autre diagnostic",
+        })),
+        lead: "À contrôler dans la fiche du dossier : validez chaque élément ou redemandez-le. Les diagnostics envoyés sont lus automatiquement, le résultat s'affiche sur la fiche.",
+        actionLabel: "Contrôler la réponse",
+      },
+    ).catch((error) => console.error("[complement-requests] notification", error));
     revalidateClient(request.id);
     revalidateBail(request.bailId);
     return { success: true };
