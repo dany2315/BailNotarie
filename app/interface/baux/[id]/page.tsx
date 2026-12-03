@@ -1093,11 +1093,12 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
       key: "locataire",
       group: "you",
       icon: <UserPlus className="size-4" />,
-      title: "Ajouter le locataire",
-      meta:
-        dateNames.length > 0
-          ? `Avec ${dateNames.join(" et ")} du bail · sans lui, le dossier ne peut pas avancer`
-          : "Sans lui, le dossier ne peut pas avancer",
+      // Le titre dit tout ce qui manque : le locataire seul, ou le locataire et ses dates.
+      title: ["le locataire", ...dateNames].reduce(
+        (text, part, index, all) => (index === 0 ? `Ajouter ${part}` : `${text}${index === all.length - 1 ? " et " : ", "}${part}`),
+        "",
+      ),
+      meta: "Sans lui, le dossier ne peut pas avancer",
       action: <TenantCreateButton bailId={lease.id} variant="outline" className="h-9" />,
     });
   }
