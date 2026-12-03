@@ -506,7 +506,8 @@ export function PieceSheet({
                 </div>
               )}
 
-              {row.incomplete && (
+              {/* Lecture des diagnostics affichée : elle dit déjà ce qui manque et ce qu'il faut contrôler. */}
+              {row.incomplete && !extra && (
                 // Diagnostics incomplets : la pièce ne peut pas être « bonne » tant qu'un diagnostic obligatoire manque.
                 <div className="rounded-xl border border-red-200 bg-red-50/70 px-3.5 py-2.5 text-[13.5px] text-red-950">
                   <p className="font-semibold text-red-900">Incomplète · {row.incomplete.replace(/^Il manque : /, "il manque ")}</p>
@@ -514,7 +515,7 @@ export function PieceSheet({
                 </div>
               )}
 
-              {doc && (
+              {doc && !extra && (
                 <div className="flex flex-col gap-1.5">
                   <p className="text-[12px] font-bold uppercase tracking-[0.07em] text-muted-foreground">À vérifier</p>
                   <ul className="flex flex-col gap-1.5">
@@ -533,7 +534,7 @@ export function PieceSheet({
               ) : row.compare ? (
                 <div className="text-[14px]">{row.compare}</div>
               ) : null}
-              {row.extra && <div className="flex flex-wrap items-center gap-2 text-[13.5px]">{row.extra}</div>}
+              {row.extra && !extra && <div className="flex flex-wrap items-center gap-2 text-[13.5px]">{row.extra}</div>}
               {/* Lecture des diagnostics : même présentation que les données à comparer d'une pièce d'identité. */}
               {extra}
             </div>

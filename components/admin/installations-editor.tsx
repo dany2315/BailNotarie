@@ -6,7 +6,7 @@
  */
 import * as React from "react";
 import { usePathname } from "next/navigation";
-import { Loader2, Pencil } from "lucide-react";
+import { Home, Loader2, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -108,28 +108,27 @@ export function InstallationsEditor({
   // Ligne numérotée de la lecture des diagnostics (même présentation que les données d'une pièce d'identité).
   if (row != null) {
     return (
-      <li className="grid grid-cols-[22px_minmax(0,1fr)_auto] items-start gap-x-3 px-3.5 py-2.5" data-testid="installations-answers">
-        <span className="mt-0.5 flex size-[22px] items-center justify-center rounded-full bg-primary text-[11.5px] font-bold text-primary-foreground">{row}</span>
-        <span className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-[12px] text-muted-foreground">{title}</span>
+      <li className="flex items-start gap-3 bg-muted/25 px-3.5 py-3" data-testid="installations-answers">
+        <span className="mt-px flex size-[22px] shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary" aria-hidden>
+          <Home className="size-3.5" strokeWidth={2.5} />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="text-[14.5px] font-semibold leading-snug">{title}</span>
           {receivedSummary ? (
             <>
-              <span className="break-words text-[15px] font-semibold leading-snug">{receivedSummary}</span>
-              <span className="flex flex-wrap items-center gap-1.5 text-[12.5px] text-muted-foreground">
-                <span className="rounded-full bg-amber-100 px-1.5 py-px text-[11px] font-semibold text-amber-900">Réponse reçue · à valider</span>
-                à valider dans la demande au propriétaire
-              </span>
+              <span className="break-words text-[13px] leading-snug text-foreground/80">{receivedSummary}</span>
+              <span className="w-fit rounded-full bg-amber-100 px-1.5 py-px text-[11px] font-semibold text-amber-900">Réponse reçue · à valider dans la demande</span>
             </>
           ) : (
             <>
-              <span className={cn("break-words text-[15px] font-semibold leading-snug", !summary && "text-red-700")}>
+              <span className={cn("break-words text-[13px] leading-snug", summary ? "text-foreground/80" : "font-semibold text-red-700")}>
                 {summary ?? "Le propriétaire n'a pas encore répondu"}
               </span>
-              {summary && <span className="text-[12.5px] text-muted-foreground">{declarationSource(installations.declaredBy, installations.declaredAt)}</span>}
+              {summary && <span className="text-[12px] text-muted-foreground">{declarationSource(installations.declaredBy, installations.declaredAt)}</span>}
             </>
           )}
         </span>
-        {editor || <span />}
+        {editor}
       </li>
     );
   }

@@ -2109,6 +2109,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
             diagnostics={
               property && diagnosticState ? (
                 <DiagnosticsPanel
+                  key="diagnostics-panel"
                   bailId={lease.id}
                   propertyId={property.id}
                   state={diagnosticState}
