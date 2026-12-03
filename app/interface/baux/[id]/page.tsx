@@ -26,7 +26,7 @@ import { RentRulesEditor } from "@/components/admin/rent-rules-editor";
 import { EXEMPTION_LABELS, PERIOD_LABELS, ROOMS_LABELS } from "@/lib/utils/rent-cap";
 import { RentCapEditor, RentCapExemptionButton, RentSupplementButton } from "@/components/admin/rent-cap-editor";
 import { intakeSummary } from "@/lib/utils/intake-summary";
-import { PartyCheckSection, buildPartyPoints, docPoints, docRowKeys, partyPieceRows, withVerified, type KbisCheck } from "@/components/admin/party-check-section";
+import { PartyCheckSection, askedGroupKeys, buildPartyPoints, docPoints, docRowKeys, partyPieceRows, withVerified, type KbisCheck } from "@/components/admin/party-check-section";
 import { CheckList, CheckPoint, CheckSection, StateChip } from "@/components/admin/check-list";
 import { ValidateAllButton } from "@/components/admin/verify-buttons";
 import { NOTAIRE_KEY_PREFIX, isPointVerified, pointKey, summarize, summaryChip } from "@/lib/utils/verification";
@@ -604,6 +604,22 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   const activeComplementKeys = new Set(
     complementRequests.flatMap((request) => request.items.filter((item) => item.status === "PENDING" || item.status === "PROVIDED").map((item) => item.key)),
   );
+  // Données manquantes déjà demandées au client (chaque champ a sa question dans une demande en cours) : elles
+  // sont suivies dans « En attente du client », plus « à faire » ni « manquantes » dans les lignes de l'équipe.
+  // L'envoi au notaire reste bloqué tant qu'elles manquent.
+  const fieldsAsked = (scope: "property" | "bail", fields: string[], target: { propertyId: string } | { bailId: string }) =>
+    fields.length > 0 &&
+    fields.every((field) => {
+      const keys = questionsForDataFields(scope, [field], { commercial: isCommercial }).map((qid) => fieldComplementKey(qid, target));
+      return keys.length > 0 && keys.every((key) => activeComplementKeys.has(key));
+    });
+  const askedPointKeys = new Set([
+    ...askedGroupKeys(ownerPoints, activeComplementKeys, isCommercial),
+    ...askedGroupKeys(tenantPoints, activeComplementKeys, isCommercial),
+    ...(property && propertyDescMissing && fieldsAsked("property", missingData?.property?.missingFields ?? [], { propertyId: property.id }) ? [propertyDescKey] : []),
+    ...bailPoints.filter((point) => fieldsAsked("bail", point.missing, { bailId: lease.id })).map((point) => point.key),
+  ]);
+  const notAsked = <T extends { key: string }>(states: T[]) => states.filter((st) => !askedPointKeys.has(st.key));
   const diagnosticAsks =
     property && diagnosticState && !diagnosticsLocked
       ? diagnosticRequestRows(diagnosticState.items)
@@ -824,8 +840,9 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   const formPending = new Set<string>((reminderData?.needs ?? []).filter((n) => n.reason === "OWNER_FORM" || n.reason === "TENANT_FORM").map((n) => n.target));
   if (ownerIntake?.status === "PENDING") formPending.add("OWNER");
   if (tenantIntake?.status === "PENDING") formPending.add("TENANT");
-  const requestedFrom = new Set(complementRequests.filter((request) => request.origin === "TEAM").map((request) => request.target));
-  const askable = (target: "OWNER" | "TENANT") => !pastVerification && !formPending.has(target) && !requestedFrom.has(target);
+  // Comme les pièces : une demande en cours n'empêche pas de demander ce qu'elle ne couvre pas encore
+  // (les informations déjà demandées ne sont plus comptées, voir getMissingFieldCounts).
+  const askable = (target: "OWNER" | "TENANT") => !pastVerification && !formPending.has(target);
   // Formulaire du propriétaire pas encore envoyé : il y dépose ses diagnostics et répond aux questions ; on le
   // relance pour qu'il le termine, on ne lui fait pas de demande à part.
   const askableDiagnosticAsks = formPending.has("OWNER") ? [] : diagnosticAsks;
@@ -975,7 +992,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   const tenantContact = contactOf(tenant);
 
   // « Le bail » réunit le bail et ses contrôles légaux (pièces obligatoires : dans « À faire »).
-  const bailAndRules = summarize([...bailStates, ...rulesStates.filter((st) => !movedRuleKeys.has(st.key))]);
+  const bailAndRules = summarize([...notAsked(bailStates), ...rulesStates.filter((st) => !movedRuleKeys.has(st.key))]);
 
   // « À faire avant l'envoi » : une ligne par chose qui attend, avec son bouton.
   const WHO_OF = { OWNER: "propriétaire", TENANT: "locataire" } as const;
@@ -1228,9 +1245,9 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   const ownerTitle = (owner?.persons?.length || 0) > 1 ? "des propriétaires" : "du propriétaire";
   for (const section of [
     { id: "bloc-pieces", title: "Valider les pièces du dossier", summary: { ...piecesSummary, missing: 0 }, show: true },
-    { id: "bloc-proprietaire", title: `Vérifier les informations ${ownerTitle}`, summary: summarize(withoutPieces(ownerStates)), show: !!owner },
-    { id: "bloc-locataire", title: "Vérifier les informations du locataire", summary: summarize(withoutPieces(tenantStates)), show: !!tenant },
-    { id: "bloc-bien", title: "Vérifier les informations du bien", summary: summarize(withoutPieces(propertyStates)), show: !!property },
+    { id: "bloc-proprietaire", title: `Vérifier les informations ${ownerTitle}`, summary: summarize(notAsked(withoutPieces(ownerStates))), show: !!owner },
+    { id: "bloc-locataire", title: "Vérifier les informations du locataire", summary: summarize(notAsked(withoutPieces(tenantStates))), show: !!tenant },
+    { id: "bloc-bien", title: "Vérifier les informations du bien", summary: summarize(notAsked(withoutPieces(propertyStates))), show: !!property },
     { id: "bloc-bail", title: "Vérifier le bail et ses règles", summary: bailAndRules, show: true },
   ]) {
     if (!section.show || (section.summary.remaining === 0 && section.summary.missing === 0)) continue;
@@ -2059,6 +2076,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
             formNote={formNote(ownerIntake)}
             dataLocked={teamFrozen}
             complement={teamFrozen ? undefined : { bailId: lease.id, target: "OWNER", commercial: isCommercial }}
+            askedPointKeys={askedPointKeys}
           />
           <PartyCheckSection
             id="bloc-locataire"
@@ -2072,6 +2090,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
             formNote={formNote(tenantIntake)}
             dataLocked={teamFrozen}
             complement={teamFrozen ? undefined : { bailId: lease.id, target: "TENANT", commercial: isCommercial }}
+            askedPointKeys={askedPointKeys}
             emptyAction={pastVerification ? undefined : <TenantCreateButton bailId={lease.id} variant="default" className="h-10" />}
             emptyHint="Ajoutez-le si le propriétaire vous l'a communiqué : il recevra son formulaire par e-mail. Sinon, relancez le propriétaire avec le bouton en haut de la fiche."
           />

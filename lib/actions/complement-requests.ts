@@ -497,13 +497,22 @@ export async function getComplementComposer(data: unknown): Promise<{ success: t
   };
 }
 
-/** Informations manquantes par personne (bouton « Demander… » de la fiche), selon les règles du formulaire. */
+/**
+ * Informations manquantes par personne (bouton « Demander… » de la fiche), selon les règles du formulaire.
+ * Sans celles déjà dans une demande en cours (attendues ou reçues) : elles sont suivies dans la demande.
+ */
 export async function getMissingFieldCounts(bailId: string): Promise<Record<"OWNER" | "TENANT", number>> {
   await requireRole([Role.ADMINISTRATEUR, Role.OPERATEUR, Role.REVIEWER]);
   const counts = { OWNER: 0, TENANT: 0 };
   for (const target of ["OWNER", "TENANT"] as const) {
     const state = await loadDossierState(bailId, target).catch(() => null);
-    if (state) counts[target] = missingQuestions(state.values, state.ctx).length;
+    if (!state) continue;
+    const open = await prisma.complementRequest.findMany({
+      where: { bailId, clientId: state.party.id, status: { in: ACTIVE_STATUSES } },
+      select: { items: { where: { status: { in: [ComplementItemStatus.PENDING, ComplementItemStatus.PROVIDED] } }, select: { kind: true, documentKind: true, fieldKey: true, personId: true, entrepriseId: true, clientId: true, propertyId: true, bailId: true } } },
+    });
+    const pending = new Set(open.flatMap((request) => request.items.map((item) => complementItemKey(item))));
+    counts[target] = composerFields(state).filter((row) => row.missing.length > 0 && !pending.has(row.key)).length;
   }
   return counts;
 }
@@ -530,7 +539,7 @@ export async function getMissingFieldAsks(bailId: string): Promise<{ success: tr
     if (!state || (await formStillPending(bailId, state.party.id))) continue;
     const open = await prisma.complementRequest.findMany({
       where: { bailId, clientId: state.party.id, status: { in: ACTIVE_STATUSES } },
-      select: { items: { where: WAITING_ITEMS, select: { kind: true, documentKind: true, fieldKey: true, personId: true, entrepriseId: true, clientId: true, propertyId: true, bailId: true } } },
+      select: { items: { where: { status: { in: [ComplementItemStatus.PENDING, ComplementItemStatus.PROVIDED] } }, select: { kind: true, documentKind: true, fieldKey: true, personId: true, entrepriseId: true, clientId: true, propertyId: true, bailId: true } } },
     });
     const pending = new Set(open.flatMap((request) => request.items.map((item) => complementItemKey(item))));
     for (const row of composerFields(state)) {
