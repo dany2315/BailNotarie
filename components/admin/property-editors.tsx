@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -239,7 +240,7 @@ export function PropertyDetailsEditor({
               <Input aria-label="Nom du syndic" placeholder="Nom du syndic" className="h-10" value={syndicName} maxLength={200} onChange={(event) => setSyndicName(event.target.value)} />
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <Input aria-label="E-mail du syndic" type="email" placeholder="E-mail" className="h-10" value={syndicEmail} maxLength={200} onChange={(event) => setSyndicEmail(event.target.value)} />
-                <Input aria-label="Téléphone du syndic" type="tel" placeholder="Téléphone" className="h-10" value={syndicPhone} maxLength={40} onChange={(event) => setSyndicPhone(event.target.value)} />
+                <PhoneInput value={syndicPhone || undefined} onChange={(next) => setSyndicPhone(next || "")} placeholder="Téléphone du syndic" />
               </div>
             </div>
           )}

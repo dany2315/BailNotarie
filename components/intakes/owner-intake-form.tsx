@@ -4270,11 +4270,20 @@ const LegalStatusDetails = ({ form }: { form: any }) => {
           </div>
           <div className="space-y-2">
             <Label htmlFor="propertySyndicPhone">Téléphone du syndic</Label>
-            <Input
-              id="propertySyndicPhone"
-              type="tel"
-              className="h-11"
-              {...form.register("propertySyndicPhone", { onChange: () => form.clearErrors(["propertySyndicEmail", "propertySyndicPhone"]) })}
+            {/* Même champ que le téléphone du propriétaire : choix du pays, numéro complet au format international. */}
+            <Controller
+              name="propertySyndicPhone"
+              control={form.control}
+              render={({ field }) => (
+                <PhoneInput
+                  id="propertySyndicPhone"
+                  value={field.value || undefined}
+                  onChange={(value) => {
+                    field.onChange(value || "");
+                    form.clearErrors(["propertySyndicEmail", "propertySyndicPhone"]);
+                  }}
+                />
+              )}
             />
             {errors.propertySyndicPhone && <p className="text-sm text-destructive">{errors.propertySyndicPhone.message}</p>}
           </div>

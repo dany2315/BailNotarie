@@ -78,6 +78,7 @@ function legalStatusDetails(payload: any): {
   // Même contrôle que les autres adresses et numéros (m5).
   if (out.syndicEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(out.syndicEmail)) throw new Error("E-mail du syndic invalide");
   if (out.syndicPhone && !isValidPhoneNumberSafe(out.syndicPhone)) throw new Error("Numéro de téléphone du syndic invalide");
+  if (out.syndicPhone) out.syndicPhone = normalizePhoneNumber(out.syndicPhone);
   if (payload.propertySubdivisionOver10Years !== undefined) {
     out.subdivisionOver10Years = ["YES", "NO", "UNKNOWN"].includes(payload.propertySubdivisionOver10Years)
       ? payload.propertySubdivisionOver10Years
@@ -134,7 +135,7 @@ async function rentRulesUpdate(intakeLink: any, payload: any, rentAmount: number
 }
 import { randomBytes } from "crypto";
 import { birthDateIssue, regimeIfMarried } from "@/lib/utils/person-checks";
-import { isValidPhoneNumberSafe } from "@/lib/utils/phone-validation";
+import { isValidPhoneNumberSafe, normalizePhoneNumber } from "@/lib/utils/phone-validation";
 import { assertSurface } from "@/lib/utils/surface";
 
 // ============================================================================

@@ -769,7 +769,7 @@ function QuestionFields({ refQ, form, ctx }: { refQ: QuestionRef; form: FormLike
               <TextField form={form} path="propertySyndicName" label="Nom du syndic" placeholder="Ex. : Foncia Paris 15, ou nom du syndic bénévole" />
               <div className="grid gap-3 sm:grid-cols-2">
                 <TextField form={form} path="propertySyndicEmail" label="E-mail du syndic" type="email" />
-                <TextField form={form} path="propertySyndicPhone" label="Téléphone du syndic" type="tel" />
+                <PhoneField form={form} path="propertySyndicPhone" label="Téléphone du syndic" />
               </div>
             </div>
           )}

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ArrowLeft, ArrowRight, Check, Clock3, Download, File, Loader2, Maximize2, Plus, RefreshCw, Send, Undo2, UserRound, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, Check, Clock3, Download, File, Hourglass, Inbox, Loader2, Maximize2, Plus, RefreshCw, Send, Undo2, UserRound, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
@@ -64,9 +64,15 @@ export function PieceSheet({
   onNext,
   extra,
   guided,
+  diagnosticsStatus,
 }: {
   /** Contenu propre à la pièce (lecture des diagnostics, décisions par diagnostic). */
   extra?: React.ReactNode;
+  /**
+   * Étape Diagnostics du parcours : ce qui part d'office dans la demande de fin (noms), ce qui est déjà demandé
+   * (en attente, reçu) et ce que l'équipe doit contrôler. Le bas de la fenêtre dit où on en est.
+   */
+  diagnosticsStatus?: { asks: Array<{ label: string; question: boolean }>; waiting: number; received: number; toControl: number; formPending: boolean };
   /**
    * Parcours « Commencer la vérification » : « À redemander » met la pièce de côté (demande envoyée à la
    * fin, depuis le récapitulatif) au lieu d'ouvrir la fenêtre « Demander » tout de suite.
@@ -293,9 +299,103 @@ export function PieceSheet({
       );
     }
     if (!canDecide) return null;
+    // Diagnostics incomplets : ce qui manque part tout seul dans la demande de fin, ou est déjà demandé. On dit
+    // où on en est, sans bouton à cliquer ; « Redemander » ne sert plus qu'à un fichier reçu qui pose problème.
+    const diag = diagnosticsStatus;
+    if (guided && diag && row.incomplete && !verifiedAll) {
+      const { asks } = diag;
+      const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? "s" : ""}`;
+      // « ERP et plomb (CREP) » ; la réponse sur les installations est nommée à part (« question : … »).
+      const joinFr = (list: string[]) => (list.length > 1 ? `${list.slice(0, -1).join(", ")} et ${list[list.length - 1]}` : (list[0] ?? ""));
+      const diagLabels = asks.filter((ask) => !ask.question).map((ask) => ask.label);
+      const names = [
+        diagLabels.length > 3 ? `${diagLabels.slice(0, 2).join(", ")} et ${diagLabels.length - 2} autres` : joinFr(diagLabels),
+        ...asks.filter((ask) => ask.question).map((ask) => `question « ${ask.label} »`),
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      const diagnosticsCount = asks.filter((ask) => !ask.question).length;
+      const questionsCount = asks.length - diagnosticsCount;
+      const person = complement?.target === "TENANT" ? "le locataire" : "le propriétaire";
+      // Ce qui est déjà en cours, en une ligne sous le bandeau principal.
+      const already = [
+        diag.received ? `${diag.received} reçu${diag.received > 1 ? "s" : ""} à contrôler` : null,
+        diag.waiting ? `${diag.waiting} en attente` : null,
+      ].filter(Boolean);
+      const banner =
+        asks.length > 0 ? (
+          <StatusBanner
+            tone="red"
+            icon={<Send className="size-3.5" />}
+            // « 2 diagnostics à demander au propriétaire » ; avec sa réponse sur les installations : « … et 1 question pour le propriétaire ».
+            title={
+              questionsCount
+                ? `${[diagnosticsCount ? plural(diagnosticsCount, "diagnostic") : null, plural(questionsCount, "question")].filter(Boolean).join(" et ")} pour ${person}`
+                : `${plural(diagnosticsCount, "diagnostic")} à demander ${who}`
+            }
+            detail={`${names.charAt(0).toUpperCase()}${names.slice(1)} · ${asks.length > 1 ? "partent" : "part"} avec la demande, à la fin`}
+            more={already.length ? `Déjà demandés : ${already.join(", ")}` : undefined}
+          />
+        ) : diag.received > 0 ? (
+          <StatusBanner
+            tone="blue"
+            icon={<Inbox className="size-4" />}
+            title={`Réponse ${person === "le locataire" ? "du locataire" : "du propriétaire"} reçue`}
+            detail="À contrôler à l'étape « Réponses du client », après les pièces"
+            more={diag.waiting ? `Encore en attente : ${diag.waiting}` : undefined}
+          />
+        ) : diag.formPending ? (
+          <StatusBanner
+            tone="slate"
+            icon={<Hourglass className="size-4" />}
+            title={`En attente du formulaire ${person === "le locataire" ? "du locataire" : "du propriétaire"}`}
+            detail="Il y dépose les diagnostics manquants : rien à faire ici"
+          />
+        ) : (
+          <StatusBanner tone="amber" icon={<Clock3 className="size-4" />} title={`Déjà demandé ${who}`} detail="En attente de sa réponse : rien à faire ici" />
+        );
+      return (
+        <div className="flex flex-col gap-2">
+          {banner}
+          {basket ? (
+            <div className="flex items-center gap-2 rounded-lg bg-muted/60 py-1 pl-3 pr-1 text-[13px]">
+              <X className="size-3.5 shrink-0 text-red-700" strokeWidth={3} />
+              <button type="button" className="min-w-0 flex-1 truncate text-left font-medium hover:underline" onClick={openRedo} title="Changer le motif">
+                Fichiers reçus aussi redemandés · {REASON_LABELS[basket.reason].toLowerCase()}
+              </button>
+              <button
+                type="button"
+                aria-label="Ne plus la redemander"
+                title="Ne plus la redemander"
+                onClick={() => guided.removeFromBasket()}
+                className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-white hover:text-foreground"
+              >
+                <Undo2 className="size-3.5" />
+              </button>
+            </div>
+          ) : (
+            canAsk &&
+            state !== "sent" &&
+            !diag.formPending && (
+              <button type="button" onClick={openRedo} className="self-start rounded-md px-1 text-[12.5px] font-medium text-muted-foreground hover:text-red-700">
+                Un fichier reçu pose problème ? <span className="underline underline-offset-2">Le redemander</span>
+              </button>
+            )
+          )}
+        </div>
+      );
+    }
+    // Tous les diagnostics exigés sont là, mais l'équipe doit encore en contrôler : on le rappelle avant « Valider ».
+    const toControl = diag && !verifiedAll && !basket ? diag.toControl : 0;
     const segment = "flex h-12 min-w-0 items-center justify-center gap-2 rounded-xl border-2 px-3 text-[15px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45";
     return (
       <div className="flex flex-col gap-1.5">
+        {toControl > 0 && (
+          <p className="flex items-center gap-1.5 text-[12.5px] font-semibold text-amber-800">
+            <AlertTriangle className="size-3.5 shrink-0" />
+            {toControl} diagnostic{toControl > 1 ? "s" : ""} à contrôler ci-dessus avant de valider
+          </p>
+        )}
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
@@ -665,5 +765,39 @@ function AddFileTile({ target, kind, large = false }: { target: DocumentTarget; 
         )}
       </button>
     </>
+  );
+}
+
+/** Bandeau d'état en bas d'une étape : une icône, une phrase, le détail (et ce qui est déjà en cours). */
+function StatusBanner({
+  tone,
+  icon,
+  title,
+  detail,
+  more,
+}: {
+  tone: "red" | "amber" | "blue" | "slate";
+  icon: React.ReactNode;
+  title: string;
+  detail: string;
+  more?: string;
+}) {
+  const style = {
+    red: { box: "border-red-200 bg-red-50", dot: "bg-red-700", title: "text-red-900", text: "text-red-900/75" },
+    amber: { box: "border-amber-200 bg-amber-50", dot: "bg-amber-500", title: "text-amber-950", text: "text-amber-950/75" },
+    blue: { box: "border-blue-200 bg-blue-50", dot: "bg-blue-600", title: "text-blue-950", text: "text-blue-950/75" },
+    slate: { box: "border-slate-200 bg-slate-50", dot: "bg-slate-500", title: "text-slate-900", text: "text-slate-600" },
+  }[tone];
+  return (
+    <div className={cn("flex items-start gap-3 rounded-xl border px-3.5 py-3", style.box)}>
+      <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-full text-white", style.dot)} aria-hidden>
+        {icon}
+      </span>
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <span className={cn("text-[14.5px] font-semibold leading-snug", style.title)}>{title}</span>
+        <span className={cn("text-[12.5px] leading-snug", style.text)}>{detail}</span>
+        {more && <span className={cn("text-[12px] font-medium leading-snug", style.text)}>{more}</span>}
+      </span>
+    </div>
   );
 }

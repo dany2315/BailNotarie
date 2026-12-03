@@ -17,6 +17,7 @@ import { entrepriseRegistryFields } from "@/lib/services/company-registry";
 import { updateClientCompletionStatus, updatePropertyCompletionStatus } from "@/lib/utils/completion-status";
 import { FURNITURE_KEYS, isFurnishedBail } from "@/lib/rules/dossier-rules";
 import { EFFECTIVE_DATE_IN_PAST, PAYMENT_DAY_INVALID, effectiveDateInPast, paymentDayInvalid } from "@/lib/bail/dates";
+import { normalizePhoneNumber } from "@/lib/utils/phone-validation";
 import {
   questionErrors,
   questionPaths,
@@ -485,7 +486,7 @@ export async function writeAnswer(tx: Prisma.TransactionClient, state: DossierSt
           Object.assign(propertyData, {
             syndicName: textOrNull(merged.propertySyndicName, 200),
             syndicEmail: textOrNull(merged.propertySyndicEmail, 200),
-            syndicPhone: textOrNull(merged.propertySyndicPhone, 30),
+            syndicPhone: normalizePhoneNumber(textOrNull(merged.propertySyndicPhone, 30)),
           });
         }
         if (merged.propertyLegalStatus === "LOTISSEMENT") {

@@ -11,7 +11,7 @@ import { useFiche } from "./fiche-context";
 import { PieceCard, pieceInfos, type PieceInfo, type PieceState } from "./piece-cards";
 import { PieceSheet } from "./piece-sheet";
 import { useComplementBasket } from "@/components/complements/complement-basket";
-import { GuidedReview, reviewButtonLabel, START_ASKS_EVENT, START_REVIEW_EVENT, type AnswerInfo, type BasketEntry, type DiagnosticAsk, type RelanceInfo } from "./guided-review";
+import { GuidedReview, reviewButtonLabel, START_ASKS_EVENT, START_REVIEW_EVENT, type AnswerInfo, type BasketEntry, type DiagnosticAsk, type DiagnosticsProgress, type RelanceInfo } from "./guided-review";
 
 export interface PieceGroup {
   id: string;
@@ -65,6 +65,8 @@ export function PiecesSection({
     started?: boolean;
     /** Diagnostics à demander au propriétaire (absents, expirés…) : cochés d'office dans le récapitulatif. */
     diagnosticAsks?: DiagnosticAsk[];
+    /** Diagnostics déjà demandés (en attente, reçus) et à contrôler par l'équipe. */
+    diagnosticsProgress?: DiagnosticsProgress;
     /** Personnes qui remplissent encore leur formulaire : relancées, rien ne leur est demandé à part. */
     formPending?: Array<"OWNER" | "TENANT">;
   };
@@ -278,6 +280,7 @@ export function PiecesSection({
           finish={guided.finish}
           audience={guided.audience}
           diagnosticAsks={guided.diagnosticAsks ?? []}
+          diagnosticsProgress={guided.diagnosticsProgress}
           diagnostics={diagnostics}
           bailId={bailId}
           asksOnly={asksOnly}
