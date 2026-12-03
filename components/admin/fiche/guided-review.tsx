@@ -125,6 +125,7 @@ export function GuidedReview({
   bailId,
   asksOnly = false,
   missingInfos = 0,
+  formPending = [],
   onExit,
 }: {
   items: GuidedItem[];
@@ -151,6 +152,8 @@ export function GuidedReview({
   asksOnly?: boolean;
   /** Informations manquantes au dossier : montrées dans leur étape, avant « Avant de terminer ». */
   missingInfos?: number;
+  /** Personnes qui remplissent encore leur formulaire : on les relance, leurs pièces manquantes ne sont pas cochées. */
+  formPending?: Array<"OWNER" | "TENANT">;
   onExit: () => void;
 }) {
   const steps: Step[] = React.useMemo(
@@ -256,6 +259,7 @@ export function GuidedReview({
           finish={finish}
           audience={audience}
           diagnosticAsks={diagnosticAsks}
+          formPending={formPending}
           bailId={bailId}
         />
       )}
@@ -432,6 +436,7 @@ function EndStep({
   finish = { title: "Transmettre au notaire", hint: "Le bouton s'active quand tout est vérifié et qu'il ne manque rien." },
   audience = "equipe",
   diagnosticAsks = [],
+  formPending = [],
   bailId: dossierId,
 }: {
   items: GuidedItem[];
@@ -443,6 +448,7 @@ function EndStep({
   finish?: { title: string; hint: string };
   audience?: "equipe" | "notaire";
   diagnosticAsks?: DiagnosticAsk[];
+  formPending?: Array<"OWNER" | "TENANT">;
   bailId?: string;
 }) {
   // Décochés par l'équipe, et déjà partis dans une demande : plus proposés.
@@ -472,7 +478,8 @@ function EndStep({
     const lines: AskLine[] = basket
       .filter((b) => b.target === target)
       .map((b) => ({ key: b.key, label: b.label, detail: [b.itemId ? "à refaire" : null, REASON_LABELS[b.reason].toLowerCase(), b.note ? `« ${b.note} »` : ""].filter(Boolean).join(" · "), entry: b, info: b.type === "FIELD" }));
-    for (const m of items) {
+    // Formulaire pas encore envoyé : ses pièces manquantes y sont déjà demandées, on le relance (plus haut).
+    for (const m of formPending.includes(target) ? [] : items) {
       const key = m.info.requestKey;
       // Diagnostics incomplets : chaque diagnostic manquant part déjà, nommé, avec les diagnostics à demander.
       if (m.info.state !== "missing" || m.info.row.incomplete || !key || m.group.complement?.target !== target || lines.some((l) => l.key === key)) continue;

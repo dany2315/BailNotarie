@@ -807,6 +807,9 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   if (tenantIntake?.status === "PENDING") formPending.add("TENANT");
   const requestedFrom = new Set(complementRequests.filter((request) => request.origin === "TEAM").map((request) => request.target));
   const askable = (target: "OWNER" | "TENANT") => !pastVerification && !formPending.has(target) && !requestedFrom.has(target);
+  // Formulaire du propriétaire pas encore envoyé : il y dépose ses diagnostics et répond aux questions ; on le
+  // relance pour qu'il le termine, on ne lui fait pas de demande à part.
+  const askableDiagnosticAsks = formPending.has("OWNER") ? [] : diagnosticAsks;
   const missingPieces = {
     OWNER: owner && askable("OWNER") ? (missingData?.owner?.totalMissingDocuments || 0) + (missingData?.property?.missingDocuments.length || 0) : 0,
     TENANT: tenant && askable("TENANT") ? missingData?.tenant?.totalMissingDocuments || 0 : 0,
@@ -1058,7 +1061,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   // demande prête à envoyer (la question des installations est une information, déjà comptée si on peut
   // écrire au propriétaire).
   const installationsAskKey = property ? fieldComplementKey("property.installations", { propertyId: property.id }) : null;
-  const ownerDiagAsks = teamFrozen ? [] : diagnosticAsks;
+  const ownerDiagAsks = teamFrozen ? [] : askableDiagnosticAsks;
   const askCounts = {
     OWNER: {
       pieces: missingPieces.OWNER,
@@ -1868,8 +1871,11 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
                 : {
                     legalChecks,
                     started: reviewStarted,
-                    diagnosticAsks,
-                    missingInfos: (owner ? missingFieldCounts.OWNER : 0) + (tenant ? missingFieldCounts.TENANT : 0),
+                    diagnosticAsks: askableDiagnosticAsks,
+                    formPending: [...formPending].filter((target): target is "OWNER" | "TENANT" => target === "OWNER" || target === "TENANT"),
+                    // Pas d'une personne qui remplit encore son formulaire : elle est relancée, pas sollicitée.
+                    missingInfos:
+                      (owner && !formPending.has("OWNER") ? missingFieldCounts.OWNER : 0) + (tenant && !formPending.has("TENANT") ? missingFieldCounts.TENANT : 0),
                     legalPending,
                     answers,
                     relances,

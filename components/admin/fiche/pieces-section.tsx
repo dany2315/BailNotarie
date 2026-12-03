@@ -67,6 +67,8 @@ export function PiecesSection({
     diagnosticAsks?: DiagnosticAsk[];
     /** Informations manquantes au dossier : une étape du parcours les montre avant la demande. */
     missingInfos?: number;
+    /** Personnes qui remplissent encore leur formulaire : relancées, rien ne leur est demandé à part. */
+    formPending?: Array<"OWNER" | "TENANT">;
   };
   /** Lecture des diagnostics (décisions par diagnostic, envoi au propriétaire) : dans le panneau de la pièce. */
   diagnostics?: React.ReactNode;
@@ -139,7 +141,13 @@ export function PiecesSection({
   const startAsks = () => {
     if (!guided) return;
     setOpenKey(null);
-    setReview(items.filter((item) => (item.info.state === "missing" && item.group.complement) || item.info.row.incomplete).map((item) => item.info.row.key));
+    const waitingForm = new Set(guided.formPending ?? []);
+    setReview(
+      items
+        .filter((item) => !(item.group.complement && waitingForm.has(item.group.complement.target)))
+        .filter((item) => (item.info.state === "missing" && item.group.complement) || item.info.row.incomplete)
+        .map((item) => item.info.row.key),
+    );
     setStartKey(undefined);
     setAsksOnly(true);
     setRun((n) => n + 1);
@@ -276,6 +284,7 @@ export function PiecesSection({
           bailId={bailId}
           asksOnly={asksOnly}
           missingInfos={guided.missingInfos ?? 0}
+          formPending={guided.formPending ?? []}
           onExit={() => setReview(null)}
         />
       )}
