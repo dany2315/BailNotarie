@@ -65,6 +65,8 @@ export function PiecesSection({
     started?: boolean;
     /** Diagnostics à demander au propriétaire (absents, expirés…) : cochés d'office dans le récapitulatif. */
     diagnosticAsks?: DiagnosticAsk[];
+    /** Informations manquantes au dossier : une étape du parcours les montre avant la demande. */
+    missingInfos?: number;
   };
   /** Lecture des diagnostics (décisions par diagnostic, envoi au propriétaire) : dans le panneau de la pièce. */
   diagnostics?: React.ReactNode;
@@ -132,8 +134,8 @@ export function PiecesSection({
     setAsksOnly(false);
     setRun((n) => n + 1);
   };
-  // Depuis une ligne « à demander » : les pièces manquantes ou incomplètes (diagnostics), puis la demande prête.
-  // Rien à regarder (seulement des informations) : on arrive directement sur la demande.
+  // Depuis une ligne « à demander » : les pièces manquantes ou incomplètes (diagnostics), les informations
+  // manquantes, puis la demande prête. Ce qui manque est toujours montré avant la demande.
   const startAsks = () => {
     if (!guided) return;
     setOpenKey(null);
@@ -273,6 +275,7 @@ export function PiecesSection({
           diagnostics={diagnostics}
           bailId={bailId}
           asksOnly={asksOnly}
+          missingInfos={guided.missingInfos ?? 0}
           onExit={() => setReview(null)}
         />
       )}

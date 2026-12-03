@@ -1869,6 +1869,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
                     legalChecks,
                     started: reviewStarted,
                     diagnosticAsks,
+                    missingInfos: (owner ? missingFieldCounts.OWNER : 0) + (tenant ? missingFieldCounts.TENANT : 0),
                     legalPending,
                     answers,
                     relances,

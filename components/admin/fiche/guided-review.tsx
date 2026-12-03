@@ -88,7 +88,7 @@ export interface DiagnosticAsk {
   note: string;
 }
 
-type Step = { kind: "piece"; key: string } | { kind: "answers" } | { kind: "legal" } | { kind: "end" };
+type Step = { kind: "piece"; key: string } | { kind: "infos" } | { kind: "answers" } | { kind: "legal" } | { kind: "end" };
 
 const WHO = { OWNER: "au propriétaire", TENANT: "au locataire" } as const;
 const ROLE = { OWNER: "Propriétaire", TENANT: "Locataire" } as const;
@@ -98,7 +98,9 @@ const ROLE = { OWNER: "Propriétaire", TENANT: "Locataire" } as const;
  * (« Commencer la vérification », une carte de pièce, « Vérifier → »…).
  * 1. Les pièces (réponses reçues d'abord), la pièce à côté de ce qu'il faut vérifier ;
  *    « À redemander » met la pièce de côté.
- * 2. Les réponses du client, puis les contrôles légaux que le logiciel ne tranche pas seul.
+ * 2. Les informations manquantes (ce qui sera demandé), les réponses du client, puis les contrôles légaux
+ *    que le logiciel ne tranche pas seul. Depuis une ligne « À demander » : seulement les pièces et
+ *    informations qui manquent.
  * 3. « Avant de terminer », par personne : ce qu'elle doit déjà envoyer (à relancer) et ce qu'on va lui
  *    demander (une demande par personne, relue avant l'envoi) ; puis la transmission ou la notification
  *    du notaire.
@@ -122,6 +124,7 @@ export function GuidedReview({
   diagnostics,
   bailId,
   asksOnly = false,
+  missingInfos = 0,
   onExit,
 }: {
   items: GuidedItem[];
@@ -146,11 +149,15 @@ export function GuidedReview({
   bailId: string;
   /** Ouvert depuis une ligne « à demander » : seulement les pièces qui manquent, puis la fin (ni réponses ni contrôles). */
   asksOnly?: boolean;
+  /** Informations manquantes au dossier : montrées dans leur étape, avant « Avant de terminer ». */
+  missingInfos?: number;
   onExit: () => void;
 }) {
   const steps: Step[] = React.useMemo(
     () => [
       ...pieceKeys.map((key) => ({ kind: "piece" as const, key })),
+      // Ce qui manque est toujours montré avant la demande : jamais directement « Avant de terminer ».
+      ...(missingInfos > 0 ? [{ kind: "infos" as const }] : []),
       ...(answers.length > 0 && !asksOnly ? [{ kind: "answers" as const }] : []),
       ...(legalPending > 0 && legalChecks && !asksOnly ? [{ kind: "legal" as const }] : []),
       { kind: "end" as const },
@@ -205,13 +212,14 @@ export function GuidedReview({
       label={label}
       index={index}
       total={total}
-      title={step.kind === "answers" ? "Réponses du client" : step.kind === "legal" ? "Contrôles légaux" : step.kind === "piece" ? "Pièce déjà traitée" : "Avant de terminer"}
+      title={step.kind === "infos" ? "Informations manquantes" : step.kind === "answers" ? "Réponses du client" : step.kind === "legal" ? "Contrôles légaux" : step.kind === "piece" ? "Pièce déjà traitée" : "Avant de terminer"}
       onClose={onExit}
       onPrev={prev}
       onNext={next}
       nextLabel={index === total - 2 ? "Avant de terminer" : "Suivant"}
     >
       {step.kind === "piece" && <p className="text-[14px] text-muted-foreground">Cette pièce a changé depuis le début de la vérification. Passez à la suite.</p>}
+      {step.kind === "infos" && <InfosStep items={items} bailId={bailId} />}
       {step.kind === "answers" && (
         <div className="flex flex-col gap-3">
           <p className="text-[14px] text-muted-foreground">
@@ -252,6 +260,58 @@ export function GuidedReview({
         />
       )}
     </StepSheet>
+  );
+}
+
+/**
+ * Les informations qui manquent, par personne, avec ce qui manque précisément : l'équipe voit ce qui sera
+ * demandé avant d'arriver à la demande. Elle peut aussi les compléter dans la fiche : elles ne sont alors plus demandées.
+ */
+function InfosStep({ items, bailId }: { items: GuidedItem[]; bailId: string }) {
+  const [asks, setAsks] = React.useState<Record<"OWNER" | "TENANT", MissingFieldAsk[]> | null>(null);
+  React.useEffect(() => {
+    let cancelled = false;
+    getMissingFieldAsks(bailId).then((result) => {
+      if (!cancelled) setAsks(result.success ? result.data : { OWNER: [], TENANT: [] });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [bailId]);
+  if (!asks) return <p className="text-[14px] text-muted-foreground">Chargement des informations manquantes…</p>;
+  const targets = (["OWNER", "TENANT"] as const).filter((target) => asks[target].length > 0);
+  const nameOf = (target: "OWNER" | "TENANT") => items.find((i) => i.group.complement?.target === target)?.group.name;
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-[14px] text-muted-foreground">
+        {targets.length > 0
+          ? "Elles partent dans la demande, à l'étape suivante. Vous pouvez aussi les compléter vous-même dans la fiche : elles ne seront alors plus demandées."
+          : "Aucune information à demander : celles qui manquent sont déjà dans une demande en cours."}
+      </p>
+      {targets.map((target) => (
+        <section key={target} className="flex flex-col gap-2 rounded-xl border bg-card p-4">
+          <div className="flex items-center gap-3">
+            <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[13px] font-semibold text-primary">
+              {initials(nameOf(target)) || ROLE[target][0]}
+            </span>
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate text-[15px] font-semibold">{nameOf(target) || ROLE[target]}</span>
+              <span className="text-[12.5px] text-muted-foreground">
+                {ROLE[target]} · {asks[target].length} information{asks[target].length > 1 ? "s" : ""} à lui demander
+              </span>
+            </span>
+          </div>
+          <ul className="flex flex-col divide-y overflow-hidden rounded-lg border">
+            {asks[target].map((ask) => (
+              <li key={ask.key} className="flex flex-col gap-0.5 px-3 py-2">
+                <span className="text-[14px] font-medium leading-snug">{ask.label}</span>
+                <span className="text-[12.5px] leading-snug text-muted-foreground">{ask.detail}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
   );
 }
 
