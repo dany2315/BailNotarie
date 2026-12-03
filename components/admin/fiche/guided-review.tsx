@@ -88,6 +88,13 @@ export interface DiagnosticAsk {
   note: string;
 }
 
+/** Diagnostics déjà demandés au propriétaire (en attente, reçus) et à contrôler par l'équipe. */
+export interface DiagnosticsProgress {
+  waiting: number;
+  received: number;
+  toControl: number;
+}
+
 type Step = { kind: "piece"; key: string } | { kind: "answers" } | { kind: "legal" } | { kind: "end" };
 
 const WHO = { OWNER: "au propriétaire", TENANT: "au locataire" } as const;
@@ -121,6 +128,7 @@ export function GuidedReview({
   finish,
   audience = "equipe",
   diagnosticAsks = [],
+  diagnosticsProgress,
   diagnostics,
   bailId,
   asksOnly = false,
@@ -145,6 +153,7 @@ export function GuidedReview({
   /** Qui vérifie : l'équipe (puis transmission au notaire) ou le notaire lui-même (textes adaptés). */
   audience?: "equipe" | "notaire";
   diagnosticAsks?: DiagnosticAsk[];
+  diagnosticsProgress?: DiagnosticsProgress;
   diagnostics?: React.ReactNode;
   bailId: string;
   /** Ouvert depuis une ligne « à demander » : seulement les pièces qui manquent, puis la fin (ni réponses ni contrôles). */
@@ -190,7 +199,17 @@ export function GuidedReview({
           onNext={next}
           extra={item.info.row.kind === "DIAGNOSTICS" ? diagnostics : undefined}
           // Ce qui part d'office dans la demande de fin (la réponse sur les installations y compris).
-          asks={item.info.row.kind === "DIAGNOSTICS" ? diagnosticAsks.map((ask) => ({ label: ask.label, question: !ask.key.includes("DIAGNOSTICS#") })) : undefined}
+          diagnosticsStatus={
+            item.info.row.kind === "DIAGNOSTICS"
+              ? {
+                  asks: diagnosticAsks.map((ask) => ({ label: ask.label, question: !ask.key.includes("DIAGNOSTICS#") })),
+                  waiting: diagnosticsProgress?.waiting ?? 0,
+                  received: diagnosticsProgress?.received ?? 0,
+                  toControl: diagnosticsProgress?.toControl ?? 0,
+                  formPending: formPending.includes("OWNER"),
+                }
+              : undefined
+          }
           guided={{
             stepLabel: label,
             // Réponse reçue à refaire : c'est la ligne de la demande qui le montre.

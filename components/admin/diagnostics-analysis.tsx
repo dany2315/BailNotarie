@@ -277,8 +277,11 @@ function ItemRow({
   dpe,
   requested,
   received,
+  asking,
 }: {
   item: DiagnosticItemView;
+  /** Ce qui manque part dans la demande de fin (pas quand le propriétaire remplit encore son formulaire). */
+  asking: boolean;
   /** Déjà dans une demande en cours au propriétaire. */
   requested?: boolean;
   /** Demandé, et le client l'a envoyé : à valider dans la demande. */
@@ -399,10 +402,24 @@ function ItemRow({
   const sideActions = !actionsBelow && actions ? <span className="flex shrink-0 items-center [&>span]:flex-nowrap">{actions}</span> : null;
 
   // Qui doit agir d'abord (manque, à contrôler), puis le statut.
-  const tone: Tone =
-    item.who === "owner" ? (isToFix(item.status) ? "bad" : "ask") : item.who === "team" ? "warn" : item.status === "na" ? "muted" : "ok";
-  const word =
-    item.who === "owner"
+  // Réponse du propriétaire arrivée : un seul statut, « reçu, à contrôler » (plus « manquant »).
+  const tone: Tone = received
+    ? "warn"
+    : item.who === "owner"
+      ? isToFix(item.status)
+        ? "bad"
+        : "ask"
+      : item.who === "team"
+        ? "warn"
+        : item.status === "na"
+          ? "muted"
+          : "ok";
+  const word = received
+    ? // Électricité, gaz : c'est la réponse sur les installations qui est arrivée.
+      item.who === "owner" && !isToFix(item.status)
+      ? "Réponse reçue · à contrôler"
+      : "Reçu · à contrôler"
+    : item.who === "owner"
       ? item.status === "missing"
         ? "Manquant"
         : isToFix(item.status)
@@ -434,12 +451,7 @@ function ItemRow({
             <span className="break-words text-[14.5px] font-semibold leading-snug">{item.label}</span>
             <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12.5px]">
               <span className={cn("font-semibold", TONE[tone].word)}>{word}</span>
-              {received ? (
-                <span className="rounded-full bg-amber-100 px-1.5 py-px text-[11px] font-semibold text-amber-900">
-                  {/* Électricité, gaz : c'est la réponse sur les installations qui est arrivée. */}
-                  {item.who === "owner" && !isToFix(item.status) ? "Réponse reçue · à valider" : "Reçu · à valider"}
-                </span>
-              ) : requested ? (
+              {received ? null : requested ? (
                 <span className="rounded-full bg-muted px-1.5 py-px text-[11px] font-semibold text-muted-foreground">
                   {/* Électricité, gaz : c'est la question qui est posée, pas encore le diagnostic. */}
                   {item.who === "owner" && !isToFix(item.status) ? "Question posée" : "Déjà demandé"}
@@ -447,6 +459,7 @@ function ItemRow({
               ) : (
                 // Manquant ou à refaire, pas encore demandé : il part tout seul dans la demande de fin de vérification.
                 !locked &&
+                asking &&
                 item.who === "owner" &&
                 isToFix(item.status) && (
                   <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-1.5 py-px text-[11px] font-semibold text-red-800 ring-1 ring-inset ring-red-200">
@@ -530,6 +543,7 @@ export function DiagnosticsPanel({
   requested = [],
   received = [],
   receivedInstallations = null,
+  asking = true,
 }: {
   bailId: string;
   propertyId: string;
@@ -541,6 +555,8 @@ export function DiagnosticsPanel({
   received?: string[];
   /** Réponse du propriétaire sur ses installations, reçue et pas encore acceptée (champs du formulaire). */
   receivedInstallations?: Record<string, unknown> | null;
+  /** Les diagnostics manquants partent dans la demande de fin (faux : le propriétaire remplit encore son formulaire). */
+  asking?: boolean;
   /** Bail signé : plus de modification. */
   locked: boolean;
   /** Clé OpenAI présente sur le serveur. */
@@ -645,6 +661,7 @@ export function DiagnosticsPanel({
             dpe={item.id === "dpe" ? dpe : undefined}
             requested={requestedSet.has(item.id)}
             received={receivedSet.has(item.id)}
+            asking={asking}
           />
         ))}
       </ol>

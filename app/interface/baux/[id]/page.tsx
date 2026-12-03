@@ -2066,6 +2066,14 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
                     legalChecks,
                     started: reviewStarted,
                     diagnosticAsks: askableDiagnosticAsks,
+                    // Diagnostics déjà demandés (en attente ou reçus) et à contrôler par l'équipe : le bas de l'étape le dit.
+                    diagnosticsProgress: diagnosticState
+                      ? {
+                          waiting: requestedDiagnosticIds.length - receivedDiagnosticIds.length,
+                          received: receivedDiagnosticIds.length,
+                          toControl: diagnosticState.items.filter((item) => item.who === "team").length,
+                        }
+                      : undefined,
                     formPending: [...formPending].filter((target): target is "OWNER" | "TENANT" => target === "OWNER" || target === "TENANT"),
                     legalPending,
                     answers,
@@ -2112,6 +2120,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
                   state={diagnosticState}
                   requested={requestedDiagnosticIds}
                   received={receivedDiagnosticIds}
+                  asking={!formPending.has("OWNER")}
                   receivedInstallations={receivedInstallations}
                   dpe={{
                     dpeClass: property.dpeClass ?? null,
