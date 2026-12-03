@@ -307,7 +307,6 @@ function DiagnosticsCard({ items, disabled }: { items: ClientComplementItem[]; d
                 <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", added ? "bg-emerald-500" : problem ? "bg-amber-500" : "bg-slate-300")} />
                 <span className="text-[13px] font-medium text-slate-800">{item.label}</span>
                 {problem && !added && <Pill tone="amber">{REASON_LABELS[item.reason]}</Pill>}
-                {!problem && !added && item.automatic && <Pill tone="blue">Suite à votre réponse</Pill>}
               </div>
               {!added && (problem || item.note) && (
                 <p className="mt-0.5 pl-3.5 text-[12.5px] leading-snug text-slate-500">
@@ -469,7 +468,7 @@ function PieceCard({ item, disabled }: { item: ClientComplementItem; disabled: b
               {added ? (
                 <Pill tone="emerald">Ajoutée</Pill>
               ) : (
-                <Pill tone={problem ? "amber" : item.automatic ? "blue" : "slate"}>{problem ? REASON_LABELS[item.reason] : item.automatic ? "Suite à votre réponse" : "À envoyer"}</Pill>
+                <Pill tone={problem ? "amber" : "slate"}>{problem ? REASON_LABELS[item.reason] : "À envoyer"}</Pill>
               )}
             </div>
             {/* Une fois le fichier ajouté, l'explication n'a plus lieu d'être : le fichier suffit. */}
