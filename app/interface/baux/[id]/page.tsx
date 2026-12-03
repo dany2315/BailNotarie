@@ -64,10 +64,10 @@ import { DataGroup, DataRow, DataSection } from "@/components/admin/fiche/data-c
 import { BailDataRow, PropertyDataRow, type PropertyDataField } from "@/components/admin/fiche/data-edit-row";
 import { ContactCard } from "@/components/admin/fiche/contact-card";
 import { PiecesSection, type PieceGroup } from "@/components/admin/fiche/pieces-section";
-import { StartReviewButton } from "@/components/admin/fiche/guided-review";
+import { StartReviewButton, VerifyAsksButton } from "@/components/admin/fiche/guided-review";
 import { questionLabel, questionsForDataFields } from "@/lib/rules/complement-questions";
-import { diagnosticComplementKey, fieldComplementKey } from "@/lib/utils/complement";
-import { diagnosticRequestRows, installationsToAsk } from "@/lib/diagnostics/items";
+import { complementKey, diagnosticComplementKey, fieldComplementKey } from "@/lib/utils/complement";
+import { diagnosticRequestRows, installationsToAsk, isToFix, ownerAskOf } from "@/lib/diagnostics/items";
 
 /** Règle de la Conformité légale → ligne des « Conditions commerciales » qui la corrige. */
 const TERMS_ROW_FOR_RULE: Record<string, string> = {
@@ -567,7 +567,12 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   // manquante (jamais « dossier complet ») et ne peut pas être déclarée bonne tant que c'est le cas.
   const diagnosticsMissing = diagnosticState ? diagnosticState.items.filter((item) => item.who === "owner") : [];
   if (diagnosticsMissing.length > 0) {
-    const text = `Il manque : ${diagnosticsMissing.map((item) => item.label).join(", ")}`;
+    // Électricité, gaz : exigés ou non selon la réponse du propriétaire, pas « manquants ».
+    const sure = diagnosticsMissing.filter((item) => isToFix(item.status)).map((item) => item.label);
+    const byAnswer = diagnosticsMissing.filter((item) => !isToFix(item.status)).map((item) => item.label.replace(/^Diagnostic /, ""));
+    const text = [sure.length ? `Il manque : ${sure.join(", ")}` : null, byAnswer.length ? `selon sa réponse : ${byAnswer.join(", ")}` : null]
+      .filter(Boolean)
+      .join(" · ");
     for (const row of propertyDocRows) if (row.kind === DocumentKind.DIAGNOSTICS && row.documents.length > 0) row.incomplete = text;
   }
   const diagnosticsRowKey = propertyDocRows.find((row) => row.kind === DocumentKind.DIAGNOSTICS)?.key ?? null;
@@ -619,6 +624,22 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
               : [],
           )
           .filter((ask) => !activeComplementKeys.has(ask.key))
+      : [];
+  // Diagnostics (ou réponse sur les installations) déjà dans une demande en cours : ils sont « en attente du
+  // client », plus « à demander ». Comptés à part pour ne pas faire doublon avec la demande.
+  const requestedDiagnosticIds =
+    property && diagnosticState
+      ? diagnosticState.items
+          .filter((item) => {
+            const ask = ownerAskOf(item);
+            if (!ask) return false;
+            const key =
+              ask.kind === "diagnostic"
+                ? diagnosticComplementKey(ask.id, { propertyId: property.id })
+                : fieldComplementKey("property.installations", { propertyId: property.id });
+            return activeComplementKeys.has(key);
+          })
+          .map((item) => item.id)
       : [];
   const rentCapLines = rentCap ? rentCapOverLines(rentCap) : null;
   // Contrôlé automatiquement : loyer conforme à l'arrêté applicable, ou pas de plafond (commune non encadrée,
@@ -743,11 +764,6 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   ];
   // Pièces obligatoires : rappel dans cette section, mais comptées une seule fois (dans leur section) pour l'avancement.
   const piecesState = withVerified([{ key: "rules:pieces", missing: docsMissing > 0 }], verifiedKeys, true);
-  const missingDocGroups = [
-    { href: "#bloc-proprietaire", label: (owner?.persons?.length || 0) > 1 ? "Propriétaires" : "Propriétaire", count: missingData?.owner?.totalMissingDocuments || 0 },
-    { href: "#bloc-locataire", label: "Locataire", count: missingData?.tenant?.totalMissingDocuments || 0 },
-    { href: "#bloc-bien", label: "Le bien", count: missingData?.property?.missingDocuments.length || 0 },
-  ].filter((group) => group.count > 0);
 
   // Paiement des frais de dossier : contrôlé automatiquement (Stripe), bloquant s'il manque.
   // Payé = confirmé par Stripe, ou ancien paiement vérifié et confirmé par l'équipe (règle commune).
@@ -791,9 +807,43 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   if (tenantIntake?.status === "PENDING") formPending.add("TENANT");
   const requestedFrom = new Set(complementRequests.filter((request) => request.origin === "TEAM").map((request) => request.target));
   const askable = (target: "OWNER" | "TENANT") => !pastVerification && !formPending.has(target) && !requestedFrom.has(target);
+  // Formulaire du propriétaire pas encore envoyé : il y dépose ses diagnostics et répond aux questions ; on le
+  // relance pour qu'il le termine, on ne lui fait pas de demande à part.
+  const askableDiagnosticAsks = formPending.has("OWNER") ? [] : diagnosticAsks;
+  // Pièces manquantes, chacune avec ses clés de demande possibles (même clé que la fiche). Une pièce n'est
+  // « déjà demandée » que si elle est vraiment dans une demande en cours : les autres restent à demander,
+  // et partent dans la demande existante.
+  const sideKeys = (side: "owner" | "tenant", party: any): string[][] => {
+    const data = missingData?.[side];
+    if (!data || !party) return [];
+    const entrepriseId = party.entreprise?.id as string | undefined;
+    const anywhere = (kind: string) => [
+      complementKey(kind, { clientId: party.id }),
+      ...data.persons.map((person) => complementKey(kind, { personId: person.personId })),
+      ...(entrepriseId ? [complementKey(kind, { entrepriseId })] : []),
+      complementKey(kind, { bailId: lease.id }),
+      ...(side === "owner" && property ? [complementKey(kind, { propertyId: property.id })] : []),
+    ];
+    return [
+      ...data.persons.flatMap((person) => person.missingDocuments.map((kind) => [complementKey(kind, { personId: person.personId })])),
+      ...(data.entreprise?.missingDocuments ?? []).map((kind) => (entrepriseId ? [complementKey(kind, { entrepriseId })] : anywhere(kind))),
+      ...data.clientDocuments.map(anywhere),
+      ...data.generalDocuments.map(anywhere),
+      ...(side === "owner" && property
+        ? (missingData?.property?.missingDocuments ?? []).map((kind) => [complementKey(kind, { propertyId: property.id }), complementKey(kind, { bailId: lease.id })])
+        : []),
+    ];
+  };
+  const notYetRequested = (side: "owner" | "tenant", party: any) =>
+    sideKeys(side, party).filter((keys) => !keys.some((key) => activeComplementKeys.has(key))).length;
+  // Qu'on peut demander : tout ce qui manque si rien n'est en cours, sinon ce que la demande en cours ne couvre pas.
+  const piecesToAsk = (target: "OWNER" | "TENANT") => {
+    if (pastVerification || formPending.has(target)) return 0;
+    return target === "OWNER" ? notYetRequested("owner", owner) : notYetRequested("tenant", tenant);
+  };
   const missingPieces = {
-    OWNER: owner && askable("OWNER") ? (missingData?.owner?.totalMissingDocuments || 0) + (missingData?.property?.missingDocuments.length || 0) : 0,
-    TENANT: tenant && askable("TENANT") ? missingData?.tenant?.totalMissingDocuments || 0 : 0,
+    OWNER: owner ? piecesToAsk("OWNER") : 0,
+    TENANT: tenant ? piecesToAsk("TENANT") : 0,
   };
   const pieceTargets = (["OWNER", "TENANT"] as const).filter((target) => missingPieces[target] > 0);
   const piecesCount = missingPieces.OWNER + missingPieces.TENANT;
@@ -1037,38 +1087,69 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
       action: linkButton("#bloc-paiement", "Voir"),
     });
   }
-  if (docsMissing > 0) {
-    const where = missingDocGroups.map((group) => `${group.label} : ${group.count}`).join(" · ");
-    todoRows.push(
-      piecesLabel
-        ? {
-            key: "pieces",
-            group: "you",
-            icon: <FilePlus2 className="size-4" />,
-            title: `Demander ${docsMissing} pièce${plural(docsMissing)} manquante${plural(docsMissing)}`,
-            meta: where,
-            action:
-              askTargets.length > 0 ? (
-                <ComplementRequestButton bailId={lease.id} target={askTargets[0]} alsoTarget={askTargets[1]} label="Demander" icon={<FileUp className="size-4" />} />
-              ) : undefined,
-          }
-        : {
-            // Déjà demandées, ou attendues avec un formulaire pas encore rempli.
-            key: "pieces",
-            group: "client",
-            icon: <FilePlus2 className="size-4" />,
-            title: `${docsMissing} pièce${plural(docsMissing)} encore attendue${plural(docsMissing)}`,
-            meta: `${where} · déjà demandée${plural(docsMissing)} ou attendue${plural(docsMissing)} avec le formulaire`,
-          },
-    );
-  } else if (piecesLabel && askTargets.length > 0) {
+  // Ce qu'on peut demander maintenant, par personne : pièces, diagnostics et informations partent dans une
+  // seule demande. Une seule ligne « À demander » ; « Vérifier » ouvre le parcours sur ce qui manque, puis la
+  // demande prête à envoyer (la question des installations est une information, déjà comptée si on peut
+  // écrire au propriétaire).
+  const installationsAskKey = property ? fieldComplementKey("property.installations", { propertyId: property.id }) : null;
+  const ownerDiagAsks = teamFrozen ? [] : askableDiagnosticAsks;
+  const askCounts = {
+    OWNER: {
+      pieces: missingPieces.OWNER,
+      diagnostics: ownerDiagAsks.filter((ask) => ask.key !== installationsAskKey).length,
+      infos: missingInfos.OWNER + (ownerDiagAsks.some((ask) => ask.key === installationsAskKey) && !(owner && askable("OWNER")) ? 1 : 0),
+    },
+    TENANT: { pieces: missingPieces.TENANT, diagnostics: 0, infos: missingInfos.TENANT },
+  };
+  const askParts = (target: "OWNER" | "TENANT") => {
+    const { pieces, diagnostics, infos } = askCounts[target];
+    return [
+      pieces ? `${pieces} pièce${plural(pieces)}` : null,
+      diagnostics ? `${diagnostics} diagnostic${plural(diagnostics)}` : null,
+      infos ? `${infos} information${plural(infos)}` : null,
+    ].filter((part): part is string => !!part);
+  };
+  const askPeople = (["OWNER", "TENANT"] as const).filter((target) => askParts(target).length > 0);
+  if (askPeople.length > 0) {
+    const whoLabel = { OWNER: "au propriétaire", TENANT: "au locataire" } as const;
+    const roleLabel = { OWNER: "Propriétaire", TENANT: "Locataire" } as const;
     todoRows.push({
-      key: "infos",
+      key: "demander",
       group: "you",
       icon: <FilePlus2 className="size-4" />,
-      title: piecesLabel,
-      meta: "Des informations manquent dans le dossier",
-      action: <ComplementRequestButton bailId={lease.id} target={askTargets[0]} alsoTarget={askTargets[1]} label="Demander" icon={<FileUp className="size-4" />} />,
+      title: `À demander ${askPeople.map((target) => whoLabel[target]).join(" et ")}`,
+      meta:
+        askPeople.length > 1
+          ? askPeople.map((target) => `${roleLabel[target]} : ${askParts(target).join(", ")}`).join(" · ")
+          : askParts(askPeople[0]).join(" · "),
+      action: teamFrozen ? (
+        <ComplementRequestButton bailId={lease.id} target={askPeople[0]} alsoTarget={askPeople[1]} label="Demander" icon={<FileUp className="size-4" />} />
+      ) : (
+        <VerifyAsksButton />
+      ),
+    });
+  }
+  // Pièces vraiment dans une demande en cours, ou attendues avec un formulaire pas encore rempli : on attend le
+  // client. Celles qu'aucune demande ne couvre sont dans « À demander ».
+  const piecesWaitingBy = {
+    OWNER: owner ? (missingData?.owner?.totalMissingDocuments || 0) + (missingData?.property?.missingDocuments.length || 0) - missingPieces.OWNER : 0,
+    TENANT: tenant ? (missingData?.tenant?.totalMissingDocuments || 0) - missingPieces.TENANT : 0,
+  };
+  const piecesWaiting = piecesWaitingBy.OWNER + piecesWaitingBy.TENANT;
+  if (piecesWaiting > 0) {
+    const waitingLabel = { OWNER: (owner?.persons?.length || 0) > 1 ? "Propriétaires" : "Propriétaire", TENANT: "Locataire" } as const;
+    const waitingTargets = (["OWNER", "TENANT"] as const).filter((target) => piecesWaitingBy[target] > 0);
+    const why = (target: "OWNER" | "TENANT") => (formPending.has(target) ? "avec le formulaire" : "dans la demande en cours");
+    const reasons = new Set(waitingTargets.map(why));
+    todoRows.push({
+      key: "pieces",
+      group: "client",
+      icon: <FilePlus2 className="size-4" />,
+      title: `${piecesWaiting} pièce${plural(piecesWaiting)} encore attendue${plural(piecesWaiting)}`,
+      meta:
+        reasons.size === 1
+          ? `${waitingTargets.map((target) => `${waitingLabel[target]} : ${piecesWaitingBy[target]}`).join(" · ")} · ${[...reasons][0]}`
+          : waitingTargets.map((target) => `${waitingLabel[target]} : ${piecesWaitingBy[target]} ${why(target)}`).join(" · "),
     });
   }
   if (!isCommercial && (lease as any).tenantReconfirmationRequestedAt && !lease.tenantConfirmedTermsAt) {
@@ -1099,14 +1180,17 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   }
   // Jusqu'à la signature : un diagnostic encore manquant (demande acceptée mais mauvaise pièce, par exemple)
   // reste dans « À faire », même une fois le dossier chez le notaire.
-  if (!teamFrozen && diagnosticState && diagnosticState.counts.toAsk + diagnosticState.counts.toControl > 0) {
+  // Ce qui est déjà demandé au propriétaire est suivi dans « En attente du client », ce qu'on peut lui demander
+  // est dans « À demander » : ici, seulement ce que l'équipe contrôle (et ce qui ne part pas dans une demande).
+  const diagnosticsUnaskable = diagnosticState ? diagnosticState.items.filter((item) => item.who === "owner" && !ownerAskOf(item)).length : 0;
+  if (!teamFrozen && diagnosticState && diagnosticsUnaskable + diagnosticState.counts.toControl > 0) {
     todoRows.push({
       key: "diagnostics",
       group: "you",
       icon: <FileWarning className="size-4" />,
-      title: "Régler les diagnostics",
+      title: diagnosticsUnaskable ? "Régler les diagnostics" : "Contrôler les diagnostics",
       meta: [
-        diagnosticState.counts.toAsk ? `${diagnosticState.counts.toAsk} à demander au propriétaire` : null,
+        diagnosticsUnaskable ? `${diagnosticsUnaskable} à régler` : null,
         diagnosticState.counts.toControl ? `${diagnosticState.counts.toControl} à contrôler` : null,
       ]
         .filter(Boolean)
@@ -1827,7 +1911,11 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
                 : {
                     legalChecks,
                     started: reviewStarted,
-                    diagnosticAsks,
+                    diagnosticAsks: askableDiagnosticAsks,
+                    formPending: [...formPending].filter((target): target is "OWNER" | "TENANT" => target === "OWNER" || target === "TENANT"),
+                    // Pas d'une personne qui remplit encore son formulaire : elle est relancée, pas sollicitée.
+                    missingInfos:
+                      (owner && !formPending.has("OWNER") ? missingFieldCounts.OWNER : 0) + (tenant && !formPending.has("TENANT") ? missingFieldCounts.TENANT : 0),
                     legalPending,
                     answers,
                     relances,
@@ -1870,6 +1958,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
                   bailId={lease.id}
                   propertyId={property.id}
                   state={diagnosticState}
+                  requested={requestedDiagnosticIds}
                   dpe={{
                     dpeClass: property.dpeClass ?? null,
                     gesClass: property.gesClass ?? null,

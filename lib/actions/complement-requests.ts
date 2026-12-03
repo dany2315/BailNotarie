@@ -487,6 +487,7 @@ export async function getComplementComposer(data: unknown): Promise<{ success: t
               reason: item.reason as ComplementReasonValue,
               note: item.note,
               kind: item.kind as ComplementItemKindValue,
+              question: item.fieldKey,
             })),
           }
         : null,
@@ -503,6 +504,39 @@ export async function getMissingFieldCounts(bailId: string): Promise<Record<"OWN
     if (state) counts[target] = missingQuestions(state.values, state.ctx).length;
   }
   return counts;
+}
+
+/** Une information manquante à demander, avec la clé de la fenêtre « Demander ». */
+export interface MissingFieldAsk {
+  key: string;
+  label: string;
+  /** Ce qui manque, en clair (« La nationalité est requise »…). */
+  detail: string;
+}
+
+/**
+ * Fin de la vérification : les informations manquantes de chaque personne, selon les mêmes règles que la fenêtre
+ * « Demander » (donc aussi celles qu'un changement vient de rendre obligatoires). Sans ce qui est déjà attendu
+ * dans une demande en cours, ni rien pour une personne dont le formulaire n'est pas encore envoyé.
+ */
+export async function getMissingFieldAsks(bailId: string): Promise<{ success: true; data: Record<"OWNER" | "TENANT", MissingFieldAsk[]> } | Fail> {
+  const access = await allowed(() => requireRequester(bailId));
+  if (!access) return { success: false, error: "Accès refusé" };
+  const data: Record<"OWNER" | "TENANT", MissingFieldAsk[]> = { OWNER: [], TENANT: [] };
+  for (const target of ["OWNER", "TENANT"] as const) {
+    const state = await loadDossierState(bailId, target).catch(() => null);
+    if (!state || (await formStillPending(bailId, state.party.id))) continue;
+    const open = await prisma.complementRequest.findMany({
+      where: { bailId, clientId: state.party.id, status: { in: ACTIVE_STATUSES } },
+      select: { items: { where: { status: ComplementItemStatus.PENDING }, select: { kind: true, documentKind: true, fieldKey: true, personId: true, entrepriseId: true, clientId: true, propertyId: true, bailId: true } } },
+    });
+    const pending = new Set(open.flatMap((request) => request.items.map((item) => complementItemKey(item))));
+    for (const row of composerFields(state)) {
+      if (row.missing.length === 0 || pending.has(row.key)) continue;
+      data[target].push({ key: row.key, label: row.label, detail: row.missing.join(" · ") });
+    }
+  }
+  return { success: true, data };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -621,6 +655,7 @@ async function sendRequestEmail(requestId: string, reminder: boolean, customMess
       reason: item.reason as ComplementReasonValue,
       note: item.note,
       kind: item.kind as ComplementItemKindValue,
+      question: item.fieldKey,
     })),
     reminder,
     actionUrl: `${BASE_URL()}${complementRequestPath(request.id)}`,
@@ -940,6 +975,7 @@ export async function getComplementReminderPreview(requestId: string): Promise<{
         reason: item.reason as ComplementReasonValue,
         note: item.note,
         kind: item.kind as ComplementItemKindValue,
+        question: item.fieldKey,
       })),
     },
   };

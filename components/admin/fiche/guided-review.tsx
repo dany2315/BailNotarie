@@ -8,7 +8,7 @@ import { ComplementComposer } from "@/components/complements/complement-composer
 import { basketPreselect, type BasketEntry } from "@/components/complements/complement-basket";
 import { CheckList } from "@/components/admin/check-list";
 import { ComplementItemReview } from "@/components/complements/complement-requests-panel";
-import type { StaffComplementItem } from "@/lib/actions/complement-requests";
+import { getMissingFieldAsks, type MissingFieldAsk, type StaffComplementItem } from "@/lib/actions/complement-requests";
 import { REASON_LABELS, type ComplementReasonValue } from "@/lib/utils/complement";
 import { cn } from "@/lib/utils";
 import { RemindRequestButton, Since } from "./fiche-context";
@@ -29,6 +29,27 @@ export function StartReviewButton({ started, className }: { started?: boolean; c
     <Button type="button" size="sm" className={cn("h-9 gap-1.5", className)} onClick={() => window.dispatchEvent(new Event(START_REVIEW_EVENT))}>
       <Play className="size-3.5" />
       {reviewButtonLabel(started)}
+    </Button>
+  );
+}
+
+/** Parcours réduit à ce qui manque (pièces manquantes ou incomplètes), puis la fin : la demande prête à envoyer. */
+export const START_ASKS_EVENT = "fiche:start-asks";
+
+/** « Vérifier » d'une ligne « à demander » : ouvre le parcours sur les manques, ou directement sur la demande. */
+export function VerifyAsksButton({ className }: { className?: string }) {
+  return (
+    <Button
+      type="button"
+      size="sm"
+      className={cn("h-9 gap-1.5", className)}
+      onClick={() => {
+        document.getElementById("bloc-pieces")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        window.dispatchEvent(new Event(START_ASKS_EVENT));
+      }}
+    >
+      <ClipboardCheck className="size-3.5" />
+      Vérifier
     </Button>
   );
 }
@@ -67,7 +88,7 @@ export interface DiagnosticAsk {
   note: string;
 }
 
-type Step = { kind: "piece"; key: string } | { kind: "answers" } | { kind: "legal" } | { kind: "end" };
+type Step = { kind: "piece"; key: string } | { kind: "infos" } | { kind: "answers" } | { kind: "legal" } | { kind: "end" };
 
 const WHO = { OWNER: "au propriétaire", TENANT: "au locataire" } as const;
 const ROLE = { OWNER: "Propriétaire", TENANT: "Locataire" } as const;
@@ -77,7 +98,9 @@ const ROLE = { OWNER: "Propriétaire", TENANT: "Locataire" } as const;
  * (« Commencer la vérification », une carte de pièce, « Vérifier → »…).
  * 1. Les pièces (réponses reçues d'abord), la pièce à côté de ce qu'il faut vérifier ;
  *    « À redemander » met la pièce de côté.
- * 2. Les réponses du client, puis les contrôles légaux que le logiciel ne tranche pas seul.
+ * 2. Les informations manquantes (ce qui sera demandé), les réponses du client, puis les contrôles légaux
+ *    que le logiciel ne tranche pas seul. Depuis une ligne « À demander » : seulement les pièces et
+ *    informations qui manquent.
  * 3. « Avant de terminer », par personne : ce qu'elle doit déjà envoyer (à relancer) et ce qu'on va lui
  *    demander (une demande par personne, relue avant l'envoi) ; puis la transmission ou la notification
  *    du notaire.
@@ -100,6 +123,9 @@ export function GuidedReview({
   diagnosticAsks = [],
   diagnostics,
   bailId,
+  asksOnly = false,
+  missingInfos = 0,
+  formPending = [],
   onExit,
 }: {
   items: GuidedItem[];
@@ -122,13 +148,21 @@ export function GuidedReview({
   diagnosticAsks?: DiagnosticAsk[];
   diagnostics?: React.ReactNode;
   bailId: string;
+  /** Ouvert depuis une ligne « à demander » : seulement les pièces qui manquent, puis la fin (ni réponses ni contrôles). */
+  asksOnly?: boolean;
+  /** Informations manquantes au dossier : montrées dans leur étape, avant « Avant de terminer ». */
+  missingInfos?: number;
+  /** Personnes qui remplissent encore leur formulaire : on les relance, leurs pièces manquantes ne sont pas cochées. */
+  formPending?: Array<"OWNER" | "TENANT">;
   onExit: () => void;
 }) {
   const steps: Step[] = React.useMemo(
     () => [
       ...pieceKeys.map((key) => ({ kind: "piece" as const, key })),
-      ...(answers.length > 0 ? [{ kind: "answers" as const }] : []),
-      ...(legalPending > 0 && legalChecks ? [{ kind: "legal" as const }] : []),
+      // Ce qui manque est toujours montré avant la demande : jamais directement « Avant de terminer ».
+      ...(missingInfos > 0 ? [{ kind: "infos" as const }] : []),
+      ...(answers.length > 0 && !asksOnly ? [{ kind: "answers" as const }] : []),
+      ...(legalPending > 0 && legalChecks && !asksOnly ? [{ kind: "legal" as const }] : []),
       { kind: "end" as const },
     ],
     // Le parcours est figé à l'ouverture : valider une étape ne la fait pas disparaître.
@@ -181,13 +215,14 @@ export function GuidedReview({
       label={label}
       index={index}
       total={total}
-      title={step.kind === "answers" ? "Réponses du client" : step.kind === "legal" ? "Contrôles légaux" : step.kind === "piece" ? "Pièce déjà traitée" : "Avant de terminer"}
+      title={step.kind === "infos" ? "Informations manquantes" : step.kind === "answers" ? "Réponses du client" : step.kind === "legal" ? "Contrôles légaux" : step.kind === "piece" ? "Pièce déjà traitée" : "Avant de terminer"}
       onClose={onExit}
       onPrev={prev}
       onNext={next}
       nextLabel={index === total - 2 ? "Avant de terminer" : "Suivant"}
     >
       {step.kind === "piece" && <p className="text-[14px] text-muted-foreground">Cette pièce a changé depuis le début de la vérification. Passez à la suite.</p>}
+      {step.kind === "infos" && <InfosStep items={items} bailId={bailId} />}
       {step.kind === "answers" && (
         <div className="flex flex-col gap-3">
           <p className="text-[14px] text-muted-foreground">
@@ -224,9 +259,63 @@ export function GuidedReview({
           finish={finish}
           audience={audience}
           diagnosticAsks={diagnosticAsks}
+          formPending={formPending}
+          bailId={bailId}
         />
       )}
     </StepSheet>
+  );
+}
+
+/**
+ * Les informations qui manquent, par personne, avec ce qui manque précisément : l'équipe voit ce qui sera
+ * demandé avant d'arriver à la demande. Elle peut aussi les compléter dans la fiche : elles ne sont alors plus demandées.
+ */
+function InfosStep({ items, bailId }: { items: GuidedItem[]; bailId: string }) {
+  const [asks, setAsks] = React.useState<Record<"OWNER" | "TENANT", MissingFieldAsk[]> | null>(null);
+  React.useEffect(() => {
+    let cancelled = false;
+    getMissingFieldAsks(bailId).then((result) => {
+      if (!cancelled) setAsks(result.success ? result.data : { OWNER: [], TENANT: [] });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [bailId]);
+  if (!asks) return <p className="text-[14px] text-muted-foreground">Chargement des informations manquantes…</p>;
+  const targets = (["OWNER", "TENANT"] as const).filter((target) => asks[target].length > 0);
+  const nameOf = (target: "OWNER" | "TENANT") => items.find((i) => i.group.complement?.target === target)?.group.name;
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-[14px] text-muted-foreground">
+        {targets.length > 0
+          ? "Elles partent dans la demande, à l'étape suivante. Vous pouvez aussi les compléter vous-même dans la fiche : elles ne seront alors plus demandées."
+          : "Aucune information à demander : celles qui manquent sont déjà dans une demande en cours."}
+      </p>
+      {targets.map((target) => (
+        <section key={target} className="flex flex-col gap-2 rounded-xl border bg-card p-4">
+          <div className="flex items-center gap-3">
+            <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[13px] font-semibold text-primary">
+              {initials(nameOf(target)) || ROLE[target][0]}
+            </span>
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate text-[15px] font-semibold">{nameOf(target) || ROLE[target]}</span>
+              <span className="text-[12.5px] text-muted-foreground">
+                {ROLE[target]} · {asks[target].length} information{asks[target].length > 1 ? "s" : ""} à lui demander
+              </span>
+            </span>
+          </div>
+          <ul className="flex flex-col divide-y overflow-hidden rounded-lg border">
+            {asks[target].map((ask) => (
+              <li key={ask.key} className="flex flex-col gap-0.5 px-3 py-2">
+                <span className="text-[14px] font-medium leading-snug">{ask.label}</span>
+                <span className="text-[12.5px] leading-snug text-muted-foreground">{ask.detail}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
   );
 }
 
@@ -331,7 +420,7 @@ function StepSheet({
 }
 
 /** Une chose à demander à une personne : pièce mise de côté, pièce manquante ou diagnostic. */
-type AskLine = { key: string; label: string; detail: string; entry: BasketEntry };
+type AskLine = { key: string; label: string; detail: string; entry: BasketEntry; info?: boolean };
 
 /**
  * Fin du parcours, par personne : ce qu'elle doit déjà envoyer (à relancer), ce qu'on va lui demander (coché
@@ -347,6 +436,8 @@ function EndStep({
   finish = { title: "Transmettre au notaire", hint: "Le bouton s'active quand tout est vérifié et qu'il ne manque rien." },
   audience = "equipe",
   diagnosticAsks = [],
+  formPending = [],
+  bailId: dossierId,
 }: {
   items: GuidedItem[];
   basket: BasketEntry[];
@@ -357,12 +448,28 @@ function EndStep({
   finish?: { title: string; hint: string };
   audience?: "equipe" | "notaire";
   diagnosticAsks?: DiagnosticAsk[];
+  formPending?: Array<"OWNER" | "TENANT">;
+  bailId?: string;
 }) {
   // Décochés par l'équipe, et déjà partis dans une demande : plus proposés.
   const [unchecked, setUnchecked] = React.useState<Set<string>>(() => new Set());
   const [sent, setSent] = React.useState<Set<string>>(() => new Set());
   const [composer, setComposer] = React.useState<"OWNER" | "TENANT" | null>(null);
-  const bailId = items.find((i) => i.group.complement)?.group.complement?.bailId;
+  const bailId = items.find((i) => i.group.complement)?.group.complement?.bailId ?? dossierId;
+  // Informations manquantes (mêmes règles que la fenêtre « Demander ») : relues à chaque arrivée sur cette étape,
+  // donc aussi celles qu'une modification faite pendant la vérification vient de rendre obligatoires.
+  const [fieldAsks, setFieldAsks] = React.useState<Record<"OWNER" | "TENANT", MissingFieldAsk[]> | null>(null);
+  const [fieldsRun, setFieldsRun] = React.useState(0);
+  React.useEffect(() => {
+    if (!bailId) return;
+    let cancelled = false;
+    getMissingFieldAsks(bailId).then((result) => {
+      if (!cancelled && result.success) setFieldAsks(result.data);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [bailId, fieldsRun]);
 
   const verified = items.filter((i) => i.info.state === "ok").length;
   const toCheck = items.filter((i) => (i.info.state === "todo" || i.info.state === "received") && !basket.some((b) => b.key === i.info.requestKey)).length;
@@ -370,13 +477,18 @@ function EndStep({
   const linesFor = (target: "OWNER" | "TENANT"): AskLine[] => {
     const lines: AskLine[] = basket
       .filter((b) => b.target === target)
-      .map((b) => ({ key: b.key, label: b.label, detail: [b.itemId ? "à refaire" : null, REASON_LABELS[b.reason].toLowerCase(), b.note ? `« ${b.note} »` : ""].filter(Boolean).join(" · "), entry: b }));
-    for (const m of items) {
+      .map((b) => ({ key: b.key, label: b.label, detail: [b.itemId ? "à refaire" : null, REASON_LABELS[b.reason].toLowerCase(), b.note ? `« ${b.note} »` : ""].filter(Boolean).join(" · "), entry: b, info: b.type === "FIELD" }));
+    // Formulaire pas encore envoyé : ses pièces manquantes y sont déjà demandées, on le relance (plus haut).
+    for (const m of formPending.includes(target) ? [] : items) {
       const key = m.info.requestKey;
       // Diagnostics incomplets : chaque diagnostic manquant part déjà, nommé, avec les diagnostics à demander.
       if (m.info.state !== "missing" || m.info.row.incomplete || !key || m.group.complement?.target !== target || lines.some((l) => l.key === key)) continue;
       const label = `${m.info.label}${m.info.owner ? ` · ${m.info.owner}` : ""}`;
       lines.push({ key, label, detail: "manquante", entry: { key, target, label, reason: "MISSING", note: "" } });
+    }
+    for (const ask of fieldAsks?.[target] ?? []) {
+      if (lines.some((l) => l.key === ask.key)) continue;
+      lines.push({ key: ask.key, label: ask.label, detail: ask.detail, entry: { key: ask.key, target, label: ask.label, reason: "MISSING", note: "" }, info: true });
     }
     if (target === "OWNER") {
       for (const d of diagnosticAsks) {
@@ -393,7 +505,7 @@ function EndStep({
 
   // Personnes à qui on peut écrire, et celles dont on attend déjà quelque chose.
   const targets = (["OWNER", "TENANT"] as const).filter(
-    (target) => items.some((i) => i.group.complement?.target === target) || relances.some((r) => r.target === target),
+    (target) => items.some((i) => i.group.complement?.target === target) || relances.some((r) => r.target === target) || (fieldAsks?.[target].length ?? 0) > 0,
   );
   const nameOf = (target: "OWNER" | "TENANT") => items.find((i) => i.group.complement?.target === target)?.group.name;
   const toAsk = targets.reduce((n, t) => n + entriesFor(t).length, 0);
@@ -426,7 +538,7 @@ function EndStep({
         const entries = entriesFor(target);
         const waiting = relances.filter((r) => r.target === target);
         const name = nameOf(target);
-        const canAsk = items.some((i) => i.group.complement?.target === target);
+        const canAsk = items.some((i) => i.group.complement?.target === target) || (fieldAsks?.[target].length ?? 0) > 0;
         const idle = lines.length === 0 && waiting.length === 0;
         return (
           <section key={target} className="flex flex-col gap-3 rounded-xl border bg-card p-4">
@@ -458,26 +570,41 @@ function EndStep({
             )}
 
             {lines.length > 0 && (
-              <div className="flex flex-col gap-1.5">
+              <div className="flex flex-col gap-2">
                 <p className="text-[12.5px] font-medium text-muted-foreground">À lui demander</p>
-                <ul className="flex flex-col gap-0.5">
-                  {lines.map((line) => (
-                    <li key={line.key}>
-                      <label className="flex cursor-pointer items-start gap-2.5 rounded-md px-1 py-1 text-[14px] hover:bg-muted/60">
-                        <input
-                          type="checkbox"
-                          className="mt-[3px] size-4 shrink-0 accent-primary"
-                          checked={!unchecked.has(line.key)}
-                          onChange={(event) => toggle(line.key, event.target.checked)}
-                        />
-                        <span className="min-w-0">
-                          <span className="font-medium">{line.label}</span>
-                          <span className="text-muted-foreground"> · {line.detail}</span>
-                        </span>
-                      </label>
-                    </li>
+                {/* Pièces, puis informations : tout part dans la même demande. */}
+                {[
+                  { title: "Pièces", list: lines.filter((line) => !line.info) },
+                  { title: "Informations", list: lines.filter((line) => line.info) },
+                ]
+                  .filter((group) => group.list.length > 0)
+                  .map((group, _, groups) => (
+                    <div key={group.title} className="flex flex-col gap-0.5">
+                      {groups.length > 1 && (
+                        <p className="px-1 text-[11.5px] font-semibold uppercase tracking-[0.06em] text-muted-foreground/80">
+                          {group.title} · {group.list.length}
+                        </p>
+                      )}
+                      <ul className="flex flex-col gap-0.5">
+                        {group.list.map((line) => (
+                          <li key={line.key}>
+                            <label className="flex cursor-pointer items-start gap-2.5 rounded-md px-1 py-1 text-[14px] hover:bg-muted/60">
+                              <input
+                                type="checkbox"
+                                className="mt-[3px] size-4 shrink-0 accent-primary"
+                                checked={!unchecked.has(line.key)}
+                                onChange={(event) => toggle(line.key, event.target.checked)}
+                              />
+                              <span className="flex min-w-0 flex-col">
+                                <span className="font-medium leading-snug">{line.label}</span>
+                                <span className="text-[12.5px] leading-snug text-muted-foreground">{line.detail}</span>
+                              </span>
+                            </label>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
                   ))}
-                </ul>
               </div>
             )}
 
@@ -486,7 +613,7 @@ function EndStep({
                 {entries.length > 0 ? (
                   <Button type="button" className="h-10 gap-1.5" onClick={() => setComposer(target)}>
                     <Send className="size-4" />
-                    Préparer la demande ({entries.length})
+                    Demander {WHO[target]} ({entries.length})
                   </Button>
                 ) : (
                   <button type="button" className="text-[13px] font-medium text-primary hover:underline" onClick={() => setComposer(target)}>
@@ -526,6 +653,7 @@ function EndStep({
             setBasket((current) => current.filter((b) => !keys.includes(b.key)));
             setSent((current) => new Set([...current, ...keys]));
             setComposer(null);
+            setFieldsRun((n) => n + 1);
           }}
         />
       )}

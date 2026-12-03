@@ -299,7 +299,7 @@ export function ComplementComposer({
     ...selectedRedo.map((line) => ({ label: line.label, reason: redoChoices.get(line.itemId)!.reason, note: redoChoices.get(line.itemId)!.note, kind: line.type })),
     ...selectedRows.map((row) => ({ label: row.label, reason: choices.get(row.key)!.reason, note: choices.get(row.key)!.note, kind: "DOCUMENT" as const })),
     ...validExtras.map((extra) => ({ label: extra.label.trim(), reason: "MISSING" as const, note: extra.note, kind: "DOCUMENT" as const })),
-    ...selectedFields.map((row) => ({ label: row.label, reason: fieldChoices.get(row.key)!.reason, note: fieldChoices.get(row.key)!.note, kind: "FIELD" as const })),
+    ...selectedFields.map((row) => ({ label: row.label, reason: fieldChoices.get(row.key)!.reason, note: fieldChoices.get(row.key)!.note, kind: "FIELD" as const, question: row.question })),
   ];
   const defaultMessage = defaultComplementMessage(previewItems.some((item) => item.kind === "FIELD"));
   const message = customMessage ?? defaultMessage;

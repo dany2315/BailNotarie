@@ -11,7 +11,7 @@ import { useFiche } from "./fiche-context";
 import { PieceCard, pieceInfos, type PieceInfo, type PieceState } from "./piece-cards";
 import { PieceSheet } from "./piece-sheet";
 import { useComplementBasket } from "@/components/complements/complement-basket";
-import { GuidedReview, reviewButtonLabel, START_REVIEW_EVENT, type AnswerInfo, type BasketEntry, type DiagnosticAsk, type RelanceInfo } from "./guided-review";
+import { GuidedReview, reviewButtonLabel, START_ASKS_EVENT, START_REVIEW_EVENT, type AnswerInfo, type BasketEntry, type DiagnosticAsk, type RelanceInfo } from "./guided-review";
 
 export interface PieceGroup {
   id: string;
@@ -65,6 +65,10 @@ export function PiecesSection({
     started?: boolean;
     /** Diagnostics à demander au propriétaire (absents, expirés…) : cochés d'office dans le récapitulatif. */
     diagnosticAsks?: DiagnosticAsk[];
+    /** Informations manquantes au dossier : une étape du parcours les montre avant la demande. */
+    missingInfos?: number;
+    /** Personnes qui remplissent encore leur formulaire : relancées, rien ne leur est demandé à part. */
+    formPending?: Array<"OWNER" | "TENANT">;
   };
   /** Lecture des diagnostics (décisions par diagnostic, envoi au propriétaire) : dans le panneau de la pièce. */
   diagnostics?: React.ReactNode;
@@ -101,6 +105,7 @@ export function PiecesSection({
   const [startKey, setStartKey] = React.useState<string | undefined>(undefined);
   // Chaque ouverture repart d'un parcours neuf (figé à l'ouverture).
   const [run, setRun] = React.useState(0);
+  const [asksOnly, setAsksOnly] = React.useState(false);
   const reviewKeys = () =>
     reviewOrder.flatMap((state) =>
       items.filter((item) => item.info.state === state && !(state === "missing" && !item.group.complement)).map((item) => item.info.row.key),
@@ -120,6 +125,7 @@ export function PiecesSection({
     setOpenKey(null);
     setReview(items.map((item) => item.info.row.key));
     setStartKey(key);
+    setAsksOnly(false);
     setRun((n) => n + 1);
   };
   const startReview = () => {
@@ -127,10 +133,27 @@ export function PiecesSection({
     setOpenKey(null);
     setReview(reviewKeys());
     setStartKey(undefined);
+    setAsksOnly(false);
     setRun((n) => n + 1);
   };
-  const actions = React.useRef({ startReview, openPiece, items });
-  actions.current = { startReview, openPiece, items };
+  // Depuis une ligne « à demander » : les pièces manquantes ou incomplètes (diagnostics), les informations
+  // manquantes, puis la demande prête. Ce qui manque est toujours montré avant la demande.
+  const startAsks = () => {
+    if (!guided) return;
+    setOpenKey(null);
+    const waitingForm = new Set(guided.formPending ?? []);
+    setReview(
+      items
+        .filter((item) => !(item.group.complement && waitingForm.has(item.group.complement.target)))
+        .filter((item) => (item.info.state === "missing" && item.group.complement) || item.info.row.incomplete)
+        .map((item) => item.info.row.key),
+    );
+    setStartKey(undefined);
+    setAsksOnly(true);
+    setRun((n) => n + 1);
+  };
+  const actions = React.useRef({ startReview, startAsks, openPiece, items });
+  actions.current = { startReview, startAsks, openPiece, items };
   React.useEffect(() => {
     const onStart = () => {
       actions.current.startReview();
@@ -148,10 +171,13 @@ export function PiecesSection({
       }
       actions.current.openPiece(key);
     };
+    const onStartAsks = () => actions.current.startAsks();
     window.addEventListener(START_REVIEW_EVENT, onStart);
+    window.addEventListener(START_ASKS_EVENT, onStartAsks);
     window.addEventListener(OPEN_PIECE_EVENT, onOpenPiece);
     return () => {
       window.removeEventListener(START_REVIEW_EVENT, onStart);
+      window.removeEventListener(START_ASKS_EVENT, onStartAsks);
       window.removeEventListener(OPEN_PIECE_EVENT, onOpenPiece);
     };
   }, []);
@@ -256,6 +282,9 @@ export function PiecesSection({
           diagnosticAsks={guided.diagnosticAsks ?? []}
           diagnostics={diagnostics}
           bailId={bailId}
+          asksOnly={asksOnly}
+          missingInfos={guided.missingInfos ?? 0}
+          formPending={guided.formPending ?? []}
           onExit={() => setReview(null)}
         />
       )}
