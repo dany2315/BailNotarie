@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ArrowUpRight, BellRing, Check, ChevronDown, CreditCard, Euro, FilePlus2, FileUp, FileWarning, Handshake, Hourglass, Inbox, ListChecks, Lock, MessageSquarePlus, ShieldCheck, Sofa, Trash2, UserPlus, X } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, BellRing, Check, ChevronDown, CreditCard, Euro, FilePlus2, FileUp, Handshake, Hourglass, Inbox, ListChecks, Lock, MessageSquarePlus, ShieldCheck, Sofa, Trash2, UserPlus, X } from "lucide-react";
 import { BailStatus, CompletionStatus, DocumentKind } from "@prisma/client";
 import { getLease, getBailMissingData } from "@/lib/actions/leases";
 import { getDocuments } from "@/lib/actions/documents";
@@ -58,7 +58,7 @@ import { commercialComplianceRules, commercialDepositWarning, type RuleTone, typ
 import { asksBoughtDuringMarriage, commercialPaymentText, commercialTermsToForm, commercialVatText, complexTypeValue } from "@/lib/utils/commercial-terms";
 import { CommercialTermsInline, EditTermsLink } from "@/components/admin/commercial-terms-editor";
 import { NotifyNotaireButton } from "@/components/admin/fiche/notify-notaire";
-import { ClaimTag, FicheAutoRefresh, FicheProvider, OpenPieceButton, RemindRequestButton, RuleTag, Since, type FicheClaim } from "@/components/admin/fiche/fiche-context";
+import { ClaimTag, FicheAutoRefresh, FicheProvider, RemindRequestButton, RuleTag, Since, type FicheClaim } from "@/components/admin/fiche/fiche-context";
 import { QuickFormRemind } from "@/components/reminders/quick-form-remind";
 import { DataGroup, DataRow, DataSection } from "@/components/admin/fiche/data-card";
 import { BailDataRow, PropertyDataRow, type PropertyDataField } from "@/components/admin/fiche/data-edit-row";
@@ -575,7 +575,6 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
       .join(" · ");
     for (const row of propertyDocRows) if (row.kind === DocumentKind.DIAGNOSTICS && row.documents.length > 0) row.incomplete = text;
   }
-  const diagnosticsRowKey = propertyDocRows.find((row) => row.kind === DocumentKind.DIAGNOSTICS)?.key ?? null;
   const incompleteRowKeys = new Set(propertyDocRows.filter((row) => row.incomplete).map((row) => row.key));
   const propertyDocKeys = docRowKeys(propertyDocRows);
   const propertyDescKey = property
@@ -1027,12 +1026,16 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
       {label}
     </a>
   );
+  // Réponses du client aux demandes de l'équipe : contrôlées dans le parcours de vérification (une seule ligne).
+  const receivedForReview: Array<{ target: "OWNER" | "TENANT"; count: number }> = [];
   for (const request of complementRequests) {
     const who = WHO_OF[request.target as "OWNER" | "TENANT"];
     const received = request.items.filter((item) => item.status === "PROVIDED");
     const waiting = request.items.filter((item) => item.status === "PENDING");
     const byNotary = request.origin === "NOTAIRE";
-    if (received.length > 0) {
+    if (received.length > 0 && !byNotary && !teamFrozen) {
+      receivedForReview.push({ target: request.target as "OWNER" | "TENANT", count: received.length });
+    } else if (received.length > 0) {
       todoRows.push({
         key: `recu-${request.id}`,
         group: byNotary ? "notary" : "you",
@@ -1079,12 +1082,22 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
       });
     }
   }
+  // Sans locataire, la date de prise d'effet et le jour de paiement sont vides : ils se saisissent en
+  // l'ajoutant (même fenêtre, côté équipe comme côté propriétaire). Ils vont avec « Ajouter le locataire ».
+  const TENANT_DATE_NAMES: Record<string, string> = { effectiveDate: "date de prise d'effet", paymentDay: "jour de paiement" };
+  const datesWithTenant = !tenant && !pastVerification ? Object.keys(TENANT_DATE_NAMES).filter((field) => bailMissing.has(field)) : [];
   if (!tenant && !pastVerification) {
+    const ARTICLE: Record<string, string> = { effectiveDate: "la", paymentDay: "le" };
+    const dateNames = datesWithTenant.map((field) => `${ARTICLE[field]} ${TENANT_DATE_NAMES[field]}`);
     todoRows.push({
       key: "locataire",
       group: "you",
       icon: <UserPlus className="size-4" />,
-      title: "Ajouter le locataire",
+      // Le titre dit tout ce qui manque : le locataire seul, ou le locataire et ses dates.
+      title: ["le locataire", ...dateNames].reduce(
+        (text, part, index, all) => (index === 0 ? `Ajouter ${part}` : `${text}${index === all.length - 1 ? " et " : ", "}${part}`),
+        "",
+      ),
       meta: "Sans lui, le dossier ne peut pas avancer",
       action: <TenantCreateButton bailId={lease.id} variant="outline" className="h-9" />,
     });
@@ -1099,16 +1112,26 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
       TENANT_TO_ADD: "Le propriétaire doit indiquer son locataire",
       TENANT_VIA_OWNER: "Le propriétaire doit faire remplir le formulaire à son locataire",
     };
-    todoRows.push({
+    const relanceMeta = need
+      ? `${need.contacts > 0 && need.lastContactAt ? `Relancé ${need.contacts} fois, la dernière le ${fmtShort(need.lastContactAt)}` : "Jamais relancé"}${need.due ? " · relance conseillée" : ""}`
+      : null;
+    const tenantRow = todoRows.find((row) => row.key === "locataire");
+    if (!rent && need?.reason === "TENANT_TO_ADD" && tenantRow) {
+      // Le locataire manque : le propriétaire l'indique (on le relance) ou l'équipe l'ajoute. Une seule ligne,
+      // les deux boutons.
+      tenantRow.meta = `Le propriétaire doit l'indiquer, ou ajoutez-le vous-même · ${relanceMeta?.charAt(0).toLowerCase()}${relanceMeta?.slice(1)}`;
+      tenantRow.action = (
+        <span className="flex flex-wrap gap-2">
+          <QuickFormRemind bailId={lease.id} panel={reminderData} title={remind.title} label="Relancer le propriétaire" icon={<BellRing className="size-4" />} className="h-9" />
+          <TenantCreateButton bailId={lease.id} variant="outline" className="h-9" />
+        </span>
+      );
+    } else todoRows.push({
       key: "relance",
       group: rent ? "you" : "client",
       icon: rent ? <Euro className="size-4" /> : <BellRing className="size-4" />,
       title: rent ? "Prévenir le propriétaire : loyer au-dessus du plafond" : (need && WAITING_TITLES[need.reason]) || remind.title,
-      meta: need
-        ? `${need.contacts > 0 && need.lastContactAt ? `Relancé ${need.contacts} fois, la dernière le ${fmtShort(need.lastContactAt)}` : "Jamais relancé"}${need.due ? " · relance conseillée" : ""}`
-        : rent
-          ? "Le bail ne peut pas dépasser le loyer de référence majoré"
-          : undefined,
+      meta: relanceMeta ?? (rent ? "Le bail ne peut pas dépasser le loyer de référence majoré" : undefined),
       action: (
         <QuickFormRemind
           bailId={lease.id}
@@ -1160,25 +1183,31 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
     ].filter((part): part is string => !!part);
   };
   const askPeople = (["OWNER", "TENANT"] as const).filter((target) => askParts(target).length > 0);
-  if (askPeople.length > 0) {
+  const askRoleLabel = { OWNER: "Propriétaire", TENANT: "Locataire" } as const;
+  const askSummary =
+    askPeople.length > 1
+      ? askPeople.map((target) => `${askRoleLabel[target]} : ${askParts(target).join(", ")}`).join(" · ")
+      : askPeople.length === 1
+        ? askParts(askPeople[0]).join(" · ")
+        : "";
+  const askRow = (): TodoRow => {
     const whoLabel = { OWNER: "au propriétaire", TENANT: "au locataire" } as const;
-    const roleLabel = { OWNER: "Propriétaire", TENANT: "Locataire" } as const;
-    todoRows.push({
+    return {
       key: "demander",
       group: "you",
       icon: <FilePlus2 className="size-4" />,
       title: `À demander ${askPeople.map((target) => whoLabel[target]).join(" et ")}`,
-      meta:
-        askPeople.length > 1
-          ? askPeople.map((target) => `${roleLabel[target]} : ${askParts(target).join(", ")}`).join(" · ")
-          : askParts(askPeople[0]).join(" · "),
+      meta: askSummary,
       action: teamFrozen ? (
         <ComplementRequestButton bailId={lease.id} target={askPeople[0]} alsoTarget={askPeople[1]} label="Demander" icon={<FileUp className="size-4" />} />
       ) : (
         <VerifyAsksButton />
       ),
-    });
-  }
+    };
+  };
+  // Dossier signé : plus de parcours de vérification, la demande garde sa ligne. Sinon elle rejoint
+  // « Vérifier le dossier » (plus bas), sauf si c'est la seule chose à faire.
+  if (askPeople.length > 0 && teamFrozen) todoRows.push(askRow());
   // Pièces vraiment dans une demande en cours, ou attendues avec un formulaire pas encore rempli : on attend le
   // client. Celles qu'aucune demande ne couvre sont dans « À demander ».
   const piecesWaitingBy = {
@@ -1233,21 +1262,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   // Ce qui est déjà demandé au propriétaire est suivi dans « En attente du client », ce qu'on peut lui demander
   // est dans « À demander » : ici, seulement ce que l'équipe contrôle (et ce qui ne part pas dans une demande).
   const diagnosticsUnaskable = diagnosticState ? diagnosticState.items.filter((item) => item.who === "owner" && !ownerAskOf(item)).length : 0;
-  if (!teamFrozen && diagnosticState && diagnosticsUnaskable + diagnosticState.counts.toControl > 0) {
-    todoRows.push({
-      key: "diagnostics",
-      group: "you",
-      icon: <FileWarning className="size-4" />,
-      title: diagnosticsUnaskable ? "Régler les diagnostics" : "Contrôler les diagnostics",
-      meta: [
-        diagnosticsUnaskable ? `${diagnosticsUnaskable} à régler` : null,
-        diagnosticState.counts.toControl ? `${diagnosticState.counts.toControl} à contrôler` : null,
-      ]
-        .filter(Boolean)
-        .join(" · "),
-      action: diagnosticsRowKey ? <OpenPieceButton pieceKey={diagnosticsRowKey} label="Ouvrir" /> : undefined,
-    });
-  }
+  const diagnosticsToControl = !teamFrozen && diagnosticState ? diagnosticState.counts.toControl : 0;
   // Pièces : contrôlées dans « Pièces du dossier » ; les sections ne comptent ici que leurs informations.
   // Données prouvées par une pièce (identité, société, situation familiale) : vérifiées avec elle.
   const linkedKeys = [...partyPieceRows(ownerPoints, ownerLocked, verifiedKeys, ownerKbisChecks), ...partyPieceRows(tenantPoints, tenantLocked, verifiedKeys, tenantKbisChecks)].flatMap(
@@ -1257,29 +1272,113 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   const withoutPieces = (states: Array<{ key: string; missing: boolean; verified: boolean }>) => states.filter((st) => !pieceKeys.has(st.key));
   const piecesSummary = summarize([...ownerStates, ...tenantStates, ...propertyStates, ...rulesStates].filter((st) => pieceKeys.has(st.key)));
   const ownerTitle = (owner?.persons?.length || 0) > 1 ? "des propriétaires" : "du propriétaire";
-  for (const section of [
-    { id: "bloc-pieces", title: "Valider les pièces du dossier", summary: { ...piecesSummary, missing: 0 }, show: true },
-    { id: "bloc-proprietaire", title: `Vérifier les informations ${ownerTitle}`, summary: summarize(notAsked(withoutPieces(ownerStates))), show: !!owner },
-    { id: "bloc-locataire", title: "Vérifier les informations du locataire", summary: summarize(notAsked(withoutPieces(tenantStates))), show: !!tenant },
-    { id: "bloc-bien", title: "Vérifier les informations du bien", summary: summarize(notAsked(withoutPieces(propertyStates))), show: !!property },
-    { id: "bloc-bail", title: "Vérifier le bail et ses règles", summary: bailAndRules, show: true },
-  ]) {
-    if (!section.show || (section.summary.remaining === 0 && section.summary.missing === 0)) continue;
-    const { remaining, missing } = section.summary;
-    todoRows.push({
-      key: section.id,
-      group: "you",
-      icon: <ListChecks className="size-4" />,
-      title: section.title,
-      meta: [remaining > 0 ? `${remaining} à valider` : null, missing > 0 ? `${missing} manquant${plural(missing)}` : null].filter(Boolean).join(" · "),
-      action:
-        section.id === "bloc-pieces" && remaining > 0 ? (
-          // Ouvre directement la première pièce à contrôler ; « Suivante » mène aux pièces qui suivent.
-          <OpenPieceButton pieceKey="next-to-check" label="Vérifier" />
-        ) : (
-          linkButton(`#${section.id}`, "Vérifier")
-        ),
-    });
+  if (teamFrozen) {
+    // Dossier signé : plus de parcours, une ligne par section comme avant.
+    for (const section of [
+      { id: "bloc-pieces", title: "Valider les pièces du dossier", summary: { ...piecesSummary, missing: 0 }, show: true },
+      { id: "bloc-proprietaire", title: `Vérifier les informations ${ownerTitle}`, summary: summarize(notAsked(withoutPieces(ownerStates))), show: !!owner },
+      { id: "bloc-locataire", title: "Vérifier les informations du locataire", summary: summarize(notAsked(withoutPieces(tenantStates))), show: !!tenant },
+      { id: "bloc-bien", title: "Vérifier les informations du bien", summary: summarize(notAsked(withoutPieces(propertyStates))), show: !!property },
+      { id: "bloc-bail", title: "Vérifier le bail et ses règles", summary: bailAndRules, show: true },
+    ]) {
+      if (!section.show || (section.summary.remaining === 0 && section.summary.missing === 0)) continue;
+      const { remaining, missing } = section.summary;
+      todoRows.push({
+        key: section.id,
+        group: "you",
+        icon: <ListChecks className="size-4" />,
+        title: section.title,
+        meta: [remaining > 0 ? `${remaining} à valider` : null, missing > 0 ? `${missing} manquant${plural(missing)}` : null].filter(Boolean).join(" · "),
+        action: linkButton(`#${section.id}`, "Vérifier"),
+      });
+    }
+  } else {
+    // Une seule ligne pour tout ce que le parcours « Commencer / Continuer la vérification » montre : pièces,
+    // diagnostics, contrôles légaux, réponses du client, puis ce qu'on va demander. Un seul bouton.
+    const legalToCheck = bailLocked ? 0 : summarize(rulesStates.filter((st) => !movedRuleKeys.has(st.key))).pendingKeys.length;
+    const piecesToCheck = piecesSummary.remaining;
+    const receivedCount = receivedForReview.reduce((sum, r) => sum + r.count, 0);
+    const toCheck = [
+      piecesToCheck ? `${piecesToCheck} pièce${plural(piecesToCheck)}` : null,
+      diagnosticsToControl ? `${diagnosticsToControl} diagnostic${plural(diagnosticsToControl)}` : null,
+      legalToCheck ? `${legalToCheck} contrôle${plural(legalToCheck)} ${legalToCheck > 1 ? "légaux" : "légal"}` : null,
+    ].filter((part): part is string => !!part);
+    const andJoin = (parts: string[]) => (parts.length > 1 ? `${parts.slice(0, -1).join(", ")} et ${parts[parts.length - 1]}` : parts[0] ?? "");
+    const reviewParts = [
+      receivedCount ? `${receivedCount} élément${plural(receivedCount)} reçu${plural(receivedCount)}` : null,
+      toCheck.length ? `${andJoin(toCheck)} à vérifier` : null,
+      diagnosticsUnaskable ? `${diagnosticsUnaskable} diagnostic${plural(diagnosticsUnaskable)} à régler` : null,
+      askPeople.length > 1
+        ? `à demander : ${askPeople.map((target) => `${askRoleLabel[target].toLowerCase()} ${askParts(target).join(", ")}`).join(" ; ")}`
+        : askPeople.length === 1
+          ? `${andJoin(askParts(askPeople[0]))} à demander`
+          : null,
+    ].filter((part): part is string => !!part);
+    const onlyAsks = askPeople.length > 0 && reviewParts.length === 1;
+    if (onlyAsks) {
+      // Rien à vérifier, seulement des choses à demander : la ligne dit quoi demander, à qui.
+      todoRows.push(askRow());
+    } else if (reviewParts.length > 0) {
+      const receivedTargets = [...new Set(receivedForReview.map((r) => r.target))];
+      // En tête de « À faire », juste après « Ajouter le locataire » (avant le mobilier, par exemple).
+      const firstOther = todoRows.findIndex((row) => row.group === "you" && row.key !== "locataire");
+      todoRows.splice(firstOther < 0 ? todoRows.length : firstOther, 0, {
+        key: "verification",
+        group: "you",
+        icon: receivedCount ? <Inbox className="size-4" /> : <ListChecks className="size-4" />,
+        title:
+          receivedTargets.length === 1
+            ? `Contrôler la réponse du ${WHO_OF[receivedTargets[0]]}`
+            : receivedTargets.length > 1
+              ? "Contrôler les réponses des clients"
+              : "Vérifier le dossier",
+        meta: reviewParts.join(" · "),
+        action: <StartReviewButton started={reviewStarted} />,
+      });
+    }
+    // Ce que le parcours ne montre pas : les informations relues dans leur section (contact, adresse, conditions
+    // du bail…) et les règles qui bloquent. Une ligne, un lien vers la première section concernée.
+    // Conditions du bail manquantes, nommées (ce qu'on ne peut pas demander tant que le locataire n'est pas là,
+    // par exemple la date de prise d'effet).
+    // Sans locataire, ses dates sont dans « Ajouter le locataire » : pas répétées ici.
+    const notAskedBailKeys = new Set(notAsked(bailStates).map((st) => st.key));
+    const bailMissingNames = bailPoints
+      .filter((point) => notAskedBailKeys.has(point.key))
+      .flatMap((point) =>
+        (((point as { rows?: unknown }).rows ?? []) as Array<{ label: string; missing?: boolean; edit?: string }>)
+          .filter((row) => row.missing && !(row.edit && datesWithTenant.includes(row.edit)))
+          .map((row) => (row.edit && TENANT_DATE_NAMES[row.edit]) || row.label.charAt(0).toLowerCase() + row.label.slice(1)),
+      );
+    const rulesMissing = summarize(rulesStates.filter((st) => !movedRuleKeys.has(st.key))).missing;
+    const countPart = (n: number, what: string) => (n ? `${n} ${what}` : null);
+    const readSections = [
+      { id: "bloc-proprietaire", label: (owner?.persons?.length || 0) > 1 ? "Propriétaires" : "Propriétaire", remaining: owner ? summarize(notAsked(withoutPieces(ownerStates))).remaining : 0, missing: [] as string[] },
+      { id: "bloc-locataire", label: "Locataire", remaining: tenant ? summarize(notAsked(withoutPieces(tenantStates))).remaining : 0, missing: [] as string[] },
+      { id: "bloc-bien", label: "Bien", remaining: property ? summarize(notAsked(withoutPieces(propertyStates))).remaining : 0, missing: [] as string[] },
+      {
+        id: "bloc-bail",
+        label: "Bail",
+        remaining: 0,
+        missing: [
+          ...(bailMissingNames.length > 2 ? [`${bailMissingNames.length} conditions manquantes`] : bailMissingNames.length ? [`${andJoin(bailMissingNames)} manquant${bailMissingNames.length > 1 ? "s" : ""}`] : []),
+          ...(rulesMissing ? [`${rulesMissing} contrôle${plural(rulesMissing)} ${rulesMissing > 1 ? "légaux" : "légal"} à régler`] : []),
+        ],
+      },
+    ].filter((section) => section.remaining > 0 || section.missing.length > 0);
+    if (readSections.length > 0) {
+      const anyRemaining = readSections.some((section) => section.remaining > 0);
+      const anyMissing = readSections.some((section) => section.missing.length > 0);
+      todoRows.push({
+        key: "relire",
+        group: "you",
+        icon: <ListChecks className="size-4" />,
+        title: anyRemaining && anyMissing ? "Relire et compléter les informations" : anyMissing ? "Compléter les informations" : "Relire les informations",
+        meta: readSections
+          .map((section) => `${section.label} : ${[countPart(section.remaining, "à valider"), ...section.missing].filter(Boolean).join(", ")}`)
+          .join(" · "),
+        action: linkButton(`#${readSections[0].id}`, "Voir"),
+      });
+    }
   }
   const verificationOf = (keys: Record<string, string>, locked: boolean) => ({
     bailId: lease.id,
@@ -1901,7 +2000,11 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
                   {overall.verified} / {overall.total}
                 </span>
               </div>
-              {!teamFrozen && <StartReviewButton started={reviewStarted} className="h-10 w-full sm:h-9 sm:w-auto" />}
+              {/* Le bouton est sur la ligne « Vérifier le dossier » ; ici seulement quand il n'y a plus rien à vérifier
+                  (le parcours mène encore à la transmission ou à la notification du notaire). */}
+              {!teamFrozen && !todoRows.some((row) => row.key === "verification" || row.key === "demander") && (
+                <StartReviewButton started={reviewStarted} className="h-10 w-full sm:h-9 sm:w-auto" />
+              )}
             </div>
             <div className="h-2 overflow-hidden rounded-full bg-muted">
               <div className="h-full rounded-full bg-primary" style={{ width: `${progress}%` }} />
@@ -1930,15 +2033,16 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
                       </p>
                       <ul className="flex flex-col divide-y">
                         {rows.map((row) => (
-                          <li key={row.key} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5 sm:flex-nowrap">
+                          <li key={row.key} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
+                            {/* Le bouton passe sous le texte quand la place manque (au lieu d'écraser le texte). */}
                             <span aria-hidden className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg", tile)}>
                               {row.icon}
                             </span>
-                            <span className="flex min-w-0 flex-1 flex-col">
+                            <span className="flex min-w-[min(15rem,calc(100%-2.75rem))] flex-1 flex-col">
                               <span className="text-[14px] font-semibold leading-snug">{row.title}</span>
                               {row.meta ? <span className="text-[12.5px] leading-snug text-muted-foreground">{row.meta}</span> : null}
                             </span>
-                            {row.action ? <span className="ml-11 flex shrink-0 sm:ml-0">{row.action}</span> : null}
+                            {row.action ? <span className="ml-11 flex shrink-0 sm:ml-auto">{row.action}</span> : null}
                           </li>
                         ))}
                       </ul>
@@ -1963,9 +2067,6 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
                     started: reviewStarted,
                     diagnosticAsks: askableDiagnosticAsks,
                     formPending: [...formPending].filter((target): target is "OWNER" | "TENANT" => target === "OWNER" || target === "TENANT"),
-                    // Pas d'une personne qui remplit encore son formulaire : elle est relancée, pas sollicitée.
-                    missingInfos:
-                      (owner && !formPending.has("OWNER") ? missingFieldCounts.OWNER : 0) + (tenant && !formPending.has("TENANT") ? missingFieldCounts.TENANT : 0),
                     legalPending,
                     answers,
                     relances,
@@ -2005,6 +2106,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
             diagnostics={
               property && diagnosticState ? (
                 <DiagnosticsPanel
+                  key="diagnostics-panel"
                   bailId={lease.id}
                   propertyId={property.id}
                   state={diagnosticState}

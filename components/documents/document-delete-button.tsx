@@ -28,12 +28,15 @@ export function DocumentDeleteButton({
   className,
   disabled = false,
   onDeletingChange,
+  iconOnly = false,
 }: {
   documentId: string;
   fileName?: string | null;
   className?: string;
   disabled?: boolean;
   onDeletingChange?: (documentId: string, deleting: boolean) => void;
+  /** Petite icône (sous une miniature) au lieu du bouton « Supprimer » : même confirmation. */
+  iconOnly?: boolean;
 }) {
   const pathname = usePathname();
   const [open, setOpen] = React.useState(false);
@@ -63,18 +66,38 @@ export function DocumentDeleteButton({
 
   return (
     <>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className={cn("h-9 gap-1.5 text-red-700 hover:bg-red-50 hover:text-red-800", className)}
-        disabled={disabled || deleting}
-        aria-busy={deleting}
-        onClick={() => setOpen(true)}
-      >
-        {deleting ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
-        {deleting ? "Suppression…" : "Supprimer"}
-      </Button>
+      {iconOnly ? (
+        <button
+          type="button"
+          aria-label={fileName ? `Supprimer ${fileName}` : "Supprimer"}
+          title="Supprimer"
+          className={cn(
+            "flex size-7 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-red-50 hover:text-red-700 disabled:opacity-40",
+            className,
+          )}
+          disabled={disabled || deleting}
+          aria-busy={deleting}
+          onClick={(event) => {
+            event.stopPropagation();
+            setOpen(true);
+          }}
+        >
+          {deleting ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
+        </button>
+      ) : (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className={cn("h-9 gap-1.5 text-red-700 hover:bg-red-50 hover:text-red-800", className)}
+          disabled={disabled || deleting}
+          aria-busy={deleting}
+          onClick={() => setOpen(true)}
+        >
+          {deleting ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
+          {deleting ? "Suppression…" : "Supprimer"}
+        </Button>
+      )}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
