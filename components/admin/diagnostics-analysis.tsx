@@ -13,6 +13,7 @@ import {
   MoreHorizontal,
   Paperclip,
   RefreshCw,
+  Send,
   Undo2,
   Upload,
   X,
@@ -438,11 +439,19 @@ function ItemRow({
                   {/* Électricité, gaz : c'est la réponse sur les installations qui est arrivée. */}
                   {item.who === "owner" && !isToFix(item.status) ? "Réponse reçue · à valider" : "Reçu · à valider"}
                 </span>
+              ) : requested ? (
+                <span className="rounded-full bg-muted px-1.5 py-px text-[11px] font-semibold text-muted-foreground">
+                  {/* Électricité, gaz : c'est la question qui est posée, pas encore le diagnostic. */}
+                  {item.who === "owner" && !isToFix(item.status) ? "Question posée" : "Déjà demandé"}
+                </span>
               ) : (
-                requested && (
-                  <span className="rounded-full bg-muted px-1.5 py-px text-[11px] font-semibold text-muted-foreground">
-                    {/* Électricité, gaz : c'est la question qui est posée, pas encore le diagnostic. */}
-                    {item.who === "owner" && !isToFix(item.status) ? "Question posée" : "Déjà demandé"}
+                // Manquant ou à refaire, pas encore demandé : il part tout seul dans la demande de fin de vérification.
+                !locked &&
+                item.who === "owner" &&
+                isToFix(item.status) && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-1.5 py-px text-[11px] font-semibold text-red-800 ring-1 ring-inset ring-red-200">
+                    <Send className="size-2.5" aria-hidden />
+                    Sera demandé
                   </span>
                 )
               )}

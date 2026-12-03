@@ -189,6 +189,8 @@ export function GuidedReview({
           onPrev={prev}
           onNext={next}
           extra={item.info.row.kind === "DIAGNOSTICS" ? diagnostics : undefined}
+          // Ce qui part d'office dans la demande de fin (la réponse sur les installations y compris).
+          asks={item.info.row.kind === "DIAGNOSTICS" ? diagnosticAsks.map((ask) => ({ label: ask.label, question: !ask.key.includes("DIAGNOSTICS#") })) : undefined}
           guided={{
             stepLabel: label,
             // Réponse reçue à refaire : c'est la ligne de la demande qui le montre.

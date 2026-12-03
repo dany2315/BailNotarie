@@ -64,9 +64,15 @@ export function PieceSheet({
   onNext,
   extra,
   guided,
+  asks,
 }: {
   /** Contenu propre à la pièce (lecture des diagnostics, décisions par diagnostic). */
   extra?: React.ReactNode;
+  /**
+   * Diagnostics incomplets, dans le parcours : ce qui part d'office dans la demande de fin (noms). Vide : tout ce
+   * qui manque est déjà demandé. Le bas de la fenêtre le dit, au lieu de « Valider » (impossible) / « Redemander ».
+   */
+  asks?: Array<{ label: string; question: boolean }>;
   /**
    * Parcours « Commencer la vérification » : « À redemander » met la pièce de côté (demande envoyée à la
    * fin, depuis le récapitulatif) au lieu d'ouvrir la fenêtre « Demander » tout de suite.
@@ -293,6 +299,70 @@ export function PieceSheet({
       );
     }
     if (!canDecide) return null;
+    // Diagnostics incomplets : ce qui manque part tout seul dans la demande de fin. On le dit, sans bouton à
+    // cliquer ; « Redemander » ne sert plus qu'à un fichier déjà là qui pose problème.
+    if (guided && asks && row.incomplete && !verifiedAll) {
+      const labels = asks.map((ask) => ask.label);
+      const names = labels.length > 3 ? `${labels.slice(0, 2).join(", ")} et ${labels.length - 2} autres` : labels.join(", ").replace(/, ([^,]*)$/, " et $1");
+      const diagnosticsCount = asks.filter((ask) => !ask.question).length;
+      const questionsCount = asks.length - diagnosticsCount;
+      const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? "s" : ""}`;
+      // « 2 diagnostics à demander au propriétaire » ; avec sa réponse sur les installations : « … et 1 question pour le propriétaire ».
+      const title = questionsCount
+        ? `${[diagnosticsCount ? plural(diagnosticsCount, "diagnostic") : null, plural(questionsCount, "question")].filter(Boolean).join(" et ")} pour ${complement?.target === "TENANT" ? "le locataire" : "le propriétaire"}`
+        : `${plural(diagnosticsCount, "diagnostic")} à demander ${who}`;
+      return (
+        <div className="flex flex-col gap-2">
+          {asks.length > 0 ? (
+            <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-3.5 py-3">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-red-700 text-white" aria-hidden>
+                <Send className="size-3.5" />
+              </span>
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span className="text-[14.5px] font-semibold leading-snug text-red-900">{title}</span>
+                <span className="text-[12.5px] leading-snug text-red-900/75">
+                  {names} · {asks.length > 1 ? "partent" : "part"} avec la demande, à la fin
+                </span>
+              </span>
+            </div>
+          ) : (
+            <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-amber-500 text-white" aria-hidden>
+                <Clock3 className="size-4" />
+              </span>
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span className="text-[14.5px] font-semibold leading-snug text-amber-950">Déjà demandé {who}</span>
+                <span className="text-[12.5px] leading-snug text-amber-950/75">En attente de sa réponse : rien à faire ici</span>
+              </span>
+            </div>
+          )}
+          {basket ? (
+            <div className="flex items-center gap-2 rounded-lg bg-muted/60 py-1 pl-3 pr-1 text-[13px]">
+              <X className="size-3.5 shrink-0 text-red-700" strokeWidth={3} />
+              <button type="button" className="min-w-0 flex-1 truncate text-left font-medium hover:underline" onClick={openRedo} title="Changer le motif">
+                Pièce aussi redemandée · {REASON_LABELS[basket.reason].toLowerCase()}
+              </button>
+              <button
+                type="button"
+                aria-label="Ne plus la redemander"
+                title="Ne plus la redemander"
+                onClick={() => guided.removeFromBasket()}
+                className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-white hover:text-foreground"
+              >
+                <Undo2 className="size-3.5" />
+              </button>
+            </div>
+          ) : (
+            canAsk &&
+            state !== "sent" && (
+              <button type="button" onClick={openRedo} className="self-start rounded-md px-1 text-[12.5px] font-medium text-muted-foreground hover:text-red-700">
+                Un fichier reçu pose problème ? <span className="underline underline-offset-2">Le redemander</span>
+              </button>
+            )
+          )}
+        </div>
+      );
+    }
     const segment = "flex h-12 min-w-0 items-center justify-center gap-2 rounded-xl border-2 px-3 text-[15px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45";
     return (
       <div className="flex flex-col gap-1.5">
