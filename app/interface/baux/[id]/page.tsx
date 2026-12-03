@@ -2067,9 +2067,6 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
                     started: reviewStarted,
                     diagnosticAsks: askableDiagnosticAsks,
                     formPending: [...formPending].filter((target): target is "OWNER" | "TENANT" => target === "OWNER" || target === "TENANT"),
-                    // Pas d'une personne qui remplit encore son formulaire : elle est relancée, pas sollicitée.
-                    missingInfos:
-                      (owner && !formPending.has("OWNER") ? missingFieldCounts.OWNER : 0) + (tenant && !formPending.has("TENANT") ? missingFieldCounts.TENANT : 0),
                     legalPending,
                     answers,
                     relances,

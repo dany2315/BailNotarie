@@ -65,8 +65,6 @@ export function PiecesSection({
     started?: boolean;
     /** Diagnostics à demander au propriétaire (absents, expirés…) : cochés d'office dans le récapitulatif. */
     diagnosticAsks?: DiagnosticAsk[];
-    /** Informations manquantes au dossier : une étape du parcours les montre avant la demande. */
-    missingInfos?: number;
     /** Personnes qui remplissent encore leur formulaire : relancées, rien ne leur est demandé à part. */
     formPending?: Array<"OWNER" | "TENANT">;
   };
@@ -283,7 +281,6 @@ export function PiecesSection({
           diagnostics={diagnostics}
           bailId={bailId}
           asksOnly={asksOnly}
-          missingInfos={guided.missingInfos ?? 0}
           formPending={guided.formPending ?? []}
           onExit={() => setReview(null)}
         />
