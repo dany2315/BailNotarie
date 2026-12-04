@@ -4,7 +4,8 @@ import { guardAction } from "@/lib/utils/action-error";
 import { prisma } from "@/lib/prisma";
 import { requireAuth, requireRole } from "@/lib/auth-helpers";
 import { revalidatePath } from "next/cache";
-import { BailAuditEventType, NotificationType, Role } from "@prisma/client";
+import { BailAuditEventType, BailStatus, NotificationType, Role } from "@prisma/client";
+import { changeBailStatus, statusConflictMessage } from "@/lib/bail/change-status";
 import { createNotificationForAllUsers } from "@/lib/utils/notifications";
 import { z } from "zod";
 import { resendSendEmail } from "@/lib/resend-rate-limited";
@@ -1178,6 +1179,8 @@ export async function getNotaireRequestsByDossier(dossierId: string) {
 const updateBailStatusSchema = z.object({
   bailId: z.string().min(1, "Le bail est requis"),
   status: z.enum(["READY_FOR_NOTARY", "CLIENT_CONTACTED", "PROVISION_RECEIVED", "SIGNED", "DESISTE", "CLASSE_SANS_SUITE"]),
+  /** Statut affiché sur l'écran du notaire : un dossier changé entre-temps n'est pas écrasé. */
+  from: z.nativeEnum(BailStatus).optional(),
 });
 
 export async function updateBailStatusByNotaire(data: unknown) {
@@ -1207,21 +1210,14 @@ export async function updateBailStatusByNotaire(data: unknown) {
     if (!review || !review.done) return { success: false as const, error: review?.reason ?? "Vérification du dossier à terminer" };
   }
 
-  const before = await prisma.bail.findUnique({ where: { id: validated.bailId }, select: { status: true } });
-  const bail = await prisma.bail.update({
-    where: { id: validated.bailId },
-    data: { status: validated.status },
-  });
-  // Historique du dossier : qui a fait avancer le dossier, et de quel statut à quel statut.
-  if (before && before.status !== bail.status) {
-    await createBailAuditLog({
-      bailId: bail.id,
-      eventType: BailAuditEventType.STATUS_CHANGED,
-      actorId: user.id,
-      actorName: getActorName(user),
-      fromStatus: before.status,
-      toStatus: bail.status,
-    });
+  // Historique du dossier : qui a fait avancer le dossier, et de quel statut à quel statut ; une seule ligne,
+  // même si le bouton est pressé deux fois.
+  const change = await changeBailStatus({ bailId: validated.bailId, from: validated.from, to: validated.status, actor: user });
+  if (change.outcome === "missing") return { success: false as const, error: "Dossier introuvable" };
+  if (change.outcome === "conflict") return { success: false as const, error: statusConflictMessage(change.current) };
+  if (change.outcome === "changed") {
+    const bail = await prisma.bail.findUniqueOrThrow({ where: { id: validated.bailId }, select: { id: true, propertyId: true } });
+    const before = { status: change.from };
     // L'équipe suit le dossier chez le notaire : chaque étape qu'il fait (clients contactés, provision reçue,
     // signé, arrêt ou retour en arrière) arrive dans ses notifications, avec l'e-mail habituel.
     if (user.role === Role.NOTAIRE) {
@@ -1231,7 +1227,7 @@ export async function updateBailStatusByNotaire(data: unknown) {
         notaireName: getActorName(user),
         propertyLabel: property?.label || property?.fullAddress || null,
         oldStatus: before.status,
-        newStatus: bail.status,
+        newStatus: change.to,
       }).catch((error) => console.error("[notaires] notification étape notaire", error));
     }
   }
@@ -1239,5 +1235,5 @@ export async function updateBailStatusByNotaire(data: unknown) {
   revalidatePath("/notaire");
   revalidatePath("/notaire/dossiers");
 
-  return { success: true, status: bail.status };
+  return { success: true, status: validated.status };
 }

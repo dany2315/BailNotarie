@@ -1,5 +1,5 @@
 import { isBailPaidById } from "@/lib/payments/paid-check";
-import { createBailAuditLog } from "@/lib/actions/bail-audit-log";
+import { changeBailStatus } from "@/lib/bail/change-status";
 import { prisma } from "@/lib/prisma";
 import { 
   ClientType, 
@@ -678,19 +678,9 @@ async function checkAndUpdateBailStatus(bail: any): Promise<void> {
       (await isBailPaidById(bail.id))
     ) {
       const oldStatus = bail.status;
-      // Passage conditionnel : si un autre recalcul l'a déjà fait, l'historique ne reçoit pas une seconde ligne.
-      const moved = await prisma.bail.updateMany({
-        where: { id: bail.id, status: oldStatus },
-        data: { status: BailStatus.READY_FOR_NOTARY }
-      });
-      if (moved.count === 0) return;
-      // Historique du dossier : le passage automatique (tout est vérifié et payé) y figure aussi.
-      await createBailAuditLog({
-        bailId: bail.id,
-        eventType: BailAuditEventType.STATUS_CHANGED,
-        fromStatus: oldStatus,
-        toStatus: BailStatus.READY_FOR_NOTARY,
-      });
+      // Une seule ligne d'historique, même si deux recalculs arrivent en même temps (auteur : « BailNotarie »).
+      const change = await changeBailStatus({ bailId: bail.id, from: oldStatus, to: BailStatus.READY_FOR_NOTARY });
+      if (change.outcome !== "changed") return;
 
       // Notification pour le changement de statut du bail
       await createNotificationForAllUsers(
@@ -710,19 +700,9 @@ async function checkAndUpdateBailStatus(bail: any): Promise<void> {
   // Si tous sont PENDING_CHECK et le bail est en DRAFT → passer à PENDING_VALIDATION
   if (ownerPendingCheck && tenantPendingCheck && propertyPendingCheck && (bail.status === BailStatus.AWAITING_TENANT_FORM || bail.status === BailStatus.DRAFT)) {
     const oldStatus = bail.status;
-    // Passage conditionnel : si un autre recalcul l'a déjà fait, l'historique ne reçoit pas une seconde ligne.
-    const moved = await prisma.bail.updateMany({
-      where: { id: bail.id, status: oldStatus },
-      data: { status: BailStatus.PENDING_VALIDATION }
-    });
-    if (moved.count === 0) return;
-    // Historique du dossier : le passage automatique (tout est envoyé, à vérifier) y figure aussi.
-    await createBailAuditLog({
-      bailId: bail.id,
-      eventType: BailAuditEventType.STATUS_CHANGED,
-      fromStatus: oldStatus,
-      toStatus: BailStatus.PENDING_VALIDATION,
-    });
+    // Une seule ligne d'historique, même si deux recalculs arrivent en même temps (auteur : « BailNotarie »).
+    const change = await changeBailStatus({ bailId: bail.id, from: oldStatus, to: BailStatus.PENDING_VALIDATION });
+    if (change.outcome !== "changed") return;
 
     // Notification pour le changement de statut du bail
     await createNotificationForAllUsers(

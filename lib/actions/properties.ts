@@ -7,7 +7,6 @@ import { createPropertySchema, updatePropertySchema } from "@/lib/zod/property";
 import { revalidatePath } from "next/cache";
 import { Decimal } from "@prisma/client/runtime/library";
 import { PropertyStatus, CompletionStatus, NotificationType, Role, ProfilType, DocumentKind, BailAuditEventType, BailStatus } from "@prisma/client";
-import { createBailAuditLog } from "@/lib/actions/bail-audit-log";
 import { updatePropertyCompletionStatus as calculateAndUpdatePropertyStatus } from "@/lib/utils/completion-status";
 import { createNotificationForAllUsers } from "@/lib/utils/notifications";
 import { DeletionBlockedError, createDeletionError } from "@/lib/types/deletion-errors";
@@ -15,6 +14,7 @@ import { updatePropertyZoneStatus } from "@/lib/services/zone-tendue";
 import { ensurePropertyGeocoded } from "@/lib/geocode";
 import { INSTALLATION_PATHS, installationsFromForm } from "@/lib/utils/installations";
 import { SENT_DOCUMENTS } from "@/lib/complements/sent";
+import { changeBailStatus } from "@/lib/bail/change-status";
 
 /**
  * Fonction helper récursive pour sérialiser les Decimal de Prisma
@@ -613,37 +613,14 @@ export async function updatePropertyCompletionStatus(data: {
     // Un dossier non payé ne passe pas tout seul à « prêt pour notaire » (règle commune « payé »).
     if (allCompleted && (bail.status === "DRAFT" || bail.status === "AWAITING_TENANT_FORM" || bail.status === "PENDING_VALIDATION")) {
       if (await isBailPaidById(bail.id)) {
-        // Passage conditionnel : si un autre recalcul l'a déjà fait, l'historique ne reçoit pas une seconde ligne.
-        const moved = await prisma.bail.updateMany({
-          where: { id: bail.id, status: bail.status },
-          data: { status: "READY_FOR_NOTARY" }
-        });
-        if (moved.count === 0) continue;
-        // Historique du dossier : comme pour la validation d'une fiche client, le passage y figure.
-        await createBailAuditLog({
-          bailId: bail.id,
-          eventType: BailAuditEventType.STATUS_CHANGED,
-          actorId: user.id,
-          actorName: user.name || user.email || "BailNotarie",
-          fromStatus: bail.status,
-          toStatus: BailStatus.READY_FOR_NOTARY,
-        });
+        // Une seule ligne d'historique, au nom de la personne qui valide, même en cas de recalcul simultané.
+        const change = await changeBailStatus({ bailId: bail.id, from: bail.status, to: BailStatus.READY_FOR_NOTARY, actor: user });
+        if (change.outcome !== "changed") continue;
       }
     } else if (allPendingCheck && (bail.status === "DRAFT" || bail.status === "AWAITING_TENANT_FORM")) {
-      // Passage conditionnel : si un autre recalcul l'a déjà fait, l'historique ne reçoit pas une seconde ligne.
-      const moved = await prisma.bail.updateMany({
-        where: { id: bail.id, status: bail.status },
-        data: { status: "PENDING_VALIDATION" }
-      });
-      if (moved.count === 0) continue;
-      await createBailAuditLog({
-        bailId: bail.id,
-        eventType: BailAuditEventType.STATUS_CHANGED,
-        actorId: user.id,
-        actorName: user.name || user.email || "BailNotarie",
-        fromStatus: bail.status,
-        toStatus: BailStatus.PENDING_VALIDATION,
-      });
+      // Une seule ligne d'historique, au nom de la personne qui valide, même en cas de recalcul simultané.
+      const change = await changeBailStatus({ bailId: bail.id, from: bail.status, to: BailStatus.PENDING_VALIDATION, actor: user });
+      if (change.outcome !== "changed") continue;
     }
   }
 
