@@ -89,10 +89,6 @@ export function PropertyBailsViewer({ properties }: PropertyBailsViewerProps) {
     return labels[type] || type.replace(/_/g, " ");
   };
 
-  const getBailFamilyLabel = (family: string) => {
-    return getBailFamilyLabel(family);
-  };
-
   const getPartyName = (party: Party) => {
     if (party.type === ClientType.PERSONNE_PHYSIQUE) {
       const primaryPerson = party.persons?.find((p: any) => p.isPrimary) || party.persons?.[0];
