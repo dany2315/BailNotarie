@@ -165,8 +165,9 @@ export default async function ClientDetailPage({ params }: { params: Promise<{ i
             ) : (
               <StateChip tone="ok">Rien ne manque</StateChip>
             )}
-            {/* Propriétaire au formulaire pas envoyé : relancé ou non, dès l'ouverture de la fiche. */}
-            {ownerStart && (
+            {/* Propriétaire sans dossier, au formulaire pas envoyé : relancé ou non, dès l'ouverture de la fiche.
+                Dès qu'un dossier existe, la fiche dossier prend le relais. */}
+            {ownerStart && !ownerStart.hasDossier && bails.length === 0 && (
               <a href="#relance" className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 {ownerStart.sentCount > 0 && ownerStart.lastSentAt ? (
                   <StateChip tone="neutral" className="gap-1.5 bg-green-100 text-green-900">

@@ -32,6 +32,8 @@ export type OwnerStartReminder = {
   address: string;
   /** Rien de rempli (OWNER_START) ou formulaire commencé (OWNER_FORM) : l'e-mail n'est pas le même. */
   reason: "OWNER_START" | "OWNER_FORM";
+  /** Un dossier (bail) existe déjà, créé par le formulaire en cours. */
+  hasDossier: boolean;
   /** Où en est la personne, dans l'ordre du formulaire. */
   steps: Array<{ label: string; done: boolean }>;
   /** Date à laquelle la personne a saisi son code (création de sa fiche). */
@@ -107,6 +109,7 @@ export async function getOwnerStartReminder(clientId: string): Promise<OwnerStar
     name: data.name,
     address: data.address,
     reason: data.reason,
+    hasDossier: !!data.intake.bailId,
     steps: data.steps,
     startedAt: data.client.createdAt.toISOString(),
     sentCount: data.intake.formEmailCount,
