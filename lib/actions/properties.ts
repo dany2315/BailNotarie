@@ -6,7 +6,8 @@ import { requireAuth, requireProprietaireAuth, requireStaff, requireClientAccess
 import { createPropertySchema, updatePropertySchema } from "@/lib/zod/property";
 import { revalidatePath } from "next/cache";
 import { Decimal } from "@prisma/client/runtime/library";
-import { PropertyStatus, CompletionStatus, NotificationType, Role, ProfilType, DocumentKind } from "@prisma/client";
+import { PropertyStatus, CompletionStatus, NotificationType, Role, ProfilType, DocumentKind, BailAuditEventType, BailStatus } from "@prisma/client";
+import { createBailAuditLog } from "@/lib/actions/bail-audit-log";
 import { updatePropertyCompletionStatus as calculateAndUpdatePropertyStatus } from "@/lib/utils/completion-status";
 import { createNotificationForAllUsers } from "@/lib/utils/notifications";
 import { DeletionBlockedError, createDeletionError } from "@/lib/types/deletion-errors";
@@ -616,11 +617,28 @@ export async function updatePropertyCompletionStatus(data: {
           where: { id: bail.id },
           data: { status: "READY_FOR_NOTARY" }
         });
+        // Historique du dossier : comme pour la validation d'une fiche client, le passage y figure.
+        await createBailAuditLog({
+          bailId: bail.id,
+          eventType: BailAuditEventType.STATUS_CHANGED,
+          actorId: user.id,
+          actorName: user.name || user.email || "BailNotarie",
+          fromStatus: bail.status,
+          toStatus: BailStatus.READY_FOR_NOTARY,
+        });
       }
     } else if (allPendingCheck && (bail.status === "DRAFT" || bail.status === "AWAITING_TENANT_FORM")) {
       await prisma.bail.update({
         where: { id: bail.id },
         data: { status: "PENDING_VALIDATION" }
+      });
+      await createBailAuditLog({
+        bailId: bail.id,
+        eventType: BailAuditEventType.STATUS_CHANGED,
+        actorId: user.id,
+        actorName: user.name || user.email || "BailNotarie",
+        fromStatus: bail.status,
+        toStatus: BailStatus.PENDING_VALIDATION,
       });
     }
   }

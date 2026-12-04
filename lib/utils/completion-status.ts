@@ -1,4 +1,5 @@
 import { isBailPaidById } from "@/lib/payments/paid-check";
+import { createBailAuditLog } from "@/lib/actions/bail-audit-log";
 import { prisma } from "@/lib/prisma";
 import { 
   ClientType, 
@@ -8,7 +9,8 @@ import {
   CompletionStatus,
   DocumentKind,
   NotificationType,
-  BailStatus
+  BailStatus,
+  BailAuditEventType
 } from "@prisma/client";
 import { createNotificationForAllUsers } from "@/lib/utils/notifications";
 import { getMaritalDocumentKind, getRequiredClientFields, getRequiredPropertyFields, MARITAL_DOCUMENT_KINDS } from "./required-fields";
@@ -680,6 +682,13 @@ async function checkAndUpdateBailStatus(bail: any): Promise<void> {
         where: { id: bail.id },
         data: { status: BailStatus.READY_FOR_NOTARY }
       });
+      // Historique du dossier : le passage automatique (tout est vérifié et payé) y figure aussi.
+      await createBailAuditLog({
+        bailId: bail.id,
+        eventType: BailAuditEventType.STATUS_CHANGED,
+        fromStatus: oldStatus,
+        toStatus: BailStatus.READY_FOR_NOTARY,
+      });
 
       // Notification pour le changement de statut du bail
       await createNotificationForAllUsers(
@@ -702,6 +711,13 @@ async function checkAndUpdateBailStatus(bail: any): Promise<void> {
     await prisma.bail.update({
       where: { id: bail.id },
       data: { status: BailStatus.PENDING_VALIDATION }
+    });
+    // Historique du dossier : le passage automatique (tout est envoyé, à vérifier) y figure aussi.
+    await createBailAuditLog({
+      bailId: bail.id,
+      eventType: BailAuditEventType.STATUS_CHANGED,
+      fromStatus: oldStatus,
+      toStatus: BailStatus.PENDING_VALIDATION,
     });
 
     // Notification pour le changement de statut du bail
