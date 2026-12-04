@@ -3,6 +3,7 @@
 import { prisma } from "@/lib/prisma";
 import { NotificationType, ProfilType, Role } from "@prisma/client";
 import { triggerNotificationEmail } from "@/lib/inngest/helpers";
+import { notaireStepMessage } from "@/lib/utils/notaire-step-notification";
 import type { NotificationEmailDetails } from "@/emails/mail-notification";
 
 /**
@@ -65,7 +66,7 @@ function getNotificationMessageText(
     case "BAIL_DELETED":
       return "Bail supprimé";
     case "BAIL_STATUS_CHANGED":
-      return `Statut du bail changé: ${meta.oldStatus} → ${meta.newStatus}`;
+      return notaireStepMessage(meta) ?? `Statut du bail changé: ${meta.oldStatus} → ${meta.newStatus}`;
     case "INTAKE_SUBMITTED":
       // Court : qui a envoyé son formulaire, sur quel dossier.
       return meta.clientName

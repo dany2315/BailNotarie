@@ -4,7 +4,8 @@ import { guardAction } from "@/lib/utils/action-error";
 import { prisma } from "@/lib/prisma";
 import { requireAuth, requireRole } from "@/lib/auth-helpers";
 import { revalidatePath } from "next/cache";
-import { BailAuditEventType, Role } from "@prisma/client";
+import { BailAuditEventType, NotificationType, Role } from "@prisma/client";
+import { createNotificationForAllUsers } from "@/lib/utils/notifications";
 import { z } from "zod";
 import { resendSendEmail } from "@/lib/resend-rate-limited";
 import MailNotaireAssignment from "@/emails/mail-notaire-assignment";
@@ -270,7 +271,7 @@ async function assignDossierToNotaireUnguarded(data: unknown) {
     await resendSendEmail({
       from: "BailNotarie – Équipe <contact@bailnotarie.fr>",
       to: notaire.email,
-      subject: `Nouveau dossier : ${[bailTypeLabel, propertyAddress || clientName].filter(Boolean).join(", ")}`,
+      subject: `${documentsVerified ? "Nouveau dossier complet" : "Nouveau dossier"} : ${[bailTypeLabel, propertyAddress || clientName].filter(Boolean).join(", ")}`,
       react: MailNotaireAssignment({
         userName: notaire.name,
         clientName,
@@ -1221,6 +1222,18 @@ export async function updateBailStatusByNotaire(data: unknown) {
       fromStatus: before.status,
       toStatus: bail.status,
     });
+    // L'équipe suit le dossier chez le notaire : chaque étape qu'il fait (clients contactés, provision reçue,
+    // signé, arrêt ou retour en arrière) arrive dans ses notifications, avec l'e-mail habituel.
+    if (user.role === Role.NOTAIRE) {
+      const property = await prisma.property.findUnique({ where: { id: bail.propertyId }, select: { label: true, fullAddress: true } });
+      await createNotificationForAllUsers(NotificationType.BAIL_STATUS_CHANGED, "BAIL", bail.id, user.id, {
+        byNotaire: true,
+        notaireName: getActorName(user),
+        propertyLabel: property?.label || property?.fullAddress || null,
+        oldStatus: before.status,
+        newStatus: bail.status,
+      }).catch((error) => console.error("[notaires] notification étape notaire", error));
+    }
   }
 
   revalidatePath("/notaire");

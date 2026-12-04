@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CheckCircle2 } from "lucide-react";
+import { notaireStepMessage } from "@/lib/utils/notaire-step-notification";
 import { BailStatus } from "@prisma/client";
 
 interface Notification {
@@ -62,6 +63,8 @@ function getNotificationMessage(notification: Notification): string {
     case "BAIL_DELETED":
       return "Bail supprimé";
       case "BAIL_STATUS_CHANGED": {
+        const byNotaire = notaireStepMessage(metadata);
+        if (byNotaire) return byNotaire;
         if (metadata.oldStatus === BailStatus.DRAFT && metadata.newStatus === BailStatus.PENDING_VALIDATION) {
           return "Bail en attente de validation par bailnotarie";
         }
