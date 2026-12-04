@@ -34,9 +34,11 @@ export function SendToNotaryButton({
   bailId,
   assignedNotaireName,
   disabledReason,
-  label = "Valider et envoyer au notaire",
+  label,
   hideReason = false,
 }: SendToNotaryButtonProps) {
+  // Même nom partout : « Transférer à un notaire » s'il reste à le choisir, « Transmettre au notaire » sinon.
+  const actionLabel = label ?? (assignedNotaireName ? "Transmettre au notaire" : "Transférer à un notaire");
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
   const [notaires, setNotaires] = React.useState<Array<{ id: string; name: string | null; email: string; count: number }> | null>(null);
@@ -67,7 +69,7 @@ export function SendToNotaryButton({
     const result = await validateAndSendToNotary({ bailId, notaireId: notaireId || null, notes: notes || null });
     setSubmitting(false);
     if (result.success) {
-      toast.success("Dossier validé et envoyé au notaire");
+      toast.success("Dossier validé et transmis au notaire");
       setOpen(false);
       router.refresh();
     } else {
@@ -78,14 +80,14 @@ export function SendToNotaryButton({
   return (
     <div className="flex flex-col items-stretch gap-1 sm:items-end">
       <Button onClick={() => setOpen(true)} disabled={!!disabledReason} className="h-11 w-full gap-2 px-5 disabled:bg-slate-400 disabled:text-white disabled:opacity-100 sm:w-auto" title={disabledReason || undefined}>
-        {label}
+        {actionLabel}
       </Button>
       {disabledReason && !hideReason && <span className="max-w-xs text-xs text-muted-foreground sm:text-right">{disabledReason}</span>}
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Valider et envoyer au notaire</DialogTitle>
+            <DialogTitle>{actionLabel}</DialogTitle>
             <DialogDescription>
               Le dossier passe « Prêt pour notaire ». Propriétaire, locataire et bien sont marqués vérifiés : les
               clients et le notaire reçoivent un e-mail.
@@ -132,7 +134,7 @@ export function SendToNotaryButton({
             </Button>
             <Button onClick={submit} disabled={submitting || (!assignedNotaireName && !notaireId)}>
               {submitting && <Loader2 className="size-4 animate-spin" />}
-              Valider et envoyer
+              {assignedNotaireName ? "Valider et transmettre" : "Valider et transférer"}
             </Button>
           </DialogFooter>
         </DialogContent>

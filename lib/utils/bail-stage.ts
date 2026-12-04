@@ -132,7 +132,7 @@ export function getNextAction({ status, hasTenant, hasNotaire, pendingNotaireReq
     case "PENDING_VALIDATION":
       return { label: "Vérifier le dossier", actor: "nous", primary: true };
     case "READY_FOR_NOTARY":
-      if (!hasNotaire) return { label: "Assigner un notaire", actor: "nous", primary: true };
+      if (!hasNotaire) return { label: "Transférer à un notaire", actor: "nous", primary: true };
       return pendingNotaireRequests > 0
         ? { label: "Demande du notaire en attente", actor: "client", primary: false }
         : { label: "Suivre chez le notaire", actor: "notaire", primary: false };

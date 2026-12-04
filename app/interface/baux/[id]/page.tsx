@@ -360,6 +360,9 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
     lease.status === BailStatus.AWAITING_TENANT_FORM ||
     lease.status === BailStatus.PENDING_VALIDATION ||
     (lease.status === BailStatus.READY_FOR_NOTARY && !followUp.notaire);
+  // Un seul nom pour l'envoi, où qu'il soit proposé : « Transférer à un notaire » quand il reste à le choisir,
+  // « Transmettre au notaire » quand il est déjà choisi (assigné avant la fin de la vérification).
+  const sendLabel = followUp.notaire ? "Transmettre au notaire" : "Transférer à un notaire";
 
   // Contrôles automatiques réellement en place.
   // Bail commercial : pas de plafond légal du dépôt de garantie
@@ -1918,7 +1921,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
                 bailId={lease.id}
                 assignedNotaireName={followUp.notaire?.name}
                 disabledReason={sendDisabledReason}
-                label={lease.status === BailStatus.READY_FOR_NOTARY ? "Assigner un notaire" : "Envoyer au notaire"}
+                label={sendLabel}
                 hideReason
               />
             )}
@@ -2002,11 +2005,8 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
                   {overall.verified} / {overall.total}
                 </span>
               </div>
-              {/* Le bouton est sur la ligne « Vérifier le dossier » ; ici seulement quand il n'y a plus rien à vérifier
-                  (le parcours mène encore à la transmission ou à la notification du notaire). */}
-              {!teamFrozen && !todoRows.some((row) => row.key === "verification" || row.key === "demander") && (
-                <StartReviewButton started={reviewStarted} className="h-10 w-full sm:h-9 sm:w-auto" />
-              )}
+              {/* « Commencer / Continuer la vérification » est sur la ligne « Vérifier le dossier », et seulement là :
+                  quand tout est vérifié, il n'y a plus rien à continuer (la transmission est le bouton du haut). */}
             </div>
             <div className="h-2 overflow-hidden rounded-full bg-muted">
               <div className="h-full rounded-full bg-primary" style={{ width: `${progress}%` }} />
@@ -2096,23 +2096,26 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
                           />
                         </div>
                       ) : undefined,
-                    // Notaire déjà assigné : on ne transmet plus, on le prévient (e-mail avec tout le dossier, relu avant l'envoi).
-                    sendButton: followUp.notaire ? (
-                      <NotifyNotaireButton bailId={lease.id} notaireName={followUp.notaire.name} />
-                    ) : canSend ? (
+                    // Pas encore transmis (notaire choisi ou non) : on transmet, et le notaire reçoit « Nouveau dossier ».
+                    // Déjà transmis : on le prévient d'un changement (e-mail avec tout le dossier, relu avant l'envoi).
+                    sendButton: canSend ? (
                       <SendToNotaryButton
                         bailId={lease.id}
-                        assignedNotaireName={null}
+                        assignedNotaireName={followUp.notaire?.name ?? null}
                         disabledReason={sendDisabledReason}
-                        label={lease.status === BailStatus.READY_FOR_NOTARY ? "Assigner un notaire" : "Envoyer au notaire"}
+                        label={sendLabel}
                       />
+                    ) : followUp.notaire ? (
+                      <NotifyNotaireButton bailId={lease.id} notaireName={followUp.notaire.name} />
                     ) : undefined,
-                    finish: followUp.notaire
-                      ? {
-                          title: `Notifier ${followUp.notaire.name ? `Maître ${followUp.notaire.name}` : "le notaire"}`,
-                          hint: "Un e-mail court : où en est le dossier, avec le bien, le propriétaire et le locataire. Vous le relisez avant l'envoi.",
-                        }
-                      : undefined,
+                    finish: canSend
+                      ? { title: sendLabel, hint: "Le bouton s'active quand tout est vérifié et qu'il ne manque rien." }
+                      : followUp.notaire
+                        ? {
+                            title: `Notifier ${followUp.notaire.name ? `Maître ${followUp.notaire.name}` : "le notaire"}`,
+                            hint: "Le dossier lui est déjà transmis. Un e-mail court s'il a changé : où en est le dossier, avec le bien, le propriétaire et le locataire. Vous le relisez avant l'envoi.",
+                          }
+                        : undefined,
                   }
             }
             diagnostics={

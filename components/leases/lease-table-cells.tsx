@@ -402,7 +402,7 @@ const ACTION_VERBS: Record<string, string> = {
   "Ajouter le locataire": "Ajouter",
   "Envoyer le formulaire au locataire": "Envoyer",
   "Vérifier le dossier": "Vérifier",
-  "Assigner un notaire": "Assigner",
+  "Transférer à un notaire": "Transférer",
 };
 
 /** Bouton d'action de la ligne (ouvre le dossier) et menu « … » des autres actions. */
