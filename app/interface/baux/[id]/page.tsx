@@ -8,7 +8,7 @@ import { getDocuments } from "@/lib/actions/documents";
 import { getBailFollowUp, type IntakeTracking } from "@/lib/actions/admin-bail";
 import { InternalNotes } from "@/components/comments/internal-notes";
 import { TenantCreateButton } from "@/components/leases/tenant-create-button";
-import { BailAuditTimeline } from "@/components/leases/bail-audit-timeline";
+import { BailHistorySection } from "@/components/leases/bail-history";
 import { BailMoreMenu } from "@/components/leases/bail-more-menu";
 import { SendToNotaryButton } from "@/components/leases/send-to-notary-dialog";
 import { ReminderSummary } from "@/components/reminders/remind-button";
@@ -2481,10 +2481,13 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
             </details>
           )}
 
+          {/* Tout ce qui s'est passé sur le dossier : étapes, demandes, relances. */}
+          <BailHistorySection bailId={lease.id} />
+
           <details className="group overflow-hidden rounded-xl border bg-card">
             <summary className="flex min-h-14 cursor-pointer list-none flex-wrap items-center justify-between gap-x-3 gap-y-1 px-5 py-3 text-[15px] font-semibold">
-              Historique et détails techniques
-              <span className="text-[13px] font-medium text-muted-foreground group-open:hidden">Paiement, journal, référence</span>
+              Détails techniques
+              <span className="text-[13px] font-medium text-muted-foreground group-open:hidden">Paiement, référence</span>
               <span className="hidden text-[13px] font-medium text-muted-foreground group-open:inline">Masquer</span>
             </summary>
             <div className="flex flex-col gap-5 px-5 pb-5">
@@ -2567,10 +2570,6 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
           </CheckSection>
 
               )}
-              <div className="flex flex-col gap-3">
-                <h3 className="text-sm font-semibold">Historique</h3>
-                <BailAuditTimeline bailId={lease.id} bare />
-              </div>
             </div>
           </details>
         </div>
