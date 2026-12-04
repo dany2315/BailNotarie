@@ -2,7 +2,8 @@
 
 import { prisma } from "@/lib/prisma";
 import { randomBytes } from "crypto";
-import { ClientType, ProfilType, BailType, BailFamille, BailStatus, PropertyStatus, NotificationType } from "@prisma/client";
+import { ClientType, ProfilType, BailType, BailFamille, BailStatus, PropertyStatus, NotificationType, Role } from "@prisma/client";
+import { getCurrentUser } from "@/lib/auth-helpers";
 import { triggerOwnerFormEmail } from "@/lib/inngest/helpers";
 import { createNotificationForAllUsers } from "@/lib/utils/notifications";
 import { createUserForClient } from "@/lib/utils/user-creation";
@@ -22,6 +23,76 @@ const startTenantSchema = z.object({
 
 export type StartOwnerInput = z.infer<typeof startOwnerSchema>;
 export type StartTenantInput = z.infer<typeof startTenantSchema>;
+
+/**
+ * Après le code reçu par e-mail : la personne est connectée, sa fiche propriétaire est créée maintenant (jamais
+ * avant), avec son formulaire, et l'équipe est prévenue. Sans effet si la fiche existe déjà.
+ */
+export async function openOwnerFileAfterOtp(data?: { bailFamily?: BailFamille | null }) {
+  const session = await getCurrentUser();
+  if (!session) return { success: false as const, error: "Session expirée : saisissez à nouveau votre adresse e-mail." };
+  const user = await prisma.user.findUnique({ where: { id: session.id }, select: { id: true, email: true, role: true, clientId: true } });
+  if (!user || user.role !== Role.UTILISATEUR) return { success: false as const, error: "Accès réservé aux propriétaires." };
+  if (user.clientId) return { success: true as const, existing: true as const };
+
+  const email = user.email.toLowerCase().trim();
+  const bailFamily = data?.bailFamily === BailFamille.COMMERCIAL || data?.bailFamily === BailFamille.HABITATION ? data.bailFamily : null;
+
+  // Fiche créée entre-temps par l'équipe avec la même adresse : on la rattache au compte.
+  const known =
+    (await prisma.person.findUnique({ where: { email }, select: { client: { select: { id: true, profilType: true } } } }))?.client ||
+    (await prisma.entreprise.findUnique({ where: { email }, select: { client: { select: { id: true, profilType: true } } } }))?.client ||
+    null;
+  if (known) {
+    if (known.profilType === ProfilType.LOCATAIRE) {
+      return { success: false as const, error: "Cet e-mail correspond à un compte existant. Veuillez nous contacter pour plus d'informations." };
+    }
+    await prisma.user.update({ where: { id: user.id }, data: { clientId: known.id } });
+    return { success: true as const, existing: true as const };
+  }
+
+  let created: { clientId: string; token: string };
+  try {
+    created = await prisma.$transaction(async (tx) => {
+      const client = await tx.client.create({
+        data: {
+          type: ClientType.PERSONNE_PHYSIQUE,
+          profilType: ProfilType.PROPRIETAIRE,
+          persons: { create: { email, isPrimary: true } },
+        },
+      });
+      await tx.user.update({ where: { id: user.id }, data: { clientId: client.id, emailVerified: true } });
+      const intakeLink = await tx.intakeLink.create({
+        data: {
+          token: randomBytes(32).toString("hex"),
+          target: "OWNER",
+          clientId: client.id,
+          status: "PENDING",
+          bailFamilyPreference: bailFamily,
+        },
+      });
+      return { clientId: client.id, token: intakeLink.token };
+    });
+  } catch (error: any) {
+    // Double appel (deux onglets) : la première ouverture a créé la fiche.
+    if (error?.code === "P2002") return { success: true as const, existing: true as const };
+    throw error;
+  }
+
+  try {
+    await createNotificationForAllUsers(
+      NotificationType.CLIENT_CREATED_FROM_LANDING_PAGE,
+      "CLIENT",
+      created.clientId,
+      null,
+      { createdByForm: true, profileType: ProfilType.PROPRIETAIRE }
+    );
+  } catch (error) {
+    console.error("Erreur lors de la création de la notification admin landing page:", error);
+  }
+
+  return { success: true as const, existing: false as const, token: created.token };
+}
 
 // Créer un intakeLink pour un propriétaire depuis la landing page
 // Retourne isExistingClient pour savoir où rediriger après vérification OTP
@@ -59,60 +130,23 @@ export async function startAsOwner(data: StartOwnerInput) {
     };
   }
 
-  // Si le client n'existe pas, le créer avec une Person
+  // Adresse inconnue : aucune fiche client n'est créée tant que le code reçu par e-mail n'est pas saisi.
+  // Seul le compte de connexion existe (invisible dans l'interface), pour que le code puisse partir ;
+  // la fiche, le formulaire et la notification à l'équipe viennent après le code (openOwnerFileAfterOtp).
   if (!isExistingClient) {
-    client = await prisma.client.create({
-      data: {
-        type: ClientType.PERSONNE_PHYSIQUE,
-        profilType: ProfilType.PROPRIETAIRE,
-        persons: {
-          create: {
-            email: email,
-            isPrimary: true,
-          },
-        },
-      },
-    });
-
-    // Créer automatiquement un User pour ce client (nécessaire pour l'OTP Better Auth)
-    try {
-      await createUserForClient(client.id);
-    } catch (error) {
-      console.error("Erreur lors de la création du User pour le client:", error);
-      // On continue même si la création du User échoue
+    const existingUser = await prisma.user.findUnique({ where: { email }, select: { id: true } });
+    if (!existingUser) {
+      try {
+        await prisma.user.create({
+          data: { email, role: Role.UTILISATEUR, emailVerified: false },
+        });
+      } catch (error: any) {
+        // Deux envois simultanés : le compte vient d'être créé, rien d'autre à faire.
+        if (error?.code !== "P2002") throw error;
+      }
     }
-
-    // Déclencher la notification ici pour éviter toute dépendance fragile
-    // à la session OTP côté client selon l'environnement.
-    try {
-      await createNotificationForAllUsers(
-        NotificationType.CLIENT_CREATED_FROM_LANDING_PAGE,
-        "CLIENT",
-        client.id,
-        null,
-        { createdByForm: true, profileType: ProfilType.PROPRIETAIRE }
-      );
-    } catch (error) {
-      console.error("Erreur lors de la création de la notification admin landing page:", error);
-      // On continue même si la notification échoue
-    }
-
-    const token = randomBytes(32).toString("hex");
-    const intakeLink = await prisma.intakeLink.create({
-      data: {
-        token,
-        target: "OWNER",
-        clientId: client?.id,
-        status: "PENDING",
-        bailFamilyPreference: validated.bailFamily ?? null,
-      },
-    });
-
-
-
-    // L'email OTP sera envoyé côté client via Better Auth
-    console.log(`[startAsOwner] Nouveau client créé, isExistingClient=false`);
-    return { success: true, token: intakeLink.token, isExistingClient: false };
+    console.log(`[startAsOwner] Nouvelle adresse : compte de connexion prêt, fiche créée après le code`);
+    return { success: true, token: undefined, isExistingClient: false };
   } else {
     // Client existant : s'assurer qu'un User existe pour l'OTP
     try {
@@ -177,50 +211,6 @@ export async function startAsOwner(data: StartOwnerInput) {
       isExistingClient: true,
     };
   }  
-}
-
-// Créer les intakeLinks pour un locataire et envoyer un email au propriétaire
-export async function notifyAdminsForNewOwnerFromLanding(data: { token: string }) {
-  const token = data.token?.trim();
-
-  if (!token) {
-    return { success: false, notified: false, reason: "missing-token" as const };
-  }
-
-  const intakeLink = await prisma.intakeLink.findUnique({
-    where: { token },
-    select: {
-      target: true,
-      clientId: true,
-    },
-  });
-
-  if (!intakeLink || intakeLink.target !== "OWNER" || !intakeLink.clientId) {
-    return { success: false, notified: false, reason: "invalid-intake-link" as const };
-  }
-
-  const existingNotification = await prisma.notification.findFirst({
-    where: {
-      type: NotificationType.CLIENT_CREATED_FROM_LANDING_PAGE,
-      targetType: "CLIENT",
-      targetId: intakeLink.clientId,
-    },
-    select: { id: true },
-  });
-
-  if (existingNotification) {
-    return { success: true, notified: false, reason: "already-notified" as const };
-  }
-
-  await createNotificationForAllUsers(
-    NotificationType.CLIENT_CREATED_FROM_LANDING_PAGE,
-    "CLIENT",
-    intakeLink.clientId,
-    null,
-    { createdByForm: true, profileType: ProfilType.PROPRIETAIRE }
-  );
-
-  return { success: true, notified: true };
 }
 
 // Créer les intakeLinks pour un locataire et envoyer un email au propriétaire

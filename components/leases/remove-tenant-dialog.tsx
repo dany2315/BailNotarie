@@ -105,7 +105,7 @@ export function RemoveTenantDialog({
             {notaireName && (
               <li>
                 <span className="font-medium">Notaire :</span> {notaireName} reste assigné. Une fois le nouveau locataire vérifié, renvoyez-lui
-                le dossier avec « Envoyer au notaire ».
+                le dossier avec « Transmettre au notaire ».
               </li>
             )}
             <li className="text-muted-foreground">Le paiement des frais de dossier, le bien et le loyer ne changent pas.</li>

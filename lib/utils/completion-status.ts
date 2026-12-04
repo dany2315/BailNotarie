@@ -1,4 +1,5 @@
 import { isBailPaidById } from "@/lib/payments/paid-check";
+import { changeBailStatus } from "@/lib/bail/change-status";
 import { prisma } from "@/lib/prisma";
 import { 
   ClientType, 
@@ -8,7 +9,8 @@ import {
   CompletionStatus,
   DocumentKind,
   NotificationType,
-  BailStatus
+  BailStatus,
+  BailAuditEventType
 } from "@prisma/client";
 import { createNotificationForAllUsers } from "@/lib/utils/notifications";
 import { getMaritalDocumentKind, getRequiredClientFields, getRequiredPropertyFields, MARITAL_DOCUMENT_KINDS } from "./required-fields";
@@ -676,10 +678,9 @@ async function checkAndUpdateBailStatus(bail: any): Promise<void> {
       (await isBailPaidById(bail.id))
     ) {
       const oldStatus = bail.status;
-      await prisma.bail.update({
-        where: { id: bail.id },
-        data: { status: BailStatus.READY_FOR_NOTARY }
-      });
+      // Une seule ligne d'historique, même si deux recalculs arrivent en même temps (auteur : « BailNotarie »).
+      const change = await changeBailStatus({ bailId: bail.id, from: oldStatus, to: BailStatus.READY_FOR_NOTARY });
+      if (change.outcome !== "changed") return;
 
       // Notification pour le changement de statut du bail
       await createNotificationForAllUsers(
@@ -699,10 +700,9 @@ async function checkAndUpdateBailStatus(bail: any): Promise<void> {
   // Si tous sont PENDING_CHECK et le bail est en DRAFT → passer à PENDING_VALIDATION
   if (ownerPendingCheck && tenantPendingCheck && propertyPendingCheck && (bail.status === BailStatus.AWAITING_TENANT_FORM || bail.status === BailStatus.DRAFT)) {
     const oldStatus = bail.status;
-    await prisma.bail.update({
-      where: { id: bail.id },
-      data: { status: BailStatus.PENDING_VALIDATION }
-    });
+    // Une seule ligne d'historique, même si deux recalculs arrivent en même temps (auteur : « BailNotarie »).
+    const change = await changeBailStatus({ bailId: bail.id, from: oldStatus, to: BailStatus.PENDING_VALIDATION });
+    if (change.outcome !== "changed") return;
 
     // Notification pour le changement de statut du bail
     await createNotificationForAllUsers(

@@ -69,9 +69,10 @@ export function NotaireStatusActions({
   const move = async (to: Status, done: string) => {
     setBusy(to);
     try {
-      const result = await updateBailStatusByNotaire({ bailId, status: to });
+      const result = await updateBailStatusByNotaire({ bailId, status: to, from: current });
       if (result && "success" in result && result.success === false) {
         toast.error("Pas encore possible", { description: result.error });
+        router.refresh();
         return;
       }
       toast.success(done);

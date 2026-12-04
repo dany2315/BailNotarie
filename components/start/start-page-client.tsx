@@ -10,7 +10,6 @@ import { LpNav } from "@/components/lp/lp-nav";
 import { Footer } from "@/components/footer";
 import { AuroraBackdrop, NoiseOverlay } from "@/components/lp/ui/lp-primitives";
 import { StartHeading } from "@/components/start/start-aside";
-import { notifyAdminsForNewOwnerFromLanding } from "@/lib/actions/start";
 import { takeStartHandoff, type StartHandoff } from "@/lib/start-handoff";
 
 type Step = "email-input" | "otp-verification";
@@ -68,35 +67,15 @@ export function StartPageClient() {
   };
 
   // Callback après vérification OTP réussie
-  const handleOtpSuccess = async (
-    existingClient: boolean,
-    otpToken: string | undefined
-  ) => {
-    console.log(`[StartPage] handleOtpSuccess: existingClient=${existingClient}, otpToken=${otpToken}`);
-
-    if (!existingClient && otpToken) {
-      try {
-        // Filet de sécurité: la notification est déjà déclenchée côté serveur
-        // à la création du client, mais on retente ici de façon idempotente.
-        await notifyAdminsForNewOwnerFromLanding({ token: otpToken });
-      } catch (error) {
-        console.error("[StartPage] Failed to notify admins after OTP verification:", error);
-      }
-    }
-
+  const handleOtpSuccess = async (existingClient: boolean) => {
     startTransition(() => {
       if (existingClient) {
         // Client existant → espace client propriétaire
-        console.log("[StartPage] Redirecting to /client/proprietaire (existing client)");
         window.location.href = "/client/proprietaire";
-      } else if (otpToken) {
-        // Nouveau client → formulaire propriétaire
-        console.log(`[StartPage] Redirecting to /commencer/proprietaire/${otpToken} (new client)`);
-        router.push(`/commencer/proprietaire/${otpToken}`);
       } else {
-        // Fallback - ne devrait pas arriver
-        console.warn("[StartPage] FALLBACK: no token for new client! Redirecting to /client/proprietaire");
-        window.location.href = "/client/proprietaire";
+        // Nouvelle adresse : la fiche n'existe qu'à partir d'ici, une fois le code saisi.
+        const bail = bailFamily === "COMMERCIAL" ? "?bail=commercial" : bailFamily === "HABITATION" ? "?bail=habitation" : "";
+        router.push(`/commencer/ouvrir${bail}`);
       }
     });
   };

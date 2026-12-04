@@ -27,6 +27,8 @@ export interface ClientListRow {
   stateDetail: string;
   /** Un dossier en cours attend ce client (manques à fournir). */
   blocking: boolean;
+  /** Propriétaire venu par le site dont le formulaire n'est pas envoyé : à relancer (« commencé » ou non). */
+  ownerStart: { started: boolean; codeEntered: boolean } | null;
   activityAt: string;
   /** Clients liés par un bail (propriétaire ↔ locataire), pour les regrouper. */
   linkedIds: string[];
@@ -53,10 +55,13 @@ export async function getClientsList(): Promise<ClientListRow[]> {
           parties: { select: { id: true } },
         },
       },
+      // Code saisi au moins une fois : un compte de connexion vérifié. Les fiches créées avant que la fiche n'attende
+      // le code (ou par l'équipe) peuvent ne pas en avoir.
+      users: { where: { emailVerified: true }, take: 1, select: { id: true } },
       intakeLinks: {
         orderBy: { createdAt: "desc" },
         take: 1,
-        select: { status: true, submittedAt: true, formEmailSentAt: true, lastFormEmailSentAt: true, createdAt: true },
+        select: { status: true, target: true, submittedAt: true, formEmailSentAt: true, formEmailCount: true, lastFormEmailSentAt: true, propertyId: true, bailId: true, createdAt: true },
       },
     },
   });
@@ -88,8 +93,18 @@ export async function getClientsList(): Promise<ClientListRow[]> {
     }));
     const intake = client.intakeLinks[0];
 
+    const ownerStart =
+      client.profilType === ProfilType.PROPRIETAIRE && intake?.target === "OWNER" && intake.status === "PENDING" && !intake.submittedAt
+        ? {
+            started: !!(primary?.firstName || primary?.lastName || client.entreprise?.legalName || intake.propertyId || intake.bailId),
+            codeEntered: client.users.length > 0,
+          }
+        : null;
+    const reminded = intake && intake.formEmailCount > 0 && intake.lastFormEmailSentAt ? ` · relancé le ${fmt(intake.lastFormEmailSentAt)}` : "";
+
     let stateDetail: string;
     if (isLead) stateDetail = `Prospect depuis le ${fmt(client.createdAt)}`;
+    else if (ownerStart) stateDetail = `${ownerStart.started ? "Formulaire commencé, pas envoyé" : ownerStart.codeEntered ? "Code saisi, formulaire pas commencé" : "Formulaire pas commencé"}${reminded}`;
     else if (missingItems.length > 0) {
       const shown = missingItems.slice(0, 2).join(", ").toLowerCase();
       stateDetail = `Manque : ${shown}${missingItems.length > 2 ? ` et ${missingItems.length - 2} autre${missingItems.length > 3 ? "s" : ""}` : ""}`;
@@ -121,6 +136,7 @@ export async function getClientsList(): Promise<ClientListRow[]> {
       missingItems,
       stateDetail,
       blocking: !isLead && missingItems.length > 0 && dossiers.some((d) => d.active),
+      ownerStart,
       activityAt: client.updatedAt.toISOString(),
       linkedIds,
       search: [

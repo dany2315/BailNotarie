@@ -6,7 +6,7 @@ import { requireAuth, requireProprietaireAuth, requireStaff, requireClientAccess
 import { createPropertySchema, updatePropertySchema } from "@/lib/zod/property";
 import { revalidatePath } from "next/cache";
 import { Decimal } from "@prisma/client/runtime/library";
-import { PropertyStatus, CompletionStatus, NotificationType, Role, ProfilType, DocumentKind } from "@prisma/client";
+import { PropertyStatus, CompletionStatus, NotificationType, Role, ProfilType, DocumentKind, BailAuditEventType, BailStatus } from "@prisma/client";
 import { updatePropertyCompletionStatus as calculateAndUpdatePropertyStatus } from "@/lib/utils/completion-status";
 import { createNotificationForAllUsers } from "@/lib/utils/notifications";
 import { DeletionBlockedError, createDeletionError } from "@/lib/types/deletion-errors";
@@ -14,6 +14,7 @@ import { updatePropertyZoneStatus } from "@/lib/services/zone-tendue";
 import { ensurePropertyGeocoded } from "@/lib/geocode";
 import { INSTALLATION_PATHS, installationsFromForm } from "@/lib/utils/installations";
 import { SENT_DOCUMENTS } from "@/lib/complements/sent";
+import { changeBailStatus } from "@/lib/bail/change-status";
 
 /**
  * Fonction helper récursive pour sérialiser les Decimal de Prisma
@@ -612,16 +613,14 @@ export async function updatePropertyCompletionStatus(data: {
     // Un dossier non payé ne passe pas tout seul à « prêt pour notaire » (règle commune « payé »).
     if (allCompleted && (bail.status === "DRAFT" || bail.status === "AWAITING_TENANT_FORM" || bail.status === "PENDING_VALIDATION")) {
       if (await isBailPaidById(bail.id)) {
-        await prisma.bail.update({
-          where: { id: bail.id },
-          data: { status: "READY_FOR_NOTARY" }
-        });
+        // Une seule ligne d'historique, au nom de la personne qui valide, même en cas de recalcul simultané.
+        const change = await changeBailStatus({ bailId: bail.id, from: bail.status, to: BailStatus.READY_FOR_NOTARY, actor: user });
+        if (change.outcome !== "changed") continue;
       }
     } else if (allPendingCheck && (bail.status === "DRAFT" || bail.status === "AWAITING_TENANT_FORM")) {
-      await prisma.bail.update({
-        where: { id: bail.id },
-        data: { status: "PENDING_VALIDATION" }
-      });
+      // Une seule ligne d'historique, au nom de la personne qui valide, même en cas de recalcul simultané.
+      const change = await changeBailStatus({ bailId: bail.id, from: bail.status, to: BailStatus.PENDING_VALIDATION, actor: user });
+      if (change.outcome !== "changed") continue;
     }
   }
 

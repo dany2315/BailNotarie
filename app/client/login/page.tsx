@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -322,6 +323,7 @@ export default function ClientLoginPage() {
                   <ArrowRight className="h-[18px] w-[18px] transition-transform duration-300 group-hover/cta:translate-x-1" />
                 </StartSubmit>
               </form>
+              <NewClientHint />
             </StartCard>
           ) : (
             <StartCard
@@ -393,10 +395,34 @@ export default function ClientLoginPage() {
                   </button>
                 </div>
               </form>
+              {/* Le code ne part que vers une adresse déjà cliente, et l'écran ne le dit pas (on ne révèle pas qui est
+                  client). Celui qui n'a jamais eu de dossier attendrait un code qui ne vient pas : on lui montre la
+                  bonne porte, à tout le monde, sans rien dire de son adresse. */}
+              <NewClientHint waiting />
             </StartCard>
           )}
         </div>
       </div>
     </main>
+  );
+}
+
+/** Pour qui n'a pas encore de dossier : « Se connecter » n'en crée pas, « Commencer » oui. */
+function NewClientHint({ waiting = false }: { waiting?: boolean }) {
+  return (
+    <div className="mt-5 rounded-2xl bg-slate-50 px-4 py-3.5 text-center text-[13.5px] leading-relaxed text-slate-600">
+      {waiting ? (
+        <>
+          Pas de code après quelques minutes ? Regardez dans vos courriers indésirables. Si vous n&apos;avez encore
+          jamais ouvert de dossier chez nous, aucun code ne peut vous être envoyé ici :
+        </>
+      ) : (
+        <>Pas encore de dossier chez nous ?</>
+      )}{" "}
+      <Link href="/commencer" className="inline-flex items-center gap-1 font-semibold text-[#3563e9] underline-offset-2 hover:underline">
+        {waiting ? "commencez votre bail notarié ici" : "Commencez votre bail notarié"}
+        <ArrowRight className="h-3.5 w-3.5" />
+      </Link>
+    </div>
   );
 }

@@ -18,6 +18,9 @@ import { formatCurrency, formatDate } from "@/lib/utils/formatters";
 import { getNextAction, getStage, isActiveStage } from "@/lib/utils/bail-stage";
 import { cn } from "@/lib/utils";
 import { LocalDateTime } from "@/components/shared/local-date-time";
+import { OwnerStartRemind } from "@/components/clients/owner-start-remind";
+import { getOwnerStartReminder } from "@/lib/actions/owner-start-reminders";
+import { getCurrentUser } from "@/lib/auth-helpers";
 
 const PROFIL_LABELS: Record<string, string> = { PROPRIETAIRE: "Propriétaire", LOCATAIRE: "Locataire", LEAD: "Prospect" };
 const BAIL_TYPE_LABELS: Record<string, string> = {
@@ -59,6 +62,8 @@ function KV({ label, children }: { label: string; children: React.ReactNode }) {
 
 export default async function ClientDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  // Propriétaire venu par le site dont le formulaire n'est pas envoyé : de quoi le relancer.
+  const [ownerStart, viewer] = await Promise.all([getOwnerStartReminder(id), getCurrentUser()]);
   const [client, missingData, bails, intakeLinks, accountCount] = await Promise.all([
     getClient(id),
     getClientMissingData(id),
@@ -223,6 +228,8 @@ export default async function ClientDetailPage({ params }: { params: Promise<{ i
           )}
         </p>
       </div>
+
+      {ownerStart && <OwnerStartRemind data={ownerStart} canSend={viewer?.role === "ADMINISTRATEUR"} />}
 
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-[18px]">

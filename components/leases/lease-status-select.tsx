@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import {
   Select,
   SelectContent,
@@ -9,7 +10,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { BailStatus } from "@prisma/client";
-import { updateLease } from "@/lib/actions/leases";
+import { changeLeaseStatus } from "@/lib/actions/leases";
+import { unwrapAction } from "@/lib/utils/action-error";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import {
@@ -105,19 +107,26 @@ export function LeaseStatusSelect({
   currentStatus,
   className,
 }: LeaseStatusSelectProps) {
+  const router = useRouter();
   const [status, setStatus] = useState<BailStatus>(currentStatus);
   const [isPending, startTransition] = useTransition();
+  // Statut relu (page rafraîchie, changement fait ailleurs) : le menu suit.
+  useEffect(() => setStatus(currentStatus), [currentStatus]);
 
   const handleStatusChange = (newStatus: string) => {
+    const previous = status;
     const bailStatus = newStatus as BailStatus;
+    if (bailStatus === previous) return;
     setStatus(bailStatus);
     startTransition(async () => {
       try {
-        await updateLease({ id: leaseId, status: newStatus });
+        // Le statut affiché est envoyé : si le dossier a changé entre-temps, rien n'est écrasé.
+        await unwrapAction(changeLeaseStatus({ id: leaseId, from: previous, to: bailStatus }));
         toast.success("Statut du bail mis à jour");
-      } catch {
-        toast.error("Erreur lors de la mise à jour du statut");
-        setStatus(currentStatus);
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Erreur lors de la mise à jour du statut");
+        setStatus(previous);
+        router.refresh();
       }
     });
   };

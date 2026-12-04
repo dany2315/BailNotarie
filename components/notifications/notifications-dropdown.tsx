@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Bell } from "lucide-react";
+import { notaireStepMessage } from "@/lib/utils/notaire-step-notification";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -68,7 +69,7 @@ function getNotificationMessage(notification: Notification): string {
     case "BAIL_DELETED":
       return "Bail supprimé";
     case "BAIL_STATUS_CHANGED":
-      return `Statut du bail changé: ${metadata.oldStatus} → ${metadata.newStatus}`;
+      return notaireStepMessage(metadata) ?? `Statut du bail changé: ${metadata.oldStatus} → ${metadata.newStatus}`;
     case "INTAKE_SUBMITTED":
       return `Formulaire ${metadata.intakeTarget === "OWNER" ? "propriétaire" : "locataire"} soumis`;
     case "INTAKE_REVOKED":

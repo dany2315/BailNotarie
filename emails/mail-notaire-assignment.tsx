@@ -54,7 +54,7 @@ export default function MailNotaireAssignment({
   const parties = [owner, (tenantName || "").trim()].filter(Boolean).join(" / ");
   const preview = [
     parties || clientName,
-    documentsVerified ? "pièces vérifiées" : null,
+    documentsVerified ? "dossier complet, validé par l'équipe" : null,
     effectiveDate ? `entrée prévue le ${effectiveDate}` : null,
   ]
     .filter(Boolean)
@@ -62,8 +62,13 @@ export default function MailNotaireAssignment({
 
   return (
     <EmailLayout preview={`${preview}.`} reference={["Espace notaire", "Nouveau dossier"]}>
-      <Title>Un nouveau dossier vous est confié</Title>
-      <Lead>Maître, voici le résumé du dossier que nous venons de vous transmettre :</Lead>
+      {/* Dossier validé par l'équipe : le notaire le sait dès le titre, comme dans l'e-mail « Le dossier est complet ». */}
+      <Title>{documentsVerified ? "Un dossier complet vous est confié" : "Un nouveau dossier vous est confié"}</Title>
+      <Lead>
+        {documentsVerified
+          ? "Maître, ce dossier est complet et validé par notre équipe : toutes les pièces et les informations sont réunies. Vous pouvez préparer le bail."
+          : "Maître, voici le résumé du dossier que nous venons de vous transmettre :"}
+      </Lead>
       <KeyValues rows={rows} />
       {notes && notes.trim() && <Quote author="Un mot de l'équipe">{notes.trim()}</Quote>}
       <Actions primary={{ label: "Ouvrir le dossier", href: interfaceUrl }} />

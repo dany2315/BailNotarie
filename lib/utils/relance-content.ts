@@ -5,6 +5,8 @@
 
 export type RelanceReason =
   | "OWNER_FORM"
+  /** Propriétaire qui a saisi son code sur le site sans rien remplir ensuite : son dossier n'est pas commencé. */
+  | "OWNER_START"
   | "TENANT_TO_ADD"
   | "TENANT_FORM"
   | "TENANT_VIA_OWNER"
@@ -56,10 +58,24 @@ export const RELANCE_CONTENT: Record<RelanceReason, RelanceContent> = {
     preview: "Vos réponses sont enregistrées : il ne vous reste que quelques questions.",
     title: "Reprenez là où vous vous étiez arrêté",
     intro: (p) => [
-      `Vous avez déjà commencé votre bail notarié pour le bien situé ${p.address}. Vos réponses sont enregistrées : il ne vous reste que quelques questions avant que nous puissions vérifier votre dossier.`,
+      `Vous avez déjà commencé votre bail notarié${p.address ? ` pour le bien situé ${p.address}` : ""}. Vos réponses sont enregistrées : il ne vous reste que quelques questions avant que nous puissions vérifier votre dossier.`,
     ],
     button: "Terminer mon dossier",
     hint: "Bloqué sur une question ? Répondez à cet e-mail, on vous aide.",
+  },
+  OWNER_START: {
+    preview: "Votre accès est prêt : il ne reste qu'à répondre à quelques questions.",
+    title: "Votre bail notarié vous attend",
+    intro: () => [
+      "Vous avez créé votre accès sur BailNotarie, mais votre dossier n'est pas encore commencé.",
+      "Il suffit de répondre à quelques questions sur vous, votre bien et le bail : comptez une dizaine de minutes. Vous pouvez vous arrêter à tout moment, vos réponses sont enregistrées.",
+    ],
+    card: {
+      label: "Ensuite, on s'occupe de tout",
+      text: "Vérification de vos pièces, formulaire et relances de votre locataire, dossier préparé pour le notaire jusqu'à la signature.",
+    },
+    button: "Commencer mon dossier",
+    hint: "Une question avant de commencer ? Répondez à cet e-mail, on vous aide.",
   },
   TENANT_TO_ADD: {
     preview: "Indiquez son adresse : nous lui envoyons son formulaire et nous occupons du reste.",
@@ -140,6 +156,7 @@ export const RELANCE_OUTRO: Partial<Record<RelanceReason, string>> = {
 
 export const RELANCE_SUBJECTS: Record<RelanceReason, string> = {
   OWNER_FORM: "Votre dossier vous attend là où vous l'avez laissé",
+  OWNER_START: "Votre bail notarié vous attend : il ne reste qu'à commencer",
   TENANT_TO_ADD: "Vous avez trouvé votre locataire ? Un e-mail suffit pour la suite",
   TENANT_FORM: "Votre bail notarié n'attend plus que vous",
   TENANT_VIA_OWNER: "Votre locataire n'a pas encore répondu : un petit coup de pouce ?",

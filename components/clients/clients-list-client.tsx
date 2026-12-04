@@ -35,6 +35,7 @@ function activityLabel(iso: string) {
 /** État affiché : « Prospect » pour un prospect, sinon le statut de complétion (lecture seule). */
 function stateChip(row: ClientListRow) {
   if (row.profilType === "LEAD") return { label: "Prospect", className: "bg-slate-100 text-slate-700" };
+  if (row.ownerStart) return { label: row.ownerStart.started ? "Formulaire en cours" : "Pas commencé", className: "bg-amber-100 text-amber-900" };
   if (row.missingItems.length > 0 && row.completionStatus !== "NOT_STARTED") return COMPLETION_CHIP.PARTIAL;
   return COMPLETION_CHIP[row.completionStatus] || COMPLETION_CHIP.NOT_STARTED;
 }
@@ -43,6 +44,7 @@ function stateChip(row: ClientListRow) {
 function rowAction(row: ClientListRow): { label: string; href: string; primary: boolean } {
   const fiche = `/interface/clients/${row.id}`;
   if (row.profilType === "LEAD") return { label: "Convertir", href: fiche, primary: false };
+  if (row.ownerStart) return { label: "Relancer", href: `${fiche}#relance`, primary: true };
   if (row.missingItems.length > 0) return { label: "Relancer", href: fiche, primary: true };
   const active = row.dossiers.find((d) => d.active);
   if (row.completionStatus === "PENDING_CHECK") return { label: "Vérifier", href: active ? `/interface/baux/${active.id}` : fiche, primary: true };
@@ -81,7 +83,7 @@ export function ClientsListClient({ rows }: { rows: ClientListRow[] }) {
     (row: ClientListRow, ignoreRole = false) =>
       (ignoreRole || role === "ALL" || row.profilType === role) &&
       (!blockingOnly || row.blocking) &&
-      (state === "ALL" || stateChip(row).label === (COMPLETION_CHIP[state]?.label || state)) &&
+      (state === "ALL" || (state === "OWNER_START" ? !!row.ownerStart : stateChip(row).label === (COMPLETION_CHIP[state]?.label || state))) &&
       (!deferredQuery || row.search.includes(deferredQuery)),
     [role, blockingOnly, state, deferredQuery],
   );
@@ -134,6 +136,7 @@ export function ClientsListClient({ rows }: { rows: ClientListRow[] }) {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="ALL">Tous</SelectItem>
+              <SelectItem value="OWNER_START">Formulaire pas envoyé</SelectItem>
               {Object.entries(COMPLETION_CHIP).map(([value, chip]) => (
                 <SelectItem key={value} value={value}>
                   {chip.label}
@@ -222,7 +225,7 @@ export function ClientsListClient({ rows }: { rows: ClientListRow[] }) {
                     </td>
                     <td className="min-w-[170px] max-w-[240px] px-3 py-3">
                       <span className={cn("inline-flex h-6 items-center whitespace-nowrap rounded-md px-2 text-xs font-semibold", chip.className)}>{chip.label}</span>
-                      <span className={cn("mt-1.5 block text-[12.5px]", row.missingItems.length > 0 ? "text-red-800" : "text-muted-foreground")}>
+                      <span className={cn("mt-1.5 block text-[12.5px]", row.ownerStart ? "text-amber-800" : row.missingItems.length > 0 ? "text-red-800" : "text-muted-foreground")}>
                         {row.stateDetail}
                       </span>
                     </td>
@@ -269,7 +272,7 @@ export function ClientsListClient({ rows }: { rows: ClientListRow[] }) {
               </span>
               <span className="text-[13.5px]">
                 <span className={cn("mr-1.5 inline-flex h-6 items-center rounded-md px-2 text-xs font-semibold", chip.className)}>{chip.label}</span>
-                <span className={row.missingItems.length > 0 ? "text-red-800" : "text-muted-foreground"}>{row.stateDetail}</span>
+                <span className={row.ownerStart ? "text-amber-800" : row.missingItems.length > 0 ? "text-red-800" : "text-muted-foreground"}>{row.stateDetail}</span>
               </span>
               <Button asChild variant={action.primary ? "default" : "outline"} className="h-11 w-full">
                 <Link href={action.href}>{action.label}</Link>

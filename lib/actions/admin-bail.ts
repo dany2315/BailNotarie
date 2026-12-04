@@ -144,9 +144,9 @@ const SENDABLE_STATUSES: BailStatus[] = [
 /**
  * Valide le dossier et l'envoie au notaire choisi, en une seule action :
  * 1. refuse s'il manque encore une donnée ou une pièce obligatoire ;
- * 2. assigne le notaire (s'il n'y en a pas déjà un) — e-mail au notaire ;
- * 3. marque propriétaire, locataire et bien comme vérifiés (comme le menu
+ * 2. marque propriétaire, locataire et bien comme vérifiés (comme le menu
  *    « Statut de complétion » le fait aujourd'hui, e-mails clients compris) ;
+ * 3. assigne le notaire (s'il n'y en a pas déjà un) — e-mail au notaire, qui voit donc le dossier vérifié ;
  * 4. s'assure que le bail est « Prêt pour notaire » (historique tracé).
  */
 export async function validateAndSendToNotary(
@@ -251,12 +251,13 @@ export async function validateAndSendToNotary(
       };
     }
 
-    if (bail.dossierAssignments.length === 0) {
+    // Le notaire choisi est contrôlé avant de valider quoi que ce soit : un refus ici ne laisse ni fiche
+    // validée ni e-mail « Dossier validé » parti pour un dossier resté chez nous.
+    const mustAssign = bail.dossierAssignments.length === 0;
+    if (mustAssign) {
       if (!notaireId) return { success: false, error: "Choisissez un notaire" };
-      const assigned = await assignDossierToNotaire({ bailId, notaireId, notes: notes || null });
-      if (assigned && typeof assigned === "object" && "__actionError" in assigned) {
-        return { success: false, error: assigned.__actionError };
-      }
+      const notaire = await prisma.user.findUnique({ where: { id: notaireId }, select: { role: true } });
+      if (notaire?.role !== Role.NOTAIRE) return { success: false, error: "Notaire introuvable ou invalide" };
     }
 
     // Un seul e-mail « Dossier validé » par personne : si la fiche du propriétaire vient d'être validée, il
@@ -269,6 +270,15 @@ export async function validateAndSendToNotary(
     }
     if (bail.property.completionStatus !== CompletionStatus.COMPLETED) {
       await updatePropertyCompletionStatus({ id: bail.propertyId, completionStatus: CompletionStatus.COMPLETED, notify: !ownerNotified });
+    }
+
+    // Assignation après la validation : l'e-mail « Nouveau dossier » lit l'état du dossier au moment de l'envoi,
+    // et doit dire « Toutes vérifiées par l'équipe ».
+    if (mustAssign && notaireId) {
+      const assigned = await assignDossierToNotaire({ bailId, notaireId, notes: notes || null });
+      if (assigned && typeof assigned === "object" && "__actionError" in assigned) {
+        return { success: false, error: assigned.__actionError };
+      }
     }
 
     const after = await prisma.bail.findUnique({ where: { id: bailId }, select: { status: true } });

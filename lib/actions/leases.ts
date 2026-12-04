@@ -23,6 +23,7 @@ import { DATES_REQUIRED_WITH_TENANT, PAYMENT_DAY_INVALID, assertEffectiveDateNot
 import { computeBailEndDate } from "@/lib/utils/bail-duration";
 import { newBailAvailability, newBailBlockedMessage } from "@/lib/utils/bail-availability";
 import { SENT_DOCUMENTS } from "@/lib/complements/sent";
+import { changeBailStatus, statusConflictMessage } from "@/lib/bail/change-status";
 
 /**
  * Réponses du contrôle du loyer à enregistrer sur le bail (espace client), avec le complément de
@@ -403,9 +404,7 @@ export async function updateLease(data: unknown) {
   if (updateData.paymentDay !== undefined) {
     updatePayload.paymentDay = updateData.paymentDay || null;
   }
-  if (updateData.status !== undefined) {
-    updatePayload.status = updateData.status as BailStatus;
-  }
+  // Le statut n'est pas écrit ici : il passe par changeBailStatus, dans la même transaction (plus bas).
   if (leaseType) {
     const bailFamilyMap: Record<string, BailFamille> = {
       HABITATION: BailFamille.HABITATION,
@@ -443,7 +442,7 @@ export async function updateLease(data: unknown) {
   // Récupérer l'ancien statut avant la mise à jour
   const oldBail = await prisma.bail.findUnique({ where: { id } });
   const oldStatus = oldBail?.status;
-  const newStatus = updatePayload.status || oldBail?.status;
+  const newStatus = (updateData.status as BailStatus | undefined) ?? oldStatus;
 
   const updatedBail = await prisma.$transaction(async (tx) => {
     const agreement = await readAgreementSnapshot(tx, id);
@@ -459,14 +458,9 @@ export async function updateLease(data: unknown) {
     await settleTenantAgreement(tx, id, agreement, { id: user.id, name: getActorName(user) });
 
     if (oldStatus && newStatus && oldStatus !== newStatus) {
-      await createBailAuditLog({
-        bailId: id,
-        eventType: BailAuditEventType.STATUS_CHANGED,
-        actorId: user.id,
-        actorName: getActorName(user),
-        fromStatus: oldStatus,
-        toStatus: newStatus as BailStatus,
-      }, tx);
+      const change = await changeBailStatus({ bailId: id, from: oldStatus, to: newStatus, actor: user }, tx);
+      if (change.outcome === "conflict") throw new Error(statusConflictMessage(change.current));
+      if (change.outcome === "changed") return { ...bail, status: newStatus };
     }
 
     return bail;
@@ -477,6 +471,29 @@ export async function updateLease(data: unknown) {
   revalidatePath("/interface/baux");
   revalidatePath(`/interface/baux/${id}`);
   return updatedBail;
+}
+
+const changeLeaseStatusSchema = z.object({
+  id: z.string().min(1),
+  from: z.nativeEnum(BailStatus),
+  to: z.nativeEnum(BailStatus),
+});
+
+/**
+ * Menu de statut de la fiche du bail. `from` est le statut affiché à l'écran : si le dossier a changé entre-temps
+ * (le notaire a avancé, un collègue l'a déjà fait), rien n'est écrasé et la personne le lit.
+ */
+export async function changeLeaseStatus(data: unknown) {
+  return guardAction(async () => {
+    const user = await requireStaff();
+    const { id, from, to } = changeLeaseStatusSchema.parse(data);
+    const change = await changeBailStatus({ bailId: id, from, to, actor: user, data: { updatedById: user.id } });
+    if (change.outcome === "missing") throw new Error("Bail introuvable");
+    if (change.outcome === "conflict") throw new Error(statusConflictMessage(change.current));
+    revalidatePath("/interface/baux");
+    revalidatePath(`/interface/baux/${id}`);
+    return { status: to, changed: change.outcome === "changed" };
+  });
 }
 
 export async function transitionLease(data: unknown) {
@@ -496,35 +513,18 @@ export async function transitionLease(data: unknown) {
 
   const user = await requireAuth();
 
-  // Récupérer l'ancien statut
-  const oldBail = await prisma.bail.findUnique({ where: { id } });
-  const oldStatus = oldBail?.status;
+  // Une ligne d'historique seulement si le statut change vraiment ; un changement fait par un autre entre-temps
+  // n'est pas écrasé.
+  const change = await changeBailStatus({ bailId: id, to: nextStatus as BailStatus, actor: user, data: { updatedById: user.id } });
+  if (change.outcome === "missing") throw new Error("Bail introuvable");
+  if (change.outcome === "conflict") throw new Error(statusConflictMessage(change.current));
 
-  const bail = await prisma.$transaction(async (tx) => {
-    const updatedBail = await tx.bail.update({
-      where: { id },
-      data: {
-        status: nextStatus as BailStatus,
-        updatedById: user.id,
-      },
-      include: {
-        property: { include: { owner: true } },
-        parties: true,
-      },
-    });
-
-    if (oldStatus && oldStatus !== nextStatus) {
-      await createBailAuditLog({
-        bailId: id,
-        eventType: BailAuditEventType.STATUS_CHANGED,
-        actorId: user.id,
-        actorName: getActorName(user),
-        fromStatus: oldStatus,
-        toStatus: nextStatus as BailStatus,
-      }, tx);
-    }
-
-    return updatedBail;
+  const bail = await prisma.bail.findUniqueOrThrow({
+    where: { id },
+    include: {
+      property: { include: { owner: true } },
+      parties: true,
+    },
   });
 
   // Pas de notification pour les modifications via l'interface
@@ -1157,7 +1157,6 @@ async function createTenantForLeaseUnguarded(data: unknown) {
       // Date de fin : calculée d'après le type de bail et la date de prise d'effet, comme à la création
       // (une date de fin déjà enregistrée n'est pas remplacée).
       ...(bail.endDate ? {} : { endDate: computeBailEndDate(tenantEffectiveDate, bail.bailType, bail.commercialTerms?.derogatoryMonths ?? null) }),
-      ...(bail.status === BailStatus.AWAITING_TENANT && { status: BailStatus.AWAITING_TENANT_FORM }),
     },
   });
 
@@ -1194,14 +1193,7 @@ async function createTenantForLeaseUnguarded(data: unknown) {
   });
 
   if (bail.status === BailStatus.AWAITING_TENANT) {
-    await createBailAuditLog({
-      bailId: validated.bailId,
-      eventType: BailAuditEventType.STATUS_CHANGED,
-      actorId: user.id,
-      actorName: getActorName(user),
-      fromStatus: BailStatus.AWAITING_TENANT,
-      toStatus: BailStatus.AWAITING_TENANT_FORM,
-    });
+    await changeBailStatus({ bailId: validated.bailId, from: BailStatus.AWAITING_TENANT, to: BailStatus.AWAITING_TENANT_FORM, actor: user });
   }
 
   const baseUrl = process.env.NEXT_PUBLIC_URL || "http://localhost:3000";

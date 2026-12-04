@@ -34,7 +34,7 @@ interface BailMoreMenuProps {
   triggerClassName?: string;
   /**
    * Notaire actuel du dossier : le menu propose alors « Changer de notaire » (même fenêtre et même
-   * action que l'assignation). Sans notaire, rien : c'est « Envoyer au notaire » qui en choisit un.
+   * action que l'assignation). Sans notaire, rien : c'est « Transférer à un notaire » qui en choisit un.
    */
   currentNotaire?: { id: string; name: string } | null;
 }
