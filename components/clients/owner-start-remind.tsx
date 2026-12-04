@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Check, Loader2, Mail, Send } from "lucide-react";
+import { Check, Loader2, Mail, MailCheck, Send } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -11,7 +11,13 @@ import { relanceEmailContent } from "@/lib/utils/relance-content";
 import { sendOwnerStartReminder, type OwnerStartReminder } from "@/lib/actions/owner-start-reminders";
 import { cn } from "@/lib/utils";
 
-const day = (iso: string) => new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "long", timeZone: "Europe/Paris" });
+// Comme LocalDateTime : premier rendu en heure de Paris (serveur et navigateur identiques), puis l'heure de la
+// personne qui regarde (un administrateur en Israël voit son heure, comme dans les notes internes).
+const day = (iso: string, timeZone?: string) => new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "long", timeZone });
+const dayTime = (iso: string, timeZone?: string) =>
+  new Date(iso)
+    .toLocaleString("fr-FR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone })
+    .replace(":", " h ");
 
 /**
  * Propriétaire venu par le site qui n'a pas envoyé son formulaire : où il s'est arrêté, ce qui a déjà été fait, et
@@ -24,6 +30,8 @@ export function OwnerStartRemind({ data, canSend }: { data: OwnerStartReminder; 
   const [body, setBody] = React.useState<string | null>(null);
   const [note, setNote] = React.useState("");
   const [sending, setSending] = React.useState(false);
+  const [timeZone, setTimeZone] = React.useState<string | undefined>("Europe/Paris");
+  React.useEffect(() => setTimeZone(undefined), []);
   const started = data.reason === "OWNER_FORM";
   // Le même contenu que l'e-mail envoyé (emails/mail-relance.tsx) : ce que l'équipe voit est ce que le client reçoit.
   const content = React.useMemo(
@@ -54,12 +62,38 @@ export function OwnerStartRemind({ data, canSend }: { data: OwnerStartReminder; 
     <section id="relance" className="flex scroll-mt-24 flex-col gap-4 rounded-xl border border-amber-200 bg-amber-50/60 p-4 sm:p-[18px]">
       <div className="flex flex-col gap-1">
         <h2 className="text-base font-semibold">{started ? "Formulaire commencé, pas envoyé" : "Dossier pas encore commencé"}</h2>
-        <p className="text-[13.5px] leading-snug text-muted-foreground">
-          Fiche créée le {day(data.startedAt)} · {data.sentCount > 0 && data.lastSentAt
-            ? `relancé ${data.sentCount} fois, dernière le ${day(data.lastSentAt)}`
-            : "jamais relancé"}
-        </p>
+        <p className="text-[13.5px] leading-snug text-muted-foreground">Fiche créée le {day(data.startedAt, timeZone)}</p>
       </div>
+
+      {/* Relances déjà faites : la première chose à savoir avant d'en envoyer une autre. */}
+      {data.sentCount > 0 && data.lastSentAt ? (
+        <div className="flex flex-col gap-2 rounded-lg border border-amber-200 bg-white px-3.5 py-3">
+          <p className="flex items-start gap-2 text-[14px] font-medium leading-snug">
+            <MailCheck className="mt-0.5 size-4 shrink-0 text-green-700" />
+            <span>
+              Relancé le {dayTime(data.history[0]?.at ?? data.lastSentAt, timeZone)}
+              {data.history[0] ? ` par ${data.history[0].by}` : ""}
+              <span className="font-normal text-muted-foreground">
+                {data.sentCount > 1 ? ` · ${data.sentCount} relances en tout` : " · 1 relance"}
+              </span>
+            </span>
+          </p>
+          {data.history.length > 1 && (
+            <ul className="flex flex-col gap-1 border-t pt-2 text-[13px] text-muted-foreground">
+              {data.history.slice(1).map((h) => (
+                <li key={h.at}>
+                  Avant : le {dayTime(h.at, timeZone)} par {h.by}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : (
+        <p className="flex items-center gap-2 text-[13.5px] font-medium text-amber-900">
+          <Mail className="size-4 shrink-0" />
+          Pas encore relancé
+        </p>
+      )}
 
       {/* Où la personne s'est arrêtée, dans l'ordre du formulaire. */}
       <ol className="flex flex-col gap-1.5 sm:flex-row sm:flex-wrap sm:gap-x-4">
@@ -102,7 +136,7 @@ export function OwnerStartRemind({ data, canSend }: { data: OwnerStartReminder; 
             <div className="flex flex-col gap-3">
               <p className="text-[12.5px] text-muted-foreground">
                 {data.sentCount > 0 && data.lastSentAt
-                  ? `Déjà relancé ${data.sentCount} fois, dernière le ${day(data.lastSentAt)}.`
+                  ? `Déjà relancé ${data.sentCount} fois, dernière le ${dayTime(data.lastSentAt, timeZone)}.`
                   : "Première relance."}{" "}
                 Cliquez dans le texte pour le modifier.
               </p>
