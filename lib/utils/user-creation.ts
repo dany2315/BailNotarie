@@ -62,6 +62,12 @@ export async function createUserForClient(clientId: string) {
     if (existingUser.role === Role.UTILISATEUR && existingUser.clientId === clientId) {
       return existingUser;
     }
+
+    // Compte de connexion créé avant la fiche (adresse saisie sur l'accueil, code pas encore entré) :
+    // il est rattaché à la fiche.
+    if (existingUser.role === Role.UTILISATEUR && !existingUser.clientId) {
+      return prisma.user.update({ where: { id: existingUser.id }, data: { clientId } });
+    }
     
     // Si c'est un UTILISATEUR mais avec un clientId différent, c'est une erreur
     if (existingUser.role === Role.UTILISATEUR && existingUser.clientId !== clientId) {

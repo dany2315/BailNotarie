@@ -16,7 +16,8 @@ export default async function ClientRedirectPage() {
   const profilType = await getClientProfilType(user.id);
 
   if (!profilType) {
-    // Si pas de profilType, rediriger vers login
+    // Connecté avec le code, mais sans fiche encore (adresse saisie sur l'accueil) : la fiche s'ouvre maintenant.
+    if (user.role === "UTILISATEUR") redirect("/commencer/ouvrir");
     redirect("/client/login");
   }
 
