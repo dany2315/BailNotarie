@@ -1,7 +1,7 @@
 import { HISTORICAL_PAID_LABEL, isBailPaid, knownPaymentDate } from "@/lib/payments/paid";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, CircleAlert, CircleCheck } from "lucide-react";
+import { ArrowLeft, CircleAlert, CircleCheck, Mail, MailCheck } from "lucide-react";
 import { BailStatus, ClientType, NotaireRequestStatus, ProfilType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getClient, getClientMissingData } from "@/lib/actions/clients";
@@ -164,6 +164,23 @@ export default async function ClientDetailPage({ params }: { params: Promise<{ i
               </StateChip>
             ) : (
               <StateChip tone="ok">Rien ne manque</StateChip>
+            )}
+            {/* Propriétaire au formulaire pas envoyé : relancé ou non, dès l'ouverture de la fiche. */}
+            {ownerStart && (
+              <a href="#relance" className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                {ownerStart.sentCount > 0 && ownerStart.lastSentAt ? (
+                  <StateChip tone="neutral" className="gap-1.5 bg-green-100 text-green-900">
+                    <MailCheck className="size-3.5" />
+                    Relancé le {new Date(ownerStart.lastSentAt).toLocaleDateString("fr-FR", { day: "numeric", month: "short", timeZone: "Europe/Paris" })}
+                    {ownerStart.sentCount > 1 ? ` · ${ownerStart.sentCount} fois` : ""}
+                  </StateChip>
+                ) : (
+                  <StateChip tone="neutral" className="gap-1.5 bg-amber-100 text-amber-900">
+                    <Mail className="size-3.5" />
+                    Jamais relancé
+                  </StateChip>
+                )}
+              </a>
             )}
           </div>
           <h1 className="break-words text-[28px] font-bold leading-tight tracking-tight">{clientName}</h1>

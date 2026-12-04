@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { ClientType, IntakeStatus, ProfilType, Role } from "@prisma/client";
+import { ClientType, CommentTarget, IntakeStatus, ProfilType, Role } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireRole, requireStaff } from "@/lib/auth-helpers";
 import { resendSendEmail } from "@/lib/resend-rate-limited";
@@ -18,6 +18,12 @@ import { getClientGreetingName } from "@/lib/actions/bail-audit-log";
 
 const BASE_URL = () => process.env.NEXT_PUBLIC_URL || "http://localhost:3000";
 
+/**
+ * Chaque relance laisse une note interne sur la fiche (qui, quand, à quelle adresse) : la trace se lit dans les notes,
+ * et la carte de relance en tire la liste des envois. Le début du texte sert à les retrouver : ne pas le changer.
+ */
+const RELANCE_NOTE_PREFIX = "Relance par e-mail envoyée";
+
 export type OwnerStartReminder = {
   clientId: string;
   email: string | null;
@@ -32,6 +38,8 @@ export type OwnerStartReminder = {
   startedAt: string;
   sentCount: number;
   lastSentAt: string | null;
+  /** Relances tracées (les plus récentes d'abord) : date et auteur. Les envois d'avant la trace ne sont que comptés. */
+  history: Array<{ at: string; by: string }>;
   subject: string;
   /** Texte prévu, modifiable avant l'envoi (paragraphes séparés par une ligne vide). */
   body: string;
@@ -87,6 +95,12 @@ export async function getOwnerStartReminder(clientId: string): Promise<OwnerStar
   const data = await loadOwnerStart(clientId);
   if (!data) return null;
   const content = relanceEmailContent({ reason: data.reason, name: data.name, address: data.address, actionUrl: "" });
+  const notes = await prisma.commentInterface.findMany({
+    where: { target: CommentTarget.CLIENT, targetId: clientId, body: { startsWith: RELANCE_NOTE_PREFIX } },
+    orderBy: { createdAt: "desc" },
+    take: 10,
+    select: { createdAt: true, createdBy: { select: { name: true, email: true } } },
+  });
   return {
     clientId,
     email: data.email,
@@ -97,6 +111,7 @@ export async function getOwnerStartReminder(clientId: string): Promise<OwnerStar
     startedAt: data.client.createdAt.toISOString(),
     sentCount: data.intake.formEmailCount,
     lastSentAt: data.intake.lastFormEmailSentAt?.toISOString() ?? null,
+    history: notes.map((n) => ({ at: n.createdAt.toISOString(), by: n.createdBy?.name || n.createdBy?.email || "L'équipe" })),
     subject: content.subject,
     body: content.paragraphs.join("\n\n"),
   };
@@ -110,7 +125,7 @@ const sendSchema = z.object({
 
 /** Envoie la relance par e-mail et la compte sur le lien du formulaire (« relancé N fois, dernière le … »). */
 export async function sendOwnerStartReminder(data: unknown): Promise<{ success: true; email: string } | { success: false; error: string }> {
-  await requireRole([Role.ADMINISTRATEUR]);
+  const user = await requireRole([Role.ADMINISTRATEUR]);
   const parsed = sendSchema.safeParse(data);
   if (!parsed.success) return { success: false, error: parsed.error.issues[0]?.message || "Données invalides" };
   const { clientId, body, note } = parsed.data;
@@ -137,6 +152,20 @@ export async function sendOwnerStartReminder(data: unknown): Promise<{ success: 
   const now = new Date();
   await prisma.intakeLink.update({ where: { id: owner.intake.id }, data: { formEmailCount: { increment: 1 }, lastFormEmailSentAt: now } });
   await prisma.intakeLink.updateMany({ where: { id: owner.intake.id, formEmailSentAt: null }, data: { formEmailSentAt: now } });
+  await prisma.commentInterface
+    .create({
+      data: {
+        target: CommentTarget.CLIENT,
+        targetId: clientId,
+        createdById: user.id,
+        body: [
+          `${RELANCE_NOTE_PREFIX} à ${owner.email} (${owner.reason === "OWNER_START" ? "dossier pas encore commencé" : "formulaire commencé, pas envoyé"}).`,
+          note ? `Mot ajouté : « ${note} »` : null,
+        ].filter(Boolean).join("\n"),
+      },
+    })
+    // L'e-mail est parti et compté : une note manquée ne doit pas faire croire à un échec.
+    .catch((error) => console.error("[sendOwnerStartReminder] note", error));
 
   revalidatePath("/interface/clients");
   revalidatePath(`/interface/clients/${clientId}`);
