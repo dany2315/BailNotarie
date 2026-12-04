@@ -2,11 +2,12 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Check, Loader2, Mail } from "lucide-react";
+import { Check, Loader2, Mail, Send } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Textarea } from "@/components/ui/textarea";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { RelanceEmailPreview } from "@/components/emails/relance-email-preview";
+import { relanceEmailContent } from "@/lib/utils/relance-content";
 import { sendOwnerStartReminder, type OwnerStartReminder } from "@/lib/actions/owner-start-reminders";
 import { cn } from "@/lib/utils";
 
@@ -19,16 +20,22 @@ const day = (iso: string) => new Date(iso).toLocaleDateString("fr-FR", { day: "n
 export function OwnerStartRemind({ data, canSend }: { data: OwnerStartReminder; canSend: boolean }) {
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
-  const [body, setBody] = React.useState(data.body);
+  /** Texte modifié dans l'aperçu ; null : le texte prévu. */
+  const [body, setBody] = React.useState<string | null>(null);
   const [note, setNote] = React.useState("");
   const [sending, setSending] = React.useState(false);
   const started = data.reason === "OWNER_FORM";
+  // Le même contenu que l'e-mail envoyé (emails/mail-relance.tsx) : ce que l'équipe voit est ce que le client reçoit.
+  const content = React.useMemo(
+    () => relanceEmailContent({ reason: data.reason, name: data.name, address: data.address, actionUrl: "" }),
+    [data.reason, data.name, data.address],
+  );
 
   const send = async () => {
     setSending(true);
     const result = await sendOwnerStartReminder({
       clientId: data.clientId,
-      body: body.trim() === data.body.trim() ? undefined : body,
+      body: body !== null && body.trim() !== data.body.trim() ? body : undefined,
       note: note.trim() || undefined,
     });
     setSending(false);
@@ -39,6 +46,7 @@ export function OwnerStartRemind({ data, canSend }: { data: OwnerStartReminder; 
     toast.success("Relance envoyée", { description: result.email });
     setOpen(false);
     setNote("");
+    setBody(null);
     router.refresh();
   };
 
@@ -82,44 +90,49 @@ export function OwnerStartRemind({ data, canSend }: { data: OwnerStartReminder; 
       </div>
 
       <Dialog open={open} onOpenChange={(value) => !sending && setOpen(value)}>
-        <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Relancer {data.name || "ce propriétaire"}</DialogTitle>
+        <DialogContent className="flex max-h-[min(92dvh,860px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[600px]">
+          <DialogHeader className="border-b px-5 pb-4 pt-5 text-left sm:px-6">
+            <DialogTitle className="text-[17px]">Relancer {data.name || "ce propriétaire"}</DialogTitle>
             <DialogDescription>
-              {started
-                ? "La personne a commencé son formulaire sans l'envoyer : l'e-mail l'invite à reprendre là où elle s'est arrêtée."
-                : "La personne a saisi son code sans rien remplir : l'e-mail l'invite à commencer son dossier."}
+              {started ? "Formulaire commencé, pas envoyé : l'e-mail invite à reprendre là où la personne s'est arrêtée." : "Code saisi, rien de rempli : l'e-mail invite à commencer le dossier."}
             </DialogDescription>
           </DialogHeader>
 
-          <dl className="grid grid-cols-[56px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13.5px]">
-            <dt className="text-muted-foreground">À</dt>
-            <dd className="break-all font-medium">{data.email}</dd>
-            <dt className="text-muted-foreground">Objet</dt>
-            <dd>{data.subject}</dd>
-          </dl>
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 sm:px-6">
+            <div className="flex flex-col gap-3">
+              <p className="text-[12.5px] text-muted-foreground">
+                {data.sentCount > 0 && data.lastSentAt
+                  ? `Déjà relancé ${data.sentCount} fois, dernière le ${day(data.lastSentAt)}.`
+                  : "Première relance."}{" "}
+                Cliquez dans le texte pour le modifier.
+              </p>
+              <RelanceEmailPreview
+                content={content}
+                reason={data.reason}
+                address={data.address}
+                to={data.email}
+                toName={data.name || null}
+                toRole="Propriétaire"
+                body={body}
+                onBodyChange={setBody}
+                note={note}
+                onNoteChange={setNote}
+                noteLabel="Un mot de l'équipe (facultatif)"
+                notePlaceholder="Ajouter un mot pour le client (facultatif)"
+                noteMax={1000}
+              />
+            </div>
+          </div>
 
-          <label className="flex flex-col gap-1.5 text-[13.5px] font-medium">
-            Texte de l&apos;e-mail
-            <Textarea value={body} onChange={(event) => setBody(event.target.value)} rows={7} className="text-[14px] font-normal leading-relaxed" />
-            <span className="text-[12px] font-normal text-muted-foreground">
-              Suivi d&apos;un bouton « {started ? "Terminer mon dossier" : "Commencer mon dossier"} » vers son formulaire.
-            </span>
-          </label>
-          <label className="flex flex-col gap-1.5 text-[13.5px] font-medium">
-            Un mot de l&apos;équipe (facultatif)
-            <Textarea value={note} onChange={(event) => setNote(event.target.value)} rows={2} className="text-[14px] font-normal" placeholder="Ex. : je reste disponible au téléphone si besoin." />
-          </label>
-
-          <DialogFooter className="gap-2 sm:gap-0">
-            <Button type="button" variant="outline" className="h-11" disabled={sending} onClick={() => setOpen(false)}>
-              Annuler
+          <div className="flex flex-col-reverse gap-2 border-t bg-muted/30 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <Button variant="ghost" className="h-10" onClick={() => setOpen(false)} disabled={sending}>
+              Fermer
             </Button>
-            <Button type="button" className="h-11 gap-2" disabled={sending || !body.trim()} onClick={send}>
-              {sending ? <Loader2 className="size-4 animate-spin" /> : <Mail className="size-4" />}
+            <Button className="h-10 gap-1.5" onClick={send} disabled={sending || (body !== null && !body.trim())}>
+              {sending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
               Envoyer la relance
             </Button>
-          </DialogFooter>
+          </div>
         </DialogContent>
       </Dialog>
     </section>

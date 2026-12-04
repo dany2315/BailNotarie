@@ -225,7 +225,7 @@ export function ClientsListClient({ rows }: { rows: ClientListRow[] }) {
                     </td>
                     <td className="min-w-[170px] max-w-[240px] px-3 py-3">
                       <span className={cn("inline-flex h-6 items-center whitespace-nowrap rounded-md px-2 text-xs font-semibold", chip.className)}>{chip.label}</span>
-                      <span className={cn("mt-1.5 block text-[12.5px]", row.missingItems.length > 0 ? "text-red-800" : "text-muted-foreground")}>
+                      <span className={cn("mt-1.5 block text-[12.5px]", row.ownerStart ? "text-amber-800" : row.missingItems.length > 0 ? "text-red-800" : "text-muted-foreground")}>
                         {row.stateDetail}
                       </span>
                     </td>
@@ -272,7 +272,7 @@ export function ClientsListClient({ rows }: { rows: ClientListRow[] }) {
               </span>
               <span className="text-[13.5px]">
                 <span className={cn("mr-1.5 inline-flex h-6 items-center rounded-md px-2 text-xs font-semibold", chip.className)}>{chip.label}</span>
-                <span className={row.missingItems.length > 0 ? "text-red-800" : "text-muted-foreground"}>{row.stateDetail}</span>
+                <span className={row.ownerStart ? "text-amber-800" : row.missingItems.length > 0 ? "text-red-800" : "text-muted-foreground"}>{row.stateDetail}</span>
               </span>
               <Button asChild variant={action.primary ? "default" : "outline"} className="h-11 w-full">
                 <Link href={action.href}>{action.label}</Link>

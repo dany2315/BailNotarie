@@ -22,6 +22,8 @@ export type OwnerStartReminder = {
   clientId: string;
   email: string | null;
   name: string;
+  /** Adresse du bien, si elle est déjà renseignée (sinon vide). */
+  address: string;
   /** Rien de rempli (OWNER_START) ou formulaire commencé (OWNER_FORM) : l'e-mail n'est pas le même. */
   reason: "OWNER_START" | "OWNER_FORM";
   /** Où en est la personne, dans l'ordre du formulaire. */
@@ -87,6 +89,7 @@ export async function getOwnerStartReminder(clientId: string): Promise<OwnerStar
     clientId,
     email: data.email,
     name: data.name,
+    address: data.address,
     reason: data.reason,
     steps: data.steps,
     startedAt: data.client.createdAt.toISOString(),
