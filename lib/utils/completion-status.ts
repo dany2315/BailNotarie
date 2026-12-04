@@ -678,10 +678,12 @@ async function checkAndUpdateBailStatus(bail: any): Promise<void> {
       (await isBailPaidById(bail.id))
     ) {
       const oldStatus = bail.status;
-      await prisma.bail.update({
-        where: { id: bail.id },
+      // Passage conditionnel : si un autre recalcul l'a déjà fait, l'historique ne reçoit pas une seconde ligne.
+      const moved = await prisma.bail.updateMany({
+        where: { id: bail.id, status: oldStatus },
         data: { status: BailStatus.READY_FOR_NOTARY }
       });
+      if (moved.count === 0) return;
       // Historique du dossier : le passage automatique (tout est vérifié et payé) y figure aussi.
       await createBailAuditLog({
         bailId: bail.id,
@@ -708,10 +710,12 @@ async function checkAndUpdateBailStatus(bail: any): Promise<void> {
   // Si tous sont PENDING_CHECK et le bail est en DRAFT → passer à PENDING_VALIDATION
   if (ownerPendingCheck && tenantPendingCheck && propertyPendingCheck && (bail.status === BailStatus.AWAITING_TENANT_FORM || bail.status === BailStatus.DRAFT)) {
     const oldStatus = bail.status;
-    await prisma.bail.update({
-      where: { id: bail.id },
+    // Passage conditionnel : si un autre recalcul l'a déjà fait, l'historique ne reçoit pas une seconde ligne.
+    const moved = await prisma.bail.updateMany({
+      where: { id: bail.id, status: oldStatus },
       data: { status: BailStatus.PENDING_VALIDATION }
     });
+    if (moved.count === 0) return;
     // Historique du dossier : le passage automatique (tout est envoyé, à vérifier) y figure aussi.
     await createBailAuditLog({
       bailId: bail.id,

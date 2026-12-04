@@ -613,10 +613,12 @@ export async function updatePropertyCompletionStatus(data: {
     // Un dossier non payé ne passe pas tout seul à « prêt pour notaire » (règle commune « payé »).
     if (allCompleted && (bail.status === "DRAFT" || bail.status === "AWAITING_TENANT_FORM" || bail.status === "PENDING_VALIDATION")) {
       if (await isBailPaidById(bail.id)) {
-        await prisma.bail.update({
-          where: { id: bail.id },
+        // Passage conditionnel : si un autre recalcul l'a déjà fait, l'historique ne reçoit pas une seconde ligne.
+        const moved = await prisma.bail.updateMany({
+          where: { id: bail.id, status: bail.status },
           data: { status: "READY_FOR_NOTARY" }
         });
+        if (moved.count === 0) continue;
         // Historique du dossier : comme pour la validation d'une fiche client, le passage y figure.
         await createBailAuditLog({
           bailId: bail.id,
@@ -628,10 +630,12 @@ export async function updatePropertyCompletionStatus(data: {
         });
       }
     } else if (allPendingCheck && (bail.status === "DRAFT" || bail.status === "AWAITING_TENANT_FORM")) {
-      await prisma.bail.update({
-        where: { id: bail.id },
+      // Passage conditionnel : si un autre recalcul l'a déjà fait, l'historique ne reçoit pas une seconde ligne.
+      const moved = await prisma.bail.updateMany({
+        where: { id: bail.id, status: bail.status },
         data: { status: "PENDING_VALIDATION" }
       });
+      if (moved.count === 0) continue;
       await createBailAuditLog({
         bailId: bail.id,
         eventType: BailAuditEventType.STATUS_CHANGED,

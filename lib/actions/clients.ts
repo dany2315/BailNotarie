@@ -3526,10 +3526,12 @@ export async function updateClientCompletionStatus(data: { id: string; completio
     if (allCompleted && (bail.status === "DRAFT" || bail.status === "AWAITING_TENANT_FORM" || bail.status === "PENDING_VALIDATION") && !(await isBailPaidById(bail.id))) {
       // Fiches complétées mais frais non payés : le statut ne change pas.
     } else if (allCompleted && (bail.status === "DRAFT" || bail.status === "AWAITING_TENANT_FORM" || bail.status === "PENDING_VALIDATION")) {
-      await prisma.bail.update({
-        where: { id: bail.id },
+      // Passage conditionnel : si un autre recalcul l'a déjà fait, l'historique ne reçoit pas une seconde ligne.
+      const moved = await prisma.bail.updateMany({
+        where: { id: bail.id, status: bail.status },
         data: { status: "READY_FOR_NOTARY" }
       });
+      if (moved.count === 0) continue;
       await createBailAuditLog({
         bailId: bail.id,
         eventType: BailAuditEventType.STATUS_CHANGED,
@@ -3540,10 +3542,12 @@ export async function updateClientCompletionStatus(data: { id: string; completio
       });
       revalidatePath(`/interface/baux/${bail.id}`);
     } else if (allPendingCheck && (bail.status === "DRAFT" || bail.status === "AWAITING_TENANT_FORM")) {
-      await prisma.bail.update({
-        where: { id: bail.id },
+      // Passage conditionnel : si un autre recalcul l'a déjà fait, l'historique ne reçoit pas une seconde ligne.
+      const moved = await prisma.bail.updateMany({
+        where: { id: bail.id, status: bail.status },
         data: { status: "PENDING_VALIDATION" }
       });
+      if (moved.count === 0) continue;
       await createBailAuditLog({
         bailId: bail.id,
         eventType: BailAuditEventType.STATUS_CHANGED,
