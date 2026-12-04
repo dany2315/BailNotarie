@@ -45,6 +45,7 @@ async function loadOwnerStart(clientId: string) {
       type: true,
       profilType: true,
       createdAt: true,
+      users: { where: { emailVerified: true }, take: 1, select: { id: true } },
       persons: { orderBy: { isPrimary: "desc" }, select: { firstName: true, lastName: true, email: true, isPrimary: true } },
       entreprise: { select: { legalName: true, name: true, email: true } },
       ownedProperties: { take: 1, orderBy: { createdAt: "desc" }, select: { fullAddress: true, label: true } },
@@ -71,7 +72,8 @@ async function loadOwnerStart(clientId: string) {
   const address = property?.fullAddress || property?.label || "";
   const name = getClientGreetingName(client as any) || "";
   return { client, intake, email, name, reason, address, steps: [
-    { label: "Code saisi, accès créé", done: true },
+    // Faux pour les fiches créées avant que la fiche n'attende le code, ou par l'équipe : on ne l'affirme que s'il a été saisi.
+    { label: "Code saisi", done: client.users.length > 0 },
     { label: isCompany ? "Société renseignée" : "Identité renseignée", done: hasIdentity },
     { label: "Bien renseigné", done: hasProperty },
     { label: "Bail renseigné", done: hasBail },

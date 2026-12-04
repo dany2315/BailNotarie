@@ -55,7 +55,7 @@ export function OwnerStartRemind({ data, canSend }: { data: OwnerStartReminder; 
       <div className="flex flex-col gap-1">
         <h2 className="text-base font-semibold">{started ? "Formulaire commencé, pas envoyé" : "Dossier pas encore commencé"}</h2>
         <p className="text-[13.5px] leading-snug text-muted-foreground">
-          Accès créé le {day(data.startedAt)} · {data.sentCount > 0 && data.lastSentAt
+          Fiche créée le {day(data.startedAt)} · {data.sentCount > 0 && data.lastSentAt
             ? `relancé ${data.sentCount} fois, dernière le ${day(data.lastSentAt)}`
             : "jamais relancé"}
         </p>
@@ -94,7 +94,7 @@ export function OwnerStartRemind({ data, canSend }: { data: OwnerStartReminder; 
           <DialogHeader className="border-b px-5 pb-4 pt-5 text-left sm:px-6">
             <DialogTitle className="text-[17px]">Relancer {data.name || "ce propriétaire"}</DialogTitle>
             <DialogDescription>
-              {started ? "Formulaire commencé, pas envoyé : l'e-mail invite à reprendre là où la personne s'est arrêtée." : "Code saisi, rien de rempli : l'e-mail invite à commencer le dossier."}
+              {started ? "Formulaire commencé, pas envoyé : l'e-mail invite à reprendre là où la personne s'est arrêtée." : "Rien de rempli : l'e-mail invite à commencer le dossier."}
             </DialogDescription>
           </DialogHeader>
 
