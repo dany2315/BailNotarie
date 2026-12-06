@@ -23,16 +23,9 @@ const dayTime = (iso: string, timeZone?: string) =>
  * Propriétaire venu par le site qui n'a pas envoyé son formulaire : où il s'est arrêté, ce qui a déjà été fait, et
  * « Relancer par e-mail » (texte prévu selon qu'il a commencé ou non, modifiable avant l'envoi).
  */
-export function OwnerStartRemind({ data, canSend, autoOpen = false }: { data: OwnerStartReminder; canSend: boolean; autoOpen?: boolean }) {
+export function OwnerStartRemind({ data, canSend }: { data: OwnerStartReminder; canSend: boolean }) {
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
-  // Arrivée depuis la notification « Le relancer » : la fenêtre (aperçu de l'e-mail) s'ouvre seule, une fois.
-  React.useEffect(() => {
-    if (!autoOpen || !canSend) return;
-    setOpen(true);
-    window.history.replaceState(window.history.state, "", window.location.pathname);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoOpen]);
   /** Texte modifié dans l'aperçu ; null : le texte prévu. */
   const [body, setBody] = React.useState<string | null>(null);
   const [note, setNote] = React.useState("");

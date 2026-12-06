@@ -360,9 +360,9 @@ export function describeNotification(input: NotificationInput): NotificationView
         level: "TODO",
         family: "clients",
         icon: "form-alert",
-        // Ouvre directement la fenêtre « Relancer » (aperçu de l'e-mail, puis envoi) du dossier ou de la fiche.
-        href: meta.bailId ? `/interface/baux/${meta.bailId}?relancer=1` : meta.clientId ? `/interface/clients/${meta.clientId}?relancer=1` : href,
-        actionLabel: "Le relancer",
+        // Le dossier d'abord (ou la fiche, sans dossier) : on juge sur pièces s'il faut relancer ; « Relancer » y est.
+        href,
+        actionLabel: "Ouvrir le dossier",
       });
     case "COMPLEMENT_SUBMITTED": {
       const count = days(meta.count);
