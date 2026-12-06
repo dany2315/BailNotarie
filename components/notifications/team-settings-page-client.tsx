@@ -19,6 +19,7 @@ import {
   Landmark,
   Laptop,
   Loader2,
+  Lock,
   Moon,
   MoreHorizontal,
   Pencil,
@@ -48,10 +49,11 @@ import { useThisDevice } from "@/components/notifications/use-this-device";
 type Preference = TeamNotificationSettings["preference"];
 type Family = AlertKind["family"];
 
-const FAMILIES: { id: Family; icon: React.ComponentType<{ className?: string }> }[] = [
+const FAMILIES: { id: Family; icon: React.ComponentType<{ className?: string }>; locked?: boolean }[] = [
   { id: "money", icon: Wallet },
   { id: "clients", icon: FolderOpen },
-  { id: "notaire", icon: Landmark },
+  // Notifications du notaire pas encore validées (revue du 06/12/2026, fiches 15 à 22) : réglage bloqué en attendant.
+  { id: "notaire", icon: Landmark, locked: true },
   { id: "site", icon: Globe },
 ];
 
@@ -255,17 +257,21 @@ export function TeamSettingsPageClient({ initial }: { initial: TeamNotificationS
         title="Ce qui sonne"
         description="Touchez une famille pour choisir notification par notification. Une note où un collègue vous mentionne avec @ sonne toujours."
       >
-        {FAMILIES.map(({ id, icon }) => (
-          <FamilyAlerts
-            key={id}
-            family={id}
-            icon={icon}
-            on={pref[id]}
-            choices={pref.alertKinds}
-            onFamily={(v) => save({ [id]: v })}
-            onKind={(key, v) => save({ alertKinds: { ...pref.alertKinds, [key]: v } })}
-          />
-        ))}
+        {FAMILIES.map(({ id, icon, locked }) =>
+          locked ? (
+            <LockedFamily key={id} family={id} icon={icon} />
+          ) : (
+            <FamilyAlerts
+              key={id}
+              family={id}
+              icon={icon}
+              on={pref[id]}
+              choices={pref.alertKinds}
+              onFamily={(v) => save({ [id]: v })}
+              onKind={(key, v) => save({ alertKinds: { ...pref.alertKinds, [key]: v } })}
+            />
+          ),
+        )}
       </Group>
 
       <Group id="rythme" title="Rythme">
@@ -382,6 +388,23 @@ function FamilyAlerts({
           ))}
         </ul>
       </Collapse>
+    </div>
+  );
+}
+
+/** Famille pas encore ouverte au réglage : visible, mais rien à toucher. */
+function LockedFamily({ family, icon }: { family: Family; icon: React.ComponentType<{ className?: string }> }) {
+  return (
+    <div className="flex items-center gap-3 px-4 py-3.5 sm:px-5" aria-disabled="true">
+      <IconTile icon={icon} />
+      <div className="min-w-0 flex-1">
+        <p className="font-medium text-muted-foreground">{FAMILY_LABELS[family].label}</p>
+        <p className="text-sm text-muted-foreground">En cours de mise en place, réglable bientôt.</p>
+      </div>
+      <span className="flex shrink-0 items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">
+        <Lock className="size-3" aria-hidden />
+        Bientôt
+      </span>
     </div>
   );
 }
