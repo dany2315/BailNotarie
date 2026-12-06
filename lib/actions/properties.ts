@@ -166,14 +166,7 @@ export async function createProperty(data: unknown) {
     data: { propertyId: property.id },
   });
 
-  // Créer une notification pour tous les utilisateurs (sauf celui qui a créé le bien)
-  await createNotificationForAllUsers(
-    NotificationType.PROPERTY_CREATED,
-    "PROPERTY",
-    property.id,
-    user.id,
-    { createdByForm: false }
-  );
+  // Plus de notification à l'équipe pour un bien créé : il se voit sur la fiche du propriétaire.
 
   revalidatePath("/interface/properties");
   

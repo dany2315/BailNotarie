@@ -168,6 +168,18 @@ enum NotificationType {
   DIAGNOSTICS_TO_REVIEW
   COMPLEMENT_SUBMITTED
   COMPLEMENT_REQUESTED_BY_NOTAIRE
+  // Notifications de l'équipe ajoutées en décembre 2026 (paiements, site, vérifications du matin)
+  PAYMENT_RECEIVED
+  PAYMENT_FAILED
+  PAYMENT_OVERDUE
+  INTAKE_NOT_OPENED
+  INTAKE_STARTED_NOT_SUBMITTED
+  COMPLEMENT_NO_ANSWER
+  DOSSIER_STALLED
+  NOTAIRE_STALLED
+  CHAT_UNANSWERED
+  CONTACT_REQUEST
+  BLOG_COMMENT
 }
 
 enum DocumentKind {
@@ -248,23 +260,25 @@ model User {
   accounts Account[]
 
   // Back-relations nommées
-  comments              CommentInterface[] @relation("CommentCreatedBy")
-  commentsRead          CommentRead[]      @relation("CommentReadByUser")
-  uploadedDocuments     Document[]         @relation("DocumentUploadedBy")
-  clientsCreated        Client[]           @relation("ClientCreatedBy")
-  clientsUpdated        Client[]           @relation("ClientUpdatedBy")
-  personsCreated        Person[]           @relation("PersonCreatedBy")
-  personsUpdated        Person[]           @relation("PersonUpdatedBy")
-  entreprisesCreated    Entreprise[]       @relation("EntrepriseCreatedBy")
-  entreprisesUpdated    Entreprise[]       @relation("EntrepriseUpdatedBy")
-  propertiesCreated     Property[]         @relation("PropertyCreatedBy")
-  propertiesUpdated     Property[]         @relation("PropertyUpdatedBy")
-  bailsCreated          Bail[]             @relation("BailCreatedBy")
-  bailsUpdated          Bail[]             @relation("BailUpdatedBy")
-  bailAuditLogsCreated  BailAuditLog[]     @relation("BailAuditActor")
-  intakeLinksCreated    IntakeLink[]       @relation("IntakeLinkCreatedBy")
-  notificationsCreated  Notification[]     @relation("NotificationCreatedBy")
-  notificationsReceived Notification[]     @relation("NotificationReceivedBy")
+  comments               CommentInterface[]      @relation("CommentCreatedBy")
+  commentsRead           CommentRead[]           @relation("CommentReadByUser")
+  uploadedDocuments      Document[]              @relation("DocumentUploadedBy")
+  clientsCreated         Client[]                @relation("ClientCreatedBy")
+  clientsUpdated         Client[]                @relation("ClientUpdatedBy")
+  personsCreated         Person[]                @relation("PersonCreatedBy")
+  personsUpdated         Person[]                @relation("PersonUpdatedBy")
+  entreprisesCreated     Entreprise[]            @relation("EntrepriseCreatedBy")
+  entreprisesUpdated     Entreprise[]            @relation("EntrepriseUpdatedBy")
+  propertiesCreated      Property[]              @relation("PropertyCreatedBy")
+  propertiesUpdated      Property[]              @relation("PropertyUpdatedBy")
+  bailsCreated           Bail[]                  @relation("BailCreatedBy")
+  bailsUpdated           Bail[]                  @relation("BailUpdatedBy")
+  bailAuditLogsCreated   BailAuditLog[]          @relation("BailAuditActor")
+  intakeLinksCreated     IntakeLink[]            @relation("IntakeLinkCreatedBy")
+  notificationsCreated   Notification[]          @relation("NotificationCreatedBy")
+  notificationsReceived  Notification[]          @relation("NotificationReceivedBy")
+  pushSubscriptions      PushSubscription[]      @relation("UserPushSubscriptions")
+  notificationPreference NotificationPreference? @relation("UserNotificationPreference")
 
   // Relations pour les assignations de dossiers
   notaireAssignments        DossierNotaireAssignment[] @relation("NotaireAssignments")
@@ -708,7 +722,7 @@ model Bail {
   paidAt                 DateTime?
 
   // Le locataire a confirmé le loyer, les charges et la date d'entrée en envoyant son formulaire
-  tenantConfirmedTermsAt DateTime?
+  tenantConfirmedTermsAt          DateTime?
   // Conditions montrées au locataire au moment de son accord (vide pour les accords antérieurs à ce suivi :
   // leur contenu précis n'a pas été enregistré et n'est pas reconstitué)
   tenantConfirmedTerms            Json?
@@ -948,7 +962,7 @@ model IntakeLink {
   firstOpenedAt       DateTime?
   lastOpenedAt        DateTime?
 
-  stripePaymentIntentId String? @db.Text // Temporaire : cache pour réutiliser le PaymentIntent
+  stripePaymentIntentId String?          @db.Text // Temporaire : cache pour réutiliser le PaymentIntent
   payments              DossierPayment[]
 
   bailFamilyPreference BailFamille?
@@ -1166,11 +1180,61 @@ model Notification {
   createdAt DateTime  @default(now())
   readAt    DateTime?
 
+  // Niveau au moment de la création (URGENT, TODO, GOOD, INFO) : sert à l'onglet « À faire » et au compteur.
+  level         String?
+  // Relie les lignes d'un même événement (une par membre de l'équipe) et évite de recréer chaque matin la même alerte.
+  eventKey      String?
+  // « Je m'en occupe » : écrit sur toutes les lignes du même événement.
+  claimedById   String?
+  claimedByName String?
+  claimedAt     DateTime?
+  // L'action attendue a été faite : la notification sort de « À faire ».
+  resolvedAt    DateTime?
+  // Alerte envoyée aux appareils (téléphone, ordinateur).
+  pushedAt      DateTime?
+
   @@index([recipientId])
   @@index([isRead])
   @@index([type])
   @@index([targetType, targetId])
   @@index([createdAt])
+  @@index([eventKey])
+  @@index([recipientId, resolvedAt])
+}
+
+/// Appareil d'un membre de l'équipe qui reçoit les alertes (Web Push).
+model PushSubscription {
+  id            String    @id @default(cuid())
+  userId        String
+  user          User      @relation("UserPushSubscriptions", fields: [userId], references: [id], onDelete: Cascade)
+  endpoint      String    @unique
+  p256dh        String
+  auth          String
+  deviceLabel   String?
+  userAgent     String?
+  createdAt     DateTime  @default(now())
+  lastSuccessAt DateTime?
+  failureCount  Int       @default(0)
+
+  @@index([userId])
+}
+
+/// Réglages des notifications d'un membre de l'équipe. Sans ligne : réglages par défaut.
+model NotificationPreference {
+  userId        String    @id
+  user          User      @relation("UserNotificationPreference", fields: [userId], references: [id], onDelete: Cascade)
+  money         Boolean   @default(true)
+  clients       Boolean   @default(true)
+  notaire       Boolean   @default(true)
+  site          Boolean   @default(true)
+  // CLOCHE (cloche seulement), ALERTE (alerte aussi) ou RIEN
+  colleagues    String    @default("CLOCHE")
+  quietHours    Boolean   @default(true)
+  quietStart    Int       @default(1200) // minutes depuis minuit, heure de Paris (20:00)
+  quietEnd      Int       @default(480) // 08:00
+  morningDigest Boolean   @default(true)
+  lastDigestAt  DateTime?
+  updatedAt     DateTime  @updatedAt
 }
 
 /**
@@ -1389,21 +1453,21 @@ model ComplementRequestItem {
   request   ComplementRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
   position  Int               @default(0)
 
-  kind         ComplementItemKind @default(DOCUMENT)
+  kind          ComplementItemKind   @default(DOCUMENT)
   // Pièce : son type. Information : vide.
-  documentKind DocumentKind?
+  documentKind  DocumentKind?
   // Information : question demandée (« person.birth », « property.legalStatus »…). Pièce ajoutée
   // automatiquement après une réponse : « auto:<question> ».
-  fieldKey     String?
+  fieldKey      String?
   // Information : valeurs au moment de la demande, puis réponse du client (historique de la ligne)
   previousValue Json?
   providedValue Json?
   // Nom simple montré à la personne (« Pièce d'identité de Marie Durand »)
-  label        String
-  reason       ComplementReason     @default(MISSING)
+  label         String
+  reason        ComplementReason     @default(MISSING)
   // Précision de l'équipe, affichée à la personne
-  note         String?              @db.Text
-  status       ComplementItemStatus @default(PENDING)
+  note          String?              @db.Text
+  status        ComplementItemStatus @default(PENDING)
 
   // Rattachement de la nouvelle pièce (une seule cible), comme les pièces du dossier
   personId     String?
@@ -1419,14 +1483,14 @@ model ComplementRequestItem {
   // Information : la réponse (providedValue) reste une proposition tant que l'équipe ne l'a pas acceptée.
   // baseValue = valeurs du dossier au moment de la réponse (pour voir si le dossier a changé depuis) ;
   // appliedBefore / appliedAfter = journal de ce qui a été écrit à l'acceptation.
-  baseValue     Json?
+  baseValue      Json?
   // Réponse du client telle qu'il l'a envoyée, rejouée sur le dossier au moment de l'acceptation
   proposedAnswer Json?
-  appliedBefore Json?
-  appliedAfter  Json?
-  appliedAt     DateTime?
-  appliedById   String?
-  appliedByName String?
+  appliedBefore  Json?
+  appliedAfter   Json?
+  appliedAt      DateTime?
+  appliedById    String?
+  appliedByName  String?
 
   providedAt DateTime?
   // Le client a envoyé cette réponse à l'équipe (« Envoyer »). Tant que c'est vide, ce qu'il a déposé ou
@@ -1580,4 +1644,3 @@ model BailTenantAgreementHistory {
 
   @@index([bailId, invalidatedAt])
 }
-

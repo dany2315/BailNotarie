@@ -1,0 +1,601 @@
+/**
+ * Catalogue des notifications de l'équipe : le seul endroit qui sait écrire une notification.
+ *
+ * La cloche, le toast, l'alerte du téléphone et le récap du matin affichent tous ce texte. Règles :
+ * - jamais de code technique (READY_FOR_NOTARY…) ni de mot anglais (lead, intake, landing page) ;
+ * - toujours qui, quoi, quel logement, et pour ce qui demande une action, quoi faire ensuite ;
+ * - un titre court (il doit tenir sur un écran verrouillé), le détail dans la phrase.
+ *
+ * Aucun import serveur : ce fichier est aussi chargé par les composants du navigateur. Les anciennes
+ * notifications, sans nom ni adresse dans leurs données, ont toujours une phrase de repli lisible.
+ */
+import { STATUS_LABELS, type BailStatusValue } from "@/lib/utils/bail-stage";
+
+export type NotificationLevel = "URGENT" | "TODO" | "GOOD" | "INFO";
+export type NotificationFamily = "money" | "clients" | "notaire" | "site" | "colleagues";
+export type NotificationIcon =
+  | "money"
+  | "money-alert"
+  | "form"
+  | "form-alert"
+  | "reply"
+  | "folder"
+  | "folder-check"
+  | "clock"
+  | "notary"
+  | "signed"
+  | "stop"
+  | "phone"
+  | "user"
+  | "comment"
+  | "trash"
+  | "chat"
+  | "documents";
+
+export const LEVEL_LABELS: Record<NotificationLevel, string> = {
+  URGENT: "Urgent",
+  TODO: "À faire",
+  GOOD: "Bonne nouvelle",
+  INFO: "Pour info",
+};
+
+export const FAMILY_LABELS: Record<NotificationFamily, { label: string; hint: string }> = {
+  money: { label: "Argent", hint: "Frais de dossier payés, paiements refusés, frais toujours pas payés" },
+  clients: { label: "Clients et dossiers", hint: "Formulaires reçus, réponses des clients, dossiers à vérifier ou bloqués" },
+  notaire: { label: "Notaire", hint: "Étapes du notaire, signature, demandes de documents, notaire qui n'avance pas" },
+  site: { label: "Site internet", hint: "Demandes de rappel et commentaires du blog" },
+  colleagues: { label: "Ce que font les collègues", hint: "Dossiers créés ou supprimés, notes laissées" },
+};
+
+/** Ce qu'il faut pour décrire une notification (une ligne de la table Notification, ou ce qu'on s'apprête à créer). */
+export interface NotificationInput {
+  type: string;
+  targetType?: string | null;
+  targetId?: string | null;
+  metadata?: unknown;
+  createdBy?: { name?: string | null; email?: string | null } | null;
+}
+
+export interface NotificationView {
+  title: string;
+  body: string;
+  level: NotificationLevel;
+  family: NotificationFamily;
+  icon: NotificationIcon;
+  /** Page à ouvrir au clic (chemin de l'application, ou lien tel:/mailto:). Null : rien à ouvrir. */
+  href: string | null;
+  /** Libellé du bouton. */
+  actionLabel: string | null;
+  /** Ne s'affiche plus dans la cloche (types arrêtés, trop de bruit). */
+  hidden: boolean;
+}
+
+/** Types qui ne sont plus créés : les anciennes lignes restent en base mais ne s'affichent plus. */
+export const HIDDEN_TYPES = new Set([
+  "PROPERTY_CREATED",
+  "PROPERTY_UPDATED",
+  "CLIENT_UPDATED",
+  "BAIL_UPDATED",
+  "INTAKE_REVOKED",
+  "COMPLETION_STATUS_CHANGED",
+]);
+
+type Meta = Record<string, any>;
+
+function clean(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const text = value.replace(/\s+/g, " ").trim();
+  return text && text !== "À compléter" ? text : null;
+}
+
+/** Adresse courte pour une ligne : « 12 rue des Lilas, 75011 Paris », coupée si très longue. */
+function place(meta: Meta): string | null {
+  const text = clean(meta.propertyLabel) ?? clean(meta.bailPropertyLabel) ?? clean(meta.propertyAddress) ?? clean(meta.address);
+  if (!text) return null;
+  return text.length > 70 ? `${text.slice(0, 69)}…` : text;
+}
+
+function actor(meta: Meta, input: NotificationInput): string {
+  return clean(meta.actorName) ?? clean(input.createdBy?.name) ?? clean(input.createdBy?.email?.split("@")[0]) ?? "Un collègue";
+}
+
+function notaryName(meta: Meta): string {
+  const name = clean(meta.notaireName);
+  if (!name) return "Le notaire";
+  return /^ma[iî]tre\b|^me\b/i.test(name) ? name : `Maître ${name}`;
+}
+
+function roleWord(meta: Meta): "propriétaire" | "locataire" | null {
+  const raw = String(meta.role ?? meta.intakeTarget ?? meta.profileType ?? meta.target ?? "").toUpperCase();
+  if (raw.includes("OWNER") || raw.includes("PROPRI")) return "propriétaire";
+  if (raw.includes("TENANT") || raw.includes("LOCATAIRE")) return "locataire";
+  return null;
+}
+
+/** « Marie Dubois » ou, sans nom, « le locataire » / « le client ». */
+function who(meta: Meta, fallback = "le client"): string {
+  const name = clean(meta.clientName) ?? clean(meta.name);
+  if (name) return name;
+  const role = roleWord(meta);
+  return role ? `le ${role}` : fallback;
+}
+
+function capitalize(text: string): string {
+  return text ? text[0].toUpperCase() + text.slice(1) : text;
+}
+
+function join(...parts: Array<string | null | undefined | false>): string {
+  return parts.filter(Boolean).join(" · ");
+}
+
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count > 1 ? many : one}`;
+}
+
+function days(value: unknown): number | null {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
+}
+
+/** Lien de la page concernée, d'après la cible de la notification et ses données. */
+export function targetHref(input: NotificationInput): string | null {
+  const meta = (input.metadata ?? {}) as Meta;
+  const id = input.targetId;
+  // Notification d'un notaire : toujours vers son espace.
+  if (input.targetType === "NOTAIRE_DOSSIER") return id ? `/notaire/dossiers?dossierId=${id}` : "/notaire/dossiers";
+  if (meta.bailId && typeof meta.bailId === "string") return `/interface/baux/${meta.bailId}`;
+  switch (input.targetType) {
+    case "BAIL":
+      return id ? `/interface/baux/${id}` : null;
+    case "CLIENT":
+      return id ? `/interface/clients/${id}` : null;
+    case "PROPERTY":
+      return id ? `/interface/properties/${id}` : null;
+    case "NOTAIRE_DOSSIER":
+      return id ? `/notaire/dossiers?dossierId=${id}` : null;
+    case "INTAKE":
+      if (meta.clientId && typeof meta.clientId === "string") return `/interface/clients/${meta.clientId}`;
+      return "/interface/intakes";
+    default:
+      return null;
+  }
+}
+
+function statusLabel(status: unknown): string {
+  return STATUS_LABELS[status as BailStatusValue] ?? "une nouvelle étape";
+}
+
+const NOTARY_ORDER = ["READY_FOR_NOTARY", "CLIENT_CONTACTED", "PROVISION_RECEIVED", "SIGNED"];
+
+function describeStatusChange(meta: Meta, input: NotificationInput, href: string | null): Omit<NotificationView, "hidden"> {
+  const where = place(meta);
+  const to = String(meta.newStatus ?? "");
+  const from = String(meta.oldStatus ?? "");
+  const base = { href, family: "notaire" as NotificationFamily };
+
+  if (meta.byNotaire) {
+    const notary = notaryName(meta);
+    const back = NOTARY_ORDER.includes(to) && NOTARY_ORDER.indexOf(to) < NOTARY_ORDER.indexOf(from);
+    if (back) {
+      return {
+        ...base,
+        title: "Le notaire est revenu en arrière",
+        body: join(`${notary} a remis le dossier à l'étape « ${statusLabel(to)} »`, where),
+        level: "TODO",
+        icon: "notary",
+        actionLabel: "Voir le dossier",
+      };
+    }
+    switch (to) {
+      case "CLIENT_CONTACTED":
+        return { ...base, title: "Le notaire a contacté les clients", body: join(notary, where), level: "INFO", icon: "notary", actionLabel: "Voir le dossier" };
+      case "PROVISION_RECEIVED":
+        return {
+          ...base,
+          title: "Provision versée au notaire",
+          body: join(`Le client a payé ${notary} : la rédaction du bail commence`, where),
+          level: "GOOD",
+          icon: "money",
+          actionLabel: "Voir le dossier",
+        };
+      case "SIGNED":
+        return { ...base, title: "Bail signé", body: join(`${notary} a fait signer le bail`, where), level: "GOOD", icon: "signed", actionLabel: "Voir le dossier" };
+      case "DESISTE":
+        return {
+          ...base,
+          title: "Le client abandonne",
+          body: join(`${notary} indique que le client renonce au bail`, where),
+          level: "URGENT",
+          icon: "stop",
+          actionLabel: "Voir le dossier",
+        };
+      case "CLASSE_SANS_SUITE":
+        return {
+          ...base,
+          title: "Dossier arrêté par le notaire",
+          body: join(`${notary} a classé le dossier sans suite`, where),
+          level: "URGENT",
+          icon: "stop",
+          actionLabel: "Voir le dossier",
+        };
+      default:
+        return { ...base, title: "Le notaire a avancé le dossier", body: join(`${notary} : étape « ${statusLabel(to)} »`, where), level: "INFO", icon: "notary", actionLabel: "Voir le dossier" };
+    }
+  }
+
+  switch (to) {
+    case "PENDING_VALIDATION":
+      return {
+        ...base,
+        family: "clients",
+        title: "Dossier complet : à vérifier",
+        body: where
+          ? `Propriétaire et locataire ont tout envoyé pour le ${where}. Il reste à vérifier les pièces avant de l'envoyer au notaire.`
+          : "Propriétaire et locataire ont tout envoyé. Il reste à vérifier les pièces avant de l'envoyer au notaire.",
+        level: "TODO",
+        icon: "folder-check",
+        actionLabel: "Vérifier le dossier",
+      };
+    case "READY_FOR_NOTARY":
+      return {
+        ...base,
+        family: "clients",
+        title: "Prêt à partir chez le notaire",
+        body: where ? `Le dossier du ${where} est validé. Prochaine étape : le confier à un notaire.` : "Le dossier est validé. Prochaine étape : le confier à un notaire.",
+        level: "TODO",
+        icon: "notary",
+        actionLabel: "Choisir le notaire",
+      };
+    default:
+      return {
+        ...base,
+        family: "clients",
+        title: "Le dossier change d'étape",
+        body: join(`Nouvelle étape : « ${statusLabel(to)} »`, where),
+        level: "INFO",
+        icon: "folder",
+        actionLabel: "Voir le dossier",
+      };
+  }
+}
+
+/** Décrit une notification : titre, phrase, niveau, famille, lien et bouton. */
+export function describeNotification(input: NotificationInput): NotificationView {
+  const meta = (input.metadata ?? {}) as Meta;
+  const href = targetHref(input);
+  const where = place(meta);
+  const hidden = HIDDEN_TYPES.has(input.type);
+  const view = (v: Omit<NotificationView, "hidden">): NotificationView => ({ ...v, hidden });
+
+  switch (input.type) {
+    // ——— Argent ———
+    case "PAYMENT_RECEIVED":
+      return view({
+        title: "Frais de dossier payés",
+        body: join(`${capitalize(who(meta))} a payé${meta.amountLabel ? ` ${meta.amountLabel}` : ""}`, where),
+        level: "GOOD",
+        family: "money",
+        icon: "money",
+        href,
+        actionLabel: "Voir le dossier",
+      });
+    case "PAYMENT_FAILED":
+      return view({
+        title: "Paiement refusé",
+        body: join(`Le paiement de ${who(meta)} a été refusé${clean(meta.reason) ? ` (${clean(meta.reason)})` : ""}. Il faut le recontacter`, where),
+        level: "URGENT",
+        family: "money",
+        icon: "money-alert",
+        href,
+        actionLabel: href ? "Voir le dossier" : null,
+      });
+    case "PAYMENT_OVERDUE":
+      return view({
+        title: "Frais toujours pas payés",
+        body: join(`Dossier ouvert il y a ${plural(days(meta.days) ?? 7, "jour", "jours")}, toujours sans paiement`, clean(meta.ownerName), where),
+        level: "TODO",
+        family: "money",
+        icon: "money-alert",
+        href,
+        actionLabel: "Relancer",
+      });
+
+    // ——— Clients et formulaires ———
+    case "CLIENT_CREATED_FROM_LANDING_PAGE":
+      return view({
+        title: roleWord(meta) === "locataire" ? "Nouveau locataire inscrit sur le site" : "Nouveau propriétaire inscrit sur le site",
+        body: `${capitalize(who(meta, "Une personne"))} vient de commencer un dossier sur bailnotarie.fr. Il reste à remplir le formulaire.`,
+        level: "INFO",
+        family: "clients",
+        icon: "user",
+        href,
+        actionLabel: "Voir sa fiche",
+      });
+    case "INTAKE_SUBMITTED": {
+      const role = roleWord(meta);
+      return view({
+        title: role === "locataire" ? "Formulaire du locataire reçu" : role === "propriétaire" ? "Formulaire du propriétaire reçu" : "Formulaire reçu",
+        body: join(`${capitalize(who(meta))} a envoyé ses informations et ses pièces`, where, clean(meta.diagnostics) && `Diagnostics : ${clean(meta.diagnostics)}`),
+        level: "TODO",
+        family: "clients",
+        icon: "form",
+        href,
+        actionLabel: "Voir ce qui a été envoyé",
+      });
+    }
+    case "INTAKE_NOT_OPENED":
+      return view({
+        title: "Formulaire jamais ouvert",
+        body: join(
+          `${capitalize(who(meta))} n'a pas ouvert le lien envoyé il y a ${plural(days(meta.days) ?? 3, "jour", "jours")}. L'adresse e-mail est peut-être fausse${clean(meta.email) ? ` (${clean(meta.email)})` : ""}`,
+          where,
+        ),
+        level: "TODO",
+        family: "clients",
+        icon: "form-alert",
+        href,
+        actionLabel: "Vérifier l'adresse e-mail",
+      });
+    case "INTAKE_STARTED_NOT_SUBMITTED":
+      return view({
+        title: "Formulaire commencé mais pas envoyé",
+        body: join(`${capitalize(who(meta))} l'a ouvert il y a ${plural(days(meta.days) ?? 2, "jour", "jours")} sans le terminer`, where),
+        level: "TODO",
+        family: "clients",
+        icon: "form-alert",
+        href,
+        actionLabel: "Le relancer",
+      });
+    case "COMPLEMENT_SUBMITTED": {
+      const count = days(meta.count);
+      return view({
+        title: "Réponse reçue : à contrôler",
+        body: join(
+          `${capitalize(who(meta))}${roleWord(meta) && clean(meta.clientName) ? ` (${roleWord(meta)})` : ""} a envoyé ${count ? plural(count, "élément demandé", "éléments demandés") : "ce qui était demandé"}`,
+          where,
+          clean(meta.diagnostics) && `Diagnostics : ${clean(meta.diagnostics)}`,
+        ),
+        level: "TODO",
+        family: "clients",
+        icon: "reply",
+        href,
+        actionLabel: "Contrôler la réponse",
+      });
+    }
+    case "COMPLEMENT_NO_ANSWER":
+      return view({
+        title: "Pas de réponse du client",
+        body: join(`${capitalize(who(meta))} n'a pas répondu à la demande envoyée il y a ${plural(days(meta.days) ?? 4, "jour", "jours")}`, where),
+        level: "TODO",
+        family: "clients",
+        icon: "clock",
+        href,
+        actionLabel: "Relancer",
+      });
+    case "DOSSIER_STALLED":
+      return view({
+        title: "Dossier qui n'avance plus",
+        body: join(
+          `Rien ne s'est passé depuis ${plural(days(meta.days) ?? 10, "jour", "jours")}${clean(meta.waitingFor) ? `. Il attend : ${clean(meta.waitingFor)}` : ""}`,
+          where,
+        ),
+        level: "TODO",
+        family: "clients",
+        icon: "clock",
+        href,
+        actionLabel: "Ouvrir le dossier",
+      });
+    case "BAIL_STATUS_CHANGED":
+      return view(describeStatusChange(meta, input, href));
+    case "DIAGNOSTICS_TO_REVIEW": {
+      const parts = [meta.toFix ? `${meta.toFix} à remplacer` : null, meta.toCheck ? `${meta.toCheck} à vérifier` : null].filter(Boolean).join(", ");
+      return view({
+        title: "Diagnostics à contrôler",
+        body: join(parts ? `Diagnostics : ${parts}` : "Des diagnostics sont à contrôler", where),
+        level: "TODO",
+        family: "clients",
+        icon: "documents",
+        href,
+        actionLabel: "Voir les diagnostics",
+      });
+    }
+
+    // ——— Notaire ———
+    case "COMPLEMENT_REQUESTED_BY_NOTAIRE": {
+      const count = days(meta.count);
+      return view({
+        title: "Le notaire demande des documents",
+        body: join(`${notaryName(meta)} attend ${count ? plural(count, "élément", "éléments") : "des éléments"} de ${who(meta)}`, where),
+        level: "INFO",
+        family: "notaire",
+        icon: "documents",
+        href,
+        actionLabel: "Suivre la demande",
+      });
+    }
+    case "NOTAIRE_STALLED":
+      return view({
+        title: "Le notaire n'avance pas",
+        body: join(`${notaryName(meta)} a le dossier depuis ${plural(days(meta.days) ?? 7, "jour", "jours")} sans avoir contacté les clients`, where),
+        level: "TODO",
+        family: "notaire",
+        icon: "clock",
+        href,
+        actionLabel: "Relancer le notaire",
+      });
+    case "CHAT_UNANSWERED":
+      return view({
+        title: "Un client attend le notaire",
+        body: join(`${capitalize(who(meta))} a écrit à ${notaryName(meta)} il y a ${plural(days(meta.hours) ?? 48, "heure", "heures")}, sans réponse`, where),
+        level: "TODO",
+        family: "notaire",
+        icon: "chat",
+        href,
+        actionLabel: "Voir le dossier",
+      });
+
+    // ——— Site ———
+    case "CONTACT_REQUEST": {
+      const phone = clean(meta.phone);
+      const email = clean(meta.email);
+      return view({
+        title: "Une personne demande à être rappelée",
+        body: join(`${capitalize(who(meta, "Quelqu'un"))} a écrit depuis le site`, phone, !phone && email, clean(meta.excerpt) && `« ${clean(meta.excerpt)} »`),
+        level: "TODO",
+        family: "site",
+        icon: "phone",
+        href: phone ? `tel:${phone.replace(/[^\d+]/g, "")}` : email ? `mailto:${email}` : null,
+        actionLabel: phone ? "Appeler" : email ? "Répondre par e-mail" : null,
+      });
+    }
+    case "BLOG_COMMENT":
+      return view({
+        title: "Nouveau commentaire sur le blog",
+        body: join(`${capitalize(who(meta, "Un lecteur"))} sur « ${clean(meta.articleTitle) ?? "un article"} »`, clean(meta.excerpt) && `« ${clean(meta.excerpt)} »`),
+        level: "INFO",
+        family: "site",
+        icon: "comment",
+        href: clean(meta.articleSlug) ? `/blog/${clean(meta.articleSlug)}` : null,
+        actionLabel: clean(meta.articleSlug) ? "Lire le commentaire" : null,
+      });
+
+    // ——— Collègues ———
+    case "LEAD_CREATED": {
+      const contact = clean(meta.name) ?? clean(meta.phone) ?? clean(meta.email);
+      return view({
+        title: `Nouveau contact ajouté par ${actor(meta, input)}`,
+        body: join(contact ?? "Un contact à rappeler", contact !== clean(meta.phone) && clean(meta.phone)),
+        level: "INFO",
+        family: "colleagues",
+        icon: "user",
+        href,
+        actionLabel: "Voir le contact",
+      });
+    }
+    case "LEAD_CONVERTED":
+      return view({
+        title: meta.newProfilType === "LOCATAIRE" ? "Contact devenu locataire" : "Contact devenu propriétaire",
+        body: join(clean(meta.clientName) ?? "Un formulaire lui a été envoyé", clean(meta.clientName) && "Un formulaire lui a été envoyé"),
+        level: "INFO",
+        family: "colleagues",
+        icon: "user",
+        href,
+        actionLabel: "Voir sa fiche",
+      });
+    case "CLIENT_CREATED": {
+      const role = roleWord(meta) ?? "propriétaire";
+      if (meta.createdByForm && !meta.fromLeadConversion) {
+        return view({
+          title: `Nouveau ${role} inscrit sur le site`,
+          body: `${capitalize(who(meta, "Une personne"))} vient de commencer un dossier. Il reste à remplir le formulaire.`,
+          level: "INFO",
+          family: "clients",
+          icon: "user",
+          href,
+          actionLabel: "Voir sa fiche",
+        });
+      }
+      if (input.targetType === "BAIL" || meta.bailPropertyLabel) {
+        return view({
+          title: `Locataire ajouté par ${actor(meta, input)}`,
+          body: join(clean(meta.clientName), where),
+          level: "INFO",
+          family: "colleagues",
+          icon: "user",
+          href,
+          actionLabel: "Voir le dossier",
+        });
+      }
+      return view({
+        title: `Nouveau ${role} ajouté par ${actor(meta, input)}`,
+        body: clean(meta.clientName) ?? "Fiche client créée",
+        level: "INFO",
+        family: "colleagues",
+        icon: "user",
+        href,
+        actionLabel: "Voir sa fiche",
+      });
+    }
+    case "BAIL_CREATED":
+      return view({
+        title: meta.createdByForm ? "Nouveau dossier créé depuis un formulaire" : `Nouveau dossier créé par ${actor(meta, input)}`,
+        body: join(where ?? "Logement à préciser", clean(meta.ownerName) && `Propriétaire : ${clean(meta.ownerName)}`),
+        level: "INFO",
+        family: "colleagues",
+        icon: "folder",
+        href,
+        actionLabel: "Ouvrir le dossier",
+      });
+    case "BAIL_DELETED":
+      return view({
+        title: `Dossier supprimé par ${actor(meta, input)}`,
+        body: where ?? "Le dossier n'existe plus",
+        level: "INFO",
+        family: "colleagues",
+        icon: "trash",
+        href: null,
+        actionLabel: null,
+      });
+    case "CLIENT_DELETED":
+      return view({
+        title: `Client supprimé par ${actor(meta, input)}`,
+        body: join(clean(meta.clientName) ?? "Fiche supprimée", clean(meta.clientEmail)),
+        level: "INFO",
+        family: "colleagues",
+        icon: "trash",
+        href: null,
+        actionLabel: null,
+      });
+    case "PROPERTY_DELETED":
+      return view({
+        title: `Bien supprimé par ${actor(meta, input)}`,
+        body: where ?? "Le bien n'existe plus",
+        level: "INFO",
+        family: "colleagues",
+        icon: "trash",
+        href: null,
+        actionLabel: null,
+      });
+    case "COMMENT_CREATED": {
+      const excerpt = clean(meta.commentBody);
+      return view({
+        title: `Note de ${actor(meta, input)}`,
+        body: join(excerpt ? `« ${excerpt.length > 90 ? `${excerpt.slice(0, 89)}…` : excerpt} »` : "Nouvelle note", clean(meta.entityName) ?? where),
+        level: "INFO",
+        family: "colleagues",
+        icon: "comment",
+        href,
+        actionLabel: "Voir la note",
+      });
+    }
+
+    // ——— Anciens types, plus créés (masqués de la cloche) ———
+    case "PROPERTY_CREATED":
+      return view({ title: "Nouveau bien créé", body: where ?? "Bien ajouté", level: "INFO", family: "colleagues", icon: "folder", href, actionLabel: "Voir le bien" });
+    case "PROPERTY_UPDATED":
+      return view({ title: "Bien modifié", body: where ?? "Informations du bien mises à jour", level: "INFO", family: "colleagues", icon: "folder", href, actionLabel: "Voir le bien" });
+    case "CLIENT_UPDATED":
+      return view({ title: "Fiche client modifiée", body: clean(meta.clientName) ?? "Informations mises à jour", level: "INFO", family: "colleagues", icon: "user", href, actionLabel: "Voir la fiche" });
+    case "BAIL_UPDATED":
+      return view({ title: "Dossier modifié", body: where ?? "Informations du dossier mises à jour", level: "INFO", family: "colleagues", icon: "folder", href, actionLabel: "Voir le dossier" });
+    case "INTAKE_REVOKED":
+      return view({ title: "Lien de formulaire désactivé", body: "Le lien envoyé au client ne fonctionne plus", level: "INFO", family: "colleagues", icon: "form-alert", href, actionLabel: null });
+    case "COMPLETION_STATUS_CHANGED":
+      return view({
+        title: meta.entityType === "CLIENT" ? "Informations d'un client à vérifier" : "Informations d'un bien à vérifier",
+        body: "Le client a complété sa fiche",
+        level: "INFO",
+        family: "clients",
+        icon: "form",
+        href,
+        actionLabel: "Voir",
+      });
+    default:
+      return view({ title: "Nouvelle notification", body: where ?? "", level: "INFO", family: "colleagues", icon: "folder", href, actionLabel: href ? "Voir" : null });
+  }
+}
+
+/** Le niveau suffit-il à envoyer une alerte (téléphone, ordinateur) ? « Pour info » : seulement si la personne l'a choisi. */
+export function levelAlerts(level: NotificationLevel): boolean {
+  return level !== "INFO";
+}

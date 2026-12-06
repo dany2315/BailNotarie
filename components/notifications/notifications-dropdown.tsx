@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { Bell } from "lucide-react";
-import { notaireStepMessage } from "@/lib/utils/notaire-step-notification";
+import { describeNotification } from "@/lib/notifications/catalog";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -35,67 +35,16 @@ interface Notification {
   } | null;
 }
 
+/** Même texte clair que la cloche de l'équipe (catalogue commun). */
 function getNotificationMessage(notification: Notification): string {
-  const metadata = notification.metadata || {};
-  
-  switch (notification.type) {
-    case "COMMENT_CREATED": {
-      const entityType = metadata.entityType || "élément";
-      const entityName = metadata.entityName || "cet élément";
-      return `Nouveau commentaire sur le ${entityType}: ${entityName}`;
-    }
-    case "CLIENT_CREATED":
-      return metadata.createdByForm 
-        ? "Nouveau client créé via formulaire" 
-        : "Nouveau client créé";
-    case "CLIENT_UPDATED":
-      return "Client modifié";
-    case "CLIENT_DELETED":
-      return "Client supprimé";
-    case "PROPERTY_CREATED":
-      return metadata.createdByForm 
-        ? "Nouveau bien créé via formulaire" 
-        : "Nouveau bien créé";
-    case "PROPERTY_UPDATED":
-      return "Bien modifié";
-    case "PROPERTY_DELETED":
-      return "Bien supprimé";
-    case "BAIL_CREATED":
-      return metadata.createdByForm 
-        ? "Nouveau bail créé via formulaire" 
-        : "Nouveau bail créé";
-    case "BAIL_UPDATED":
-      return "Bail modifié";
-    case "BAIL_DELETED":
-      return "Bail supprimé";
-    case "BAIL_STATUS_CHANGED":
-      return notaireStepMessage(metadata) ?? `Statut du bail changé: ${metadata.oldStatus} → ${metadata.newStatus}`;
-    case "INTAKE_SUBMITTED":
-      return `Formulaire ${metadata.intakeTarget === "OWNER" ? "propriétaire" : "locataire"} soumis`;
-    case "INTAKE_REVOKED":
-      return "Lien d'intake révoqué";
-    case "COMPLETION_STATUS_CHANGED": {
-      const entityType = metadata.entityType === "CLIENT" ? "client" : "bien";
-      return `Statut de complétion du ${entityType} changé: ${metadata.oldStatus} → ${metadata.newStatus}`;
-    }
-    case "LEAD_CREATED":
-      return "Nouveau lead créé";
-    case "DIAGNOSTICS_TO_REVIEW": {
-      const parts = [
-        metadata.toFix ? `${metadata.toFix} à remplacer` : null,
-        metadata.toCheck ? `${metadata.toCheck} à vérifier` : null,
-      ].filter(Boolean);
-      return `Diagnostics à régler — ${metadata.propertyLabel || "un bien"}${parts.length ? ` : ${parts.join(", ")}` : ""}`;
-    }
-    case "COMPLEMENT_SUBMITTED":
-      return `Réponse reçue — ${metadata.clientName || "le client"} a répondu à la demande${metadata.propertyLabel ? ` (${metadata.propertyLabel})` : ""}`;
-    case "COMPLEMENT_REQUESTED_BY_NOTAIRE":
-      return `Demande du notaire — ${metadata.notaireName || "le notaire"} a demandé ${metadata.count || ""} élément${(metadata.count || 0) > 1 ? "s" : ""} à ${metadata.clientName || "un client"}${metadata.propertyLabel ? ` (${metadata.propertyLabel})` : ""}`;
-    case "LEAD_CONVERTED":
-      return `Lead converti en ${metadata.newProfilType === "PROPRIETAIRE" ? "propriétaire" : "locataire"}`;
-    default:
-      return "Nouvelle notification";
-  }
+  const view = describeNotification({
+    type: notification.type,
+    targetType: notification.targetType,
+    targetId: notification.targetId,
+    metadata: notification.metadata,
+    createdBy: notification.createdBy,
+  });
+  return view.body ? `${view.title} — ${view.body}` : view.title;
 }
 
 function getNotificationLink(notification: Notification): string | null {
@@ -125,7 +74,7 @@ function getNotificationLink(notification: Notification): string | null {
 const subscribeNothing = () => () => {};
 
 export function NotificationsDropdown({
-  allHref = "/interface/notifications",
+  allHref = null,
 }: {
   /** Page de toutes les notifications ; null dans un espace qui n'en a pas (notaire). */
   allHref?: string | null;

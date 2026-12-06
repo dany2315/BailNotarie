@@ -34,6 +34,7 @@ import { DIAGNOSTIC_ITEM_KEYS, isDiagnosticItemKey } from "@/lib/diagnostics/sch
 import { isValidUploadKey } from "@/lib/upload-access";
 import { createUserForClient } from "@/lib/utils/user-creation";
 import { createNotificationForAllUsers, createNotificationForUser } from "@/lib/utils/notifications";
+import { resolveTeamNotificationsSafely } from "@/lib/notifications/notify";
 import {
   updateClientCompletionStatus,
   updatePropertyCompletionStatus,
@@ -1065,6 +1066,7 @@ export async function cancelComplementRequest(data: unknown): Promise<{ success:
   if (request && !(await allowed(() => requireRequestAccess(request)))) return { success: false, error: "Accès refusé" };
   if (!request || !ACTIVE_STATUSES.includes(request.status)) return { success: false, error: "Cette demande est déjà terminée" };
   await prisma.complementRequest.update({ where: { id: request.id }, data: { status: ComplementRequestStatus.CANCELLED, closedAt: new Date() } });
+  await resolveTeamNotificationsSafely({ metadataEquals: ["requestId", request.id] });
   revalidateBail(request.bailId);
   return { success: true };
 }
@@ -1268,6 +1270,8 @@ async function acceptItem(
 
 /** Ferme la demande quand toutes ses pièces sont acceptées. */
 async function closeIfDone(requestId: string) {
+  // Appelée après chaque contrôle : la réponse a été regardée, la notification « à contrôler » est traitée.
+  await resolveTeamNotificationsSafely({ metadataEquals: ["requestId", requestId], types: [NotificationType.COMPLEMENT_SUBMITTED] });
   const left = await prisma.complementRequestItem.count({ where: { requestId, status: { not: ComplementItemStatus.ACCEPTED } } });
   if (left === 0) {
     await prisma.complementRequest.update({ where: { id: requestId }, data: { status: ComplementRequestStatus.ACCEPTED, closedAt: new Date() } });
@@ -2164,7 +2168,7 @@ export async function submitComplementRequest(data: unknown): Promise<{ success:
         "BAIL",
         request.bailId,
         user.id,
-        { clientName, role, propertyLabel: address, count: request.items.length, diagnostics },
+        { clientName, role, propertyLabel: address, count: request.items.length, diagnostics, requestId: request.id },
         {
           facts: [
             ["Dossier", address || "—"],

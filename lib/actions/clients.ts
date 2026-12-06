@@ -1484,7 +1484,7 @@ export async function submitOwnerForm(data: unknown, paymentIntentId?: string) {
           "INTAKE",
           ownerIntakeLinkId,
           null,
-          { intakeTarget: "OWNER", clientName, propertyLabel: address, diagnostics },
+          { intakeTarget: "OWNER", clientName, propertyLabel: address, diagnostics, bailId: bail?.id ?? null, clientId: validated.clientId },
           {
             facts: [
               ["Dossier", address || "—"],
@@ -2009,7 +2009,7 @@ export async function submitTenantForm(data: unknown) {
           "INTAKE",
           updatedIntakeLinkId,
           null,
-          { intakeTarget: "TENANT", clientName, propertyLabel: address },
+          { intakeTarget: "TENANT", clientName, propertyLabel: address, bailId: intakeLink.bailId ?? null, clientId: validated.clientId },
           {
             facts: [
               ["Dossier", address || "—"],

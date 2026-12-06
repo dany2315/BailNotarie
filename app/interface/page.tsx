@@ -7,6 +7,7 @@ import { WorkQueue } from "@/components/dashboard/work-queue";
 import { STAGES, STAGE_ORDER, STATUS_LABELS, type BailStatusValue } from "@/lib/utils/bail-stage";
 import { cn } from "@/lib/utils";
 import { LocalDateTime } from "@/components/shared/local-date-time";
+import { PushEnableBanner } from "@/components/notifications/push-enable-banner";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +33,8 @@ export default async function InterfacePage() {
         </div>
         <DashboardActionButtons />
       </div>
+
+      <PushEnableBanner />
 
       <form action="/interface/recherche" method="get" role="search">
         <label className="flex min-h-12 items-center gap-3 rounded-xl border bg-background px-4 focus-within:ring-2 focus-within:ring-ring">

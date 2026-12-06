@@ -500,7 +500,8 @@ export async function changeBailTenantAdmin(data: unknown): Promise<Result<{ ten
     await createNotificationForAllUsers(NotificationType.CLIENT_CREATED, "BAIL", bailId, user.id, {
       createdByForm: false,
       profileType: ProfilType.LOCATAIRE,
-      bailPropertyLabel: bail.property?.label || bail.property?.fullAddress?.split(",")[0] || null,
+      clientName: option.name || null,
+      bailPropertyLabel: bail.property?.label || bail.property?.fullAddress || null,
     }).catch((error) => console.error("[changeBailTenantAdmin] notification", error));
   }
 

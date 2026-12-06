@@ -664,6 +664,9 @@ export async function deleteLease(id: string): Promise<{ success: true } | { suc
     where: { bailId: id },
   });
 
+  // Adresse lue avant la suppression : la notification dit quel dossier a disparu.
+  const deletedProperty = await prisma.bail.findUnique({ where: { id }, select: { property: { select: { label: true, fullAddress: true } } } });
+
   // Supprimer le bail
   await prisma.bail.delete({ where: { id } });
   
@@ -672,7 +675,8 @@ export async function deleteLease(id: string): Promise<{ success: true } | { suc
     NotificationType.BAIL_DELETED,
     "BAIL",
     id,
-    user.id
+    user.id,
+    { propertyLabel: deletedProperty?.property?.fullAddress || deletedProperty?.property?.label || null, deleted: true }
   );
   
   revalidatePath("/interface/baux");

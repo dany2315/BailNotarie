@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { blogData } from '@/lib/blog-data';
 import { z } from 'zod';
-import { triggerBlogCommentNotificationEmail } from '@/lib/inngest/helpers';
+import { NotificationType } from '@prisma/client';
+import { notifyTeamSafely } from '@/lib/notifications/notify';
 
 // Schéma de validation pour les commentaires
 const commentSchema = z.object({
@@ -73,33 +74,18 @@ export async function POST(request: NextRequest) {
     });
     
     
-    // Envoyer un email de notification aux administrateurs
-    try {
-      const baseUrl = process.env.NEXT_PUBLIC_URL || 'https://www.bailnotarie.fr';
-      const articleUrl = `${baseUrl.replace(/\/$/, '')}/blog/${article.slug}`;
-      const commentDate = new Date(comment.createdAt).toLocaleDateString('fr-FR', {
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit'
-      });
-
-      await triggerBlogCommentNotificationEmail({
-        commenterName: validatedData.name,
-        commenterEmail: validatedData.email,
-        commentContent: validatedData.content,
+    // L'équipe est prévenue par une notification (plus d'e-mail interne).
+    await notifyTeamSafely({
+      type: NotificationType.BLOG_COMMENT,
+      metadata: {
+        name: validatedData.name,
         articleTitle: article.title,
-        articleUrl: articleUrl,
-        commentDate: commentDate,
-      });
-      
-      console.log('✅ Email de notification déclenché');
-    } catch (emailError) {
-      // Ne pas bloquer la création du commentaire si l'email échoue
-      console.error('⚠️ Erreur lors de l\'envoi de l\'email de notification:', emailError);
-    }
-    
+        articleSlug: article.slug,
+        excerpt: validatedData.content.replace(/\s+/g, ' ').trim().slice(0, 140),
+        commentId: comment.id,
+      },
+    });
+
     return NextResponse.json(
       { 
         message: 'Commentaire soumis avec succès',

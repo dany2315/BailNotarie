@@ -1,10 +1,9 @@
 import { serve } from "inngest/next";
 import { inngest } from "@/lib/inngest/client";
-import { sendContactConfirmationEmail, sendContactNotificationEmail } from "@/lib/inngest/functions/contact";
+import { sendContactConfirmationEmail } from "@/lib/inngest/functions/contact";
 import { sendNotificationEmail } from "@/lib/inngest/functions/notifications";
 import { sendOwnerFormEmail, sendTenantFormEmail, sendIntakeConfirmationEmail, sendTenantSubmittedNotificationEmail } from "@/lib/inngest/functions/intake-forms";
 import { sendLeadConversionEmail } from "@/lib/inngest/functions/leads";
-import { sendBlogCommentNotificationEmail } from "@/lib/inngest/functions/blog-comments";
 import { sendNotaireWelcomeEmail } from "@/lib/inngest/functions/notaires";
 import { sendChatMessageNotificationEmail } from "@/lib/inngest/functions/chat-messages";
 import { sendDocumentRequestEmail, sendDocumentReceivedEmail } from "@/lib/inngest/functions/document-requests";
@@ -16,20 +15,19 @@ import {
 import { sendCompletionStatusEmail } from "@/lib/inngest/functions/completion-status-email";
 import { syncIrl } from "@/lib/inngest/functions/irl";
 import { sendTenantReconfirmation } from "@/lib/inngest/functions/tenant-reconfirmation";
+import { teamMorningChecks, teamMorningDigest } from "@/lib/inngest/functions/team-notifications";
 import { NextRequest } from "next/server";
 
 const handler = serve({
   client: inngest,
   functions: [
     sendContactConfirmationEmail,
-    sendContactNotificationEmail,
     sendNotificationEmail,
     sendOwnerFormEmail,
     sendTenantFormEmail,
     sendIntakeConfirmationEmail,
     sendTenantSubmittedNotificationEmail,
     sendLeadConversionEmail,
-    sendBlogCommentNotificationEmail,
     sendNotaireWelcomeEmail,
     sendChatMessageNotificationEmail,
     sendDocumentRequestEmail,
@@ -40,6 +38,8 @@ const handler = serve({
     sendCompletionStatusEmail,
     syncIrl,
     sendTenantReconfirmation,
+    teamMorningChecks,
+    teamMorningDigest,
   ],
 });
 

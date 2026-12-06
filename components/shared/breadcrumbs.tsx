@@ -12,7 +12,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   properties: "Biens",
   notaires: "Notaires",
   intakes: "Formulaires envoyés",
-  notifications: "Notifications",
+  notifications: "Réglages des alertes",
   recherche: "Recherche",
   edit: "Modifier",
   new: "Nouveau",

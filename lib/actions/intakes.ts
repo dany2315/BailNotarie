@@ -92,14 +92,7 @@ export async function revokeIntakeLink(id: string) {
     data: { status: "REVOKED" },
   });
   
-  // Créer une notification pour tous les utilisateurs (sauf celui qui a révoqué)
-  await createNotificationForAllUsers(
-    NotificationType.INTAKE_REVOKED,
-    "INTAKE",
-    id,
-    user.id,
-    { intakeTarget: intakeLink.target }
-  );
+  // Plus de notification à l'équipe : un lien désactivé se voit dans la liste des formulaires envoyés.
   
   revalidatePath("/interface/intakes");
   return intakeLink;
@@ -336,7 +329,7 @@ export async function submitIntake(data: unknown) {
     "INTAKE",
     updated.id,
     null, // Soumis par formulaire, pas par un utilisateur
-    { intakeTarget: intakeLink.target }
+    { intakeTarget: intakeLink.target, bailId: updated.bailId ?? null, clientId: updated.clientId ?? null }
   );
   return updated;
 }

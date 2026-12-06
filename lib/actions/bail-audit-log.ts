@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/auth-helpers";
-import { BailAuditEventType, BailStatus, Role, Prisma, type PrismaClient } from "@prisma/client";
+import { BailAuditEventType, BailStatus, NotificationType, Role, Prisma, type PrismaClient } from "@prisma/client";
 
 type PrismaLike = PrismaClient | Prisma.TransactionClient;
 
@@ -67,7 +67,8 @@ export async function createBailAuditLog(
   },
   tx: PrismaLike = prisma
 ) {
-  return tx.bailAuditLog.create({
+  const at = new Date();
+  const created = await tx.bailAuditLog.create({
     data: {
       bailId: data.bailId,
       eventType: data.eventType,
@@ -82,6 +83,28 @@ export async function createBailAuditLog(
       createdAt: data.createdAt,
     },
   });
+  // Notifications de l'équipe devenues sans objet (sans attendre, et sans jamais bloquer l'écriture du journal).
+  void closeTeamNotificationsFor(data.bailId, data.eventType, at);
+  return created;
+}
+
+/** Ce qu'un événement du dossier rend caduc dans les notifications « À faire » de l'équipe. */
+async function closeTeamNotificationsFor(bailId: string, eventType: BailAuditEventType, before: Date) {
+  const { resolveTeamNotificationsSafely } = await import("@/lib/notifications/notify");
+  const types: NotificationType[] = [NotificationType.DOSSIER_STALLED];
+  if (eventType === BailAuditEventType.STATUS_CHANGED) {
+    types.push(
+      NotificationType.BAIL_STATUS_CHANGED,
+      NotificationType.INTAKE_SUBMITTED,
+      NotificationType.NOTAIRE_STALLED,
+      NotificationType.INTAKE_NOT_OPENED,
+      NotificationType.INTAKE_STARTED_NOT_SUBMITTED,
+    );
+  }
+  if (eventType === BailAuditEventType.NOTAIRE_ASSIGNED) types.push(NotificationType.BAIL_STATUS_CHANGED);
+  if (eventType === BailAuditEventType.PAYMENT_RECEIVED) types.push(NotificationType.PAYMENT_FAILED, NotificationType.PAYMENT_OVERDUE);
+  if (eventType === BailAuditEventType.TENANT_FORM_SUBMITTED) types.push(NotificationType.INTAKE_NOT_OPENED, NotificationType.INTAKE_STARTED_NOT_SUBMITTED);
+  await resolveTeamNotificationsSafely({ bailId, types, before });
 }
 
 export async function getBailAuditLogs(bailId: string) {

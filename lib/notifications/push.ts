@@ -1,0 +1,143 @@
+// Module serveur : envoi des alertes Web Push aux appareils de l'équipe (téléphone, ordinateur).
+import webpush from "web-push";
+import { prisma } from "@/lib/prisma";
+import type { NotificationFamily, NotificationLevel } from "@/lib/notifications/catalog";
+
+export interface PushPayload {
+  title: string;
+  body: string;
+  /** Page à ouvrir au clic. */
+  url: string | null;
+  /** Même tag = l'alerte remplace la précédente sur l'appareil au lieu de s'empiler. */
+  tag: string;
+  level: NotificationLevel;
+  family: NotificationFamily;
+}
+
+let configured: boolean | null = null;
+
+/** Clés VAPID présentes et valides ? Sans elles, aucune alerte n'est envoyée (le reste fonctionne). */
+export function pushConfigured(): boolean {
+  if (configured !== null) return configured;
+  const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+  const privateKey = process.env.VAPID_PRIVATE_KEY;
+  if (!publicKey || !privateKey) return (configured = false);
+  try {
+    webpush.setVapidDetails(process.env.VAPID_SUBJECT || "mailto:support@bailnotarie.fr", publicKey, privateKey);
+    configured = true;
+  } catch (error) {
+    console.error("[push] clés VAPID invalides", error);
+    configured = false;
+  }
+  return configured;
+}
+
+/** Minutes écoulées depuis minuit, heure de Paris. */
+export function parisMinutes(date = new Date()): number {
+  const parts = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(date);
+  const hour = Number(parts.find((p) => p.type === "hour")?.value ?? 0) % 24;
+  const minute = Number(parts.find((p) => p.type === "minute")?.value ?? 0);
+  return hour * 60 + minute;
+}
+
+/** Heures calmes : entre quietStart et quietEnd (qui peut passer minuit). */
+export function inQuietHours(pref: { quietHours: boolean; quietStart: number; quietEnd: number }, date = new Date()): boolean {
+  if (!pref.quietHours) return false;
+  const now = parisMinutes(date);
+  const { quietStart: start, quietEnd: end } = pref;
+  if (start === end) return false;
+  return start < end ? now >= start && now < end : now >= start || now < end;
+}
+
+export const DEFAULT_PREFERENCE = {
+  money: true,
+  clients: true,
+  notaire: true,
+  site: true,
+  colleagues: "CLOCHE",
+  quietHours: true,
+  quietStart: 20 * 60,
+  quietEnd: 8 * 60,
+  morningDigest: true,
+} as const;
+
+type Preference = {
+  money: boolean;
+  clients: boolean;
+  notaire: boolean;
+  site: boolean;
+  colleagues: string;
+  quietHours: boolean;
+  quietStart: number;
+  quietEnd: number;
+};
+
+/** Cette personne veut-elle une alerte pour cette notification, maintenant ? */
+export function wantsAlert(pref: Preference, payload: Pick<PushPayload, "level" | "family">, date = new Date()): boolean {
+  if (payload.family === "colleagues") {
+    if (pref.colleagues !== "ALERTE") return false;
+  } else if (!pref[payload.family]) {
+    return false;
+  }
+  if (payload.level === "INFO" && payload.family !== "colleagues") return false;
+  if (payload.level !== "URGENT" && inQuietHours(pref, date)) return false;
+  return true;
+}
+
+/** Nombre de choses à faire (pastille de l'icône de l'appli). */
+async function todoCount(userId: string): Promise<number> {
+  return prisma.notification.count({
+    where: { recipientId: userId, resolvedAt: null, level: { in: ["TODO", "URGENT"] } },
+  });
+}
+
+/**
+ * Envoie l'alerte aux appareils des personnes qui la veulent. `force` ignore les réglages et les heures calmes
+ * (alerte de test, récap du matin). Les appareils qui n'existent plus (désinstallés, autorisation retirée) sont supprimés.
+ */
+export async function sendPushToUsers(
+  userIds: string[],
+  payload: PushPayload,
+  options: { force?: boolean } = {},
+): Promise<{ sent: number; skipped: number; failed: number }> {
+  const result = { sent: 0, skipped: 0, failed: 0 };
+  if (userIds.length === 0 || !pushConfigured()) return result;
+
+  const [subscriptions, preferences] = await Promise.all([
+    prisma.pushSubscription.findMany({ where: { userId: { in: userIds } } }),
+    prisma.notificationPreference.findMany({ where: { userId: { in: userIds } } }),
+  ]);
+  const prefByUser = new Map(preferences.map((p) => [p.userId, p]));
+  const badgeByUser = new Map<string, number>();
+
+  for (const sub of subscriptions) {
+    const pref = prefByUser.get(sub.userId) ?? DEFAULT_PREFERENCE;
+    if (!options.force && !wantsAlert(pref, payload)) {
+      result.skipped++;
+      continue;
+    }
+    if (!badgeByUser.has(sub.userId)) badgeByUser.set(sub.userId, await todoCount(sub.userId));
+    const body = JSON.stringify({ ...payload, badge: badgeByUser.get(sub.userId) ?? 0 });
+    try {
+      await webpush.sendNotification(
+        { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+        body,
+        { TTL: 60 * 60 * 24, urgency: payload.level === "URGENT" ? "high" : "normal", topic: payload.tag.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32) || undefined },
+      );
+      result.sent++;
+      await prisma.pushSubscription.update({ where: { id: sub.id }, data: { lastSuccessAt: new Date(), failureCount: 0 } });
+    } catch (error: any) {
+      result.failed++;
+      const status = error?.statusCode;
+      if (status === 404 || status === 410) {
+        await prisma.pushSubscription.delete({ where: { id: sub.id } }).catch(() => {});
+      } else {
+        console.error("[push] envoi refusé", status, error?.body || error?.message);
+        await prisma.pushSubscription
+          .update({ where: { id: sub.id }, data: { failureCount: { increment: 1 } } })
+          .catch(() => {});
+      }
+    }
+  }
+  return result;
+}
