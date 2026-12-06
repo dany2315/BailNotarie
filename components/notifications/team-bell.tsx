@@ -286,6 +286,9 @@ export function TeamBell() {
           side="right"
           className="w-full gap-0 p-0 sm:max-w-none [&>button.absolute]:hidden"
           aria-describedby={undefined}
+          // Plein écran : rien n'est « à côté ». Sur iPhone, un toucher dans le panneau (un filtre) peut être pris pour un
+          // toucher extérieur ou une perte de focus et refermer le panneau : il ne se ferme que par la croix ou un lien.
+          onInteractOutside={(event) => event.preventDefault()}
         >
           <SheetTitle className="sr-only">Notifications</SheetTitle>
           {panel(true)}
@@ -297,7 +300,13 @@ export function TeamBell() {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent align="end" sideOffset={8} className="w-[min(400px,calc(100vw-1rem))] p-0">
+      <PopoverContent
+        align="end"
+        sideOffset={8}
+        className="w-[min(400px,calc(100vw-1rem))] p-0"
+        // Un clic à côté referme toujours ; un simple changement de focus (tablette, filtre touché) ne referme plus.
+        onFocusOutside={(event) => event.preventDefault()}
+      >
         {panel(false)}
       </PopoverContent>
     </Popover>
