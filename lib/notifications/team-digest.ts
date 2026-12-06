@@ -1,14 +1,15 @@
 /**
  * Récap du matin (9 h du lundi au vendredi, heure de Paris) : le seul e-mail de l'équipe. Pour chaque administrateur qui l'a gardé,
- * la liste de ce qui reste « À faire » (urgences d'abord), et rien les jours où tout est à jour.
- * Envoie aussi l'alerte « Votre journée : N choses à faire » sur ses appareils.
+ * la liste de ce qui attend sans bouger (trouvé par la recherche qui part juste avant), et rien les jours où tout est à jour.
+ * Envoie aussi une seule alerte qui le résume sur ses appareils.
  */
 import { Role } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { resendSendEmail } from "@/lib/resend-rate-limited";
 import MailTeamDigest, { teamDigestSubject, type TeamDigestItem } from "@/emails/mail-team-digest";
 import { absoluteUrl } from "@/emails/_shared/layout";
-import { describeNotification, HIDDEN_TYPES } from "@/lib/notifications/catalog";
+import { describeNotification } from "@/lib/notifications/catalog";
+import { CHECK_TYPES } from "@/lib/notifications/team-checks";
 import { DEFAULT_PREFERENCE, sendPushToUsers } from "@/lib/notifications/push";
 
 const MAX_ITEMS = 12;
@@ -49,8 +50,8 @@ export async function runTeamDigest(options: { now?: Date; onlyUserIds?: string[
       where: {
         recipientId: admin.id,
         resolvedAt: null,
-        level: { in: ["TODO", "URGENT"] },
-        type: { notIn: [...HIDDEN_TYPES] as any },
+        // Seulement ce qui attend sans bouger : ce qui arrive dans la journée a déjà été signalé sur le moment.
+        type: { in: CHECK_TYPES },
       },
       orderBy: { createdAt: "desc" },
       select: { type: true, targetType: true, targetId: true, metadata: true, level: true, claimedByName: true, claimedById: true },

@@ -84,6 +84,20 @@ export const ALERT_KINDS: AlertKind[] = [
   { key: "blog-comment", family: "site", label: "Commentaire sur le blog", on: true },
 ];
 
+/**
+ * Contenu du récap de 9 h : seulement ce qui attend sans bouger, trouvé par la recherche du matin. Ce qui arrive dans
+ * la journée (paiement refusé, formulaire reçu…) est signalé sur le moment, pas dans le récap (choix du 06/12/2026).
+ */
+export const DIGEST_CONTENTS: { label: string; after: string }[] = [
+  { label: "Propriétaire arrivé au paiement sans payer", after: "après 1 jour" },
+  { label: "Formulaire jamais ouvert", after: "après 2 jours" },
+  { label: "Formulaire commencé mais pas envoyé", after: "après 1 jour" },
+  { label: "Client qui n'a pas répondu à une demande", after: "après 1 jour" },
+  { label: "Dossier qui n'avance plus", after: "après 7 jours" },
+  { label: "Notaire qui n'a pas contacté les clients", after: "après 7 jours" },
+  { label: "Client qui attend une réponse du notaire", after: "après 48 h" },
+];
+
 const SIMPLE_KINDS: Record<string, string> = {
   PAYMENT_RECEIVED: "payment-received",
   PAYMENT_FAILED: "payment-failed",

@@ -245,7 +245,8 @@ async function stalledCandidates(now: Date, alreadyFlagged: Set<string>): Promis
   return out;
 }
 
-const CHECK_TYPES = [
+/** Ce que trouve la recherche du matin : c'est aussi tout le contenu du récap de 9 h (voir DIGEST_CONTENTS). */
+export const CHECK_TYPES = [
   NotificationType.INTAKE_NOT_OPENED,
   NotificationType.INTAKE_STARTED_NOT_SUBMITTED,
   NotificationType.COMPLEMENT_NO_ANSWER,

@@ -22,23 +22,23 @@ interface MailTeamDigestProps {
 }
 
 export function teamDigestSubject(total: number, urgent: number) {
-  const things = `${total} chose${total > 1 ? "s" : ""} à faire`;
-  return urgent > 0 ? `Votre journée : ${things}, dont ${urgent} urgente${urgent > 1 ? "s" : ""}` : `Votre journée : ${things}`;
+  const things = `${total} chose${total > 1 ? "s" : ""} en attente`;
+  return urgent > 0 ? `Ce matin : ${things}, dont ${urgent} urgente${urgent > 1 ? "s" : ""}` : `Ce matin : ${things}`;
 }
 
-/** Récap du matin de l'équipe : le seul e-mail qui reste, envoyé seulement s'il y a quelque chose à faire. */
+/** Récap du matin de l'équipe : ce qui attend sans bouger (relances, dossiers bloqués…), envoyé seulement s'il y en a. */
 export default function MailTeamDigest({ firstName, dateLabel, total, urgent, items, interfaceUrl, settingsUrl }: MailTeamDigestProps) {
   const rest = total - items.length;
   return (
     <EmailLayout
       preview={teamDigestSubject(total, urgent)}
       reference={["Récap du matin", dateLabel]}
-      footerNote="Récap envoyé à 9 h, du lundi au vendredi, aux membres de l'équipe, seulement s'il reste des choses à faire."
+      footerNote="Récap envoyé à 9 h, du lundi au vendredi, aux membres de l'équipe, seulement si quelque chose attend."
     >
-      <Title>{firstName ? `Bonjour ${firstName}, voici votre journée` : "Voici votre journée"}</Title>
+      <Title>{firstName ? `Bonjour ${firstName}, voici ce qui attend` : "Voici ce qui attend"}</Title>
       <Lead>
-        {total === 1 ? "Une chose attend l'équipe" : `${total} choses attendent l'équipe`}
-        {urgent > 0 ? `, dont ${urgent === 1 ? "une urgente" : `${urgent} urgentes`}` : ""}.
+        {total === 1 ? "Un dossier n'avance pas tout seul" : `${total} dossiers n'avancent pas tout seuls`}
+        {urgent > 0 ? `, dont ${urgent === 1 ? "un urgent" : `${urgent} urgents`}` : ""} : une relance ou un coup d'œil suffit souvent.
       </Lead>
 
       <Section style={{ margin: "8px 0 0" }}>
@@ -80,13 +80,13 @@ export default function MailTeamDigest({ firstName, dateLabel, total, urgent, it
 MailTeamDigest.PreviewProps = {
   firstName: "Laetitia",
   dateLabel: "lundi 7 décembre",
-  total: 5,
-  urgent: 1,
+  total: 4,
+  urgent: 0,
   interfaceUrl: "https://www.bailnotarie.fr/interface",
   settingsUrl: "https://www.bailnotarie.fr/interface/notifications",
   items: [
-    { title: "Paiement refusé", body: "Thomas Bernard · 12 rue des Lilas, 75011 Paris", urgent: true, href: "#", actionLabel: "Appeler le client" },
-    { title: "Dossier complet : à vérifier", body: "Propriétaire et locataire ont tout envoyé pour le 8 avenue Foch, 69006 Lyon.", href: "#", actionLabel: "Vérifier le dossier" },
+    { title: "Arrêté au paiement des frais", body: "Arrivé au paiement il y a 2 jours, sans payer · Thomas Bernard", href: "#", actionLabel: "Relancer" },
+    { title: "Pas de réponse du client", body: "Demande envoyée il y a 3 jours · 8 avenue Foch, 69006 Lyon", href: "#", actionLabel: "Voir le dossier" },
     { title: "Formulaire jamais ouvert", body: "Marie Dubois n'a pas ouvert le lien envoyé il y a 4 jours.", href: "#", actionLabel: "Vérifier l'adresse e-mail", claimedBy: "Sarah" },
   ],
 } satisfies MailTeamDigestProps;

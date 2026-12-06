@@ -35,7 +35,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { ALERT_KINDS, FAMILY_LABELS, type AlertKind } from "@/lib/notifications/catalog";
+import { ALERT_KINDS, DIGEST_CONTENTS, FAMILY_LABELS, type AlertKind } from "@/lib/notifications/catalog";
 import {
   removeTeamPushDevice,
   renameTeamPushDevice,
@@ -305,14 +305,7 @@ export function TeamSettingsPageClient({ initial }: { initial: TeamNotificationS
             </div>
           </Collapse>
         </div>
-        <div className="flex items-center gap-3 px-4 py-3.5 sm:px-5">
-          <IconTile icon={Sunrise} tone={pref.morningDigest ? "on" : "neutral"} />
-          <div className="min-w-0 flex-1">
-            <p className="font-medium">Récap du matin</p>
-            <p className="text-sm text-muted-foreground">E-mail et une alerte à 9 h, en semaine</p>
-          </div>
-          <Toggle checked={pref.morningDigest} onChange={(v) => save({ morningDigest: v })} label="Récap du matin" />
-        </div>
+        <DigestRow on={pref.morningDigest} onChange={(v) => save({ morningDigest: v })} />
       </Group>
     </div>
   );
@@ -332,6 +325,47 @@ function HourSelect({ label, value, onChange }: { label: string; value: number; 
         </option>
       ))}
     </select>
+  );
+}
+
+/** Récap du matin : un interrupteur, et dépliée, la liste (sans réglage) de ce qu'il contient. */
+function DigestRow({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <div>
+      <div className="flex items-center gap-3 px-4 py-3 sm:px-5">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls="recap-contenu"
+          onClick={() => setOpen((v) => !v)}
+          className="-my-1 -ml-1 flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-xl p-1 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <IconTile icon={Sunrise} tone={on ? "on" : "neutral"} />
+          <span className="min-w-0 flex-1">
+            <span className="block font-medium">Récap du matin</span>
+            <span className="flex items-center gap-1 text-sm text-muted-foreground">
+              E-mail et alerte à 9 h, en semaine
+              <ChevronDown className={cn("size-3.5 shrink-0 transition-transform duration-300 motion-reduce:transition-none", open && "rotate-180")} aria-hidden />
+            </span>
+          </span>
+        </button>
+        <Toggle checked={on} onChange={onChange} label="Récap du matin" />
+      </div>
+      <Collapse open={open} id="recap-contenu">
+        <div className={cn("mx-4 mb-3 rounded-xl bg-muted/40 px-3.5 py-2.5 sm:mx-5 sm:ml-[68px]", !on && "opacity-50")}>
+          <p className="text-xs font-medium text-muted-foreground">Ce qui attend sans bouger :</p>
+          <ul className="mt-1.5 space-y-1.5">
+            {DIGEST_CONTENTS.map((item) => (
+              <li key={item.label} className="flex items-baseline justify-between gap-3 text-sm">
+                <span>{item.label}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">{item.after}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </Collapse>
+    </div>
   );
 }
 
