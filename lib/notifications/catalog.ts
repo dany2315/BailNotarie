@@ -40,7 +40,7 @@ export const LEVEL_LABELS: Record<NotificationLevel, string> = {
 };
 
 export const FAMILY_LABELS: Record<NotificationFamily, { label: string; hint: string }> = {
-  money: { label: "Argent", hint: "Frais de dossier payés, paiements refusés, propriétaire arrêté au paiement" },
+  money: { label: "Argent", hint: "Frais de dossier payés, paiements refusés" },
   clients: { label: "Clients et dossiers", hint: "Formulaires reçus, réponses des clients, dossiers à vérifier ou bloqués" },
   notaire: { label: "Notaire", hint: "Étapes du notaire, signature, demandes de documents, notaire qui n'avance pas" },
   site: { label: "Site internet", hint: "Demandes de rappel et commentaires du blog" },
@@ -49,8 +49,8 @@ export const FAMILY_LABELS: Record<NotificationFamily, { label: string; hint: st
 
 /**
  * Les notifications qu'on peut faire sonner ou non, une par une (page « Réglages des alertes »), rangées par famille.
- * `on` : réglage par défaut. Les vérifications du matin (`morning`) ne sonnent pas par défaut : elles sont résumées
- * dans l'alerte et l'e-mail de 9 h ; activées, elles sonnent aussi une par une à 8 h 45.
+ * `on` : réglage par défaut. Ce que trouve la recherche du matin (formulaire jamais ouvert, relance sans réponse…)
+ * n'y figure pas : jamais d'alerte une par une, c'est le récap de 9 h qui le résume.
  */
 export interface AlertKind {
   key: string;
@@ -58,23 +58,17 @@ export interface AlertKind {
   label: string;
   on: boolean;
   urgent?: boolean;
-  morning?: boolean;
 }
 
 export const ALERT_KINDS: AlertKind[] = [
   { key: "payment-received", family: "money", label: "Frais de dossier payés", on: true },
   { key: "payment-failed", family: "money", label: "Paiement refusé", on: true, urgent: true },
-  { key: "payment-overdue", family: "money", label: "Propriétaire arrêté au paiement", on: false, morning: true },
 
   { key: "signup", family: "clients", label: "Inscription sur le site", on: true },
   { key: "intake-submitted", family: "clients", label: "Formulaire reçu", on: true },
   { key: "dossier-complete", family: "clients", label: "Dossier complet : à vérifier", on: true, urgent: true },
   { key: "complement-submitted", family: "clients", label: "Réponse du client à contrôler", on: true },
   { key: "diagnostics", family: "clients", label: "Diagnostics à contrôler", on: true },
-  { key: "intake-not-opened", family: "clients", label: "Formulaire jamais ouvert", on: false, morning: true },
-  { key: "intake-started", family: "clients", label: "Formulaire commencé mais pas envoyé", on: false, morning: true },
-  { key: "complement-no-answer", family: "clients", label: "Pas de réponse du client", on: false, morning: true },
-  { key: "dossier-stalled", family: "clients", label: "Dossier qui n'avance plus", on: false, morning: true },
 
   { key: "notary-back", family: "notaire", label: "Le notaire est revenu en arrière", on: true },
   { key: "provision", family: "notaire", label: "Provision versée au notaire", on: true },
@@ -85,8 +79,6 @@ export const ALERT_KINDS: AlertKind[] = [
   { key: "notary-progress", family: "notaire", label: "Le notaire a avancé le dossier", on: false },
   { key: "notary-requests", family: "notaire", label: "Le notaire demande des documents", on: false },
   { key: "notary-reply", family: "notaire", label: "Le client a répondu au notaire", on: false },
-  { key: "notary-stalled", family: "notaire", label: "Le notaire n'avance pas", on: false, morning: true },
-  { key: "chat-unanswered", family: "notaire", label: "Un client attend le notaire", on: false, morning: true },
 
   { key: "contact-request", family: "site", label: "Demande de rappel", on: true },
   { key: "blog-comment", family: "site", label: "Commentaire sur le blog", on: true },
@@ -95,17 +87,10 @@ export const ALERT_KINDS: AlertKind[] = [
 const SIMPLE_KINDS: Record<string, string> = {
   PAYMENT_RECEIVED: "payment-received",
   PAYMENT_FAILED: "payment-failed",
-  PAYMENT_OVERDUE: "payment-overdue",
   CLIENT_CREATED_FROM_LANDING_PAGE: "signup",
   INTAKE_SUBMITTED: "intake-submitted",
-  INTAKE_NOT_OPENED: "intake-not-opened",
-  INTAKE_STARTED_NOT_SUBMITTED: "intake-started",
-  COMPLEMENT_NO_ANSWER: "complement-no-answer",
-  DOSSIER_STALLED: "dossier-stalled",
   DIAGNOSTICS_TO_REVIEW: "diagnostics",
   COMPLEMENT_REQUESTED_BY_NOTAIRE: "notary-requests",
-  NOTAIRE_STALLED: "notary-stalled",
-  CHAT_UNANSWERED: "chat-unanswered",
   CONTACT_REQUEST: "contact-request",
   BLOG_COMMENT: "blog-comment",
 };

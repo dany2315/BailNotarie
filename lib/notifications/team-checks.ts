@@ -1,5 +1,5 @@
 /**
- * Vérifications du matin (8 h 45 en semaine, heure de Paris) : ce qui attend sans que personne ne s'en rende compte.
+ * Recherche du matin (9 h en semaine, heure de Paris, juste avant le récap) : ce qui attend sans que personne ne s'en rende compte.
  *
  *  - formulaire jamais ouvert (2 jours après l'envoi) ;
  *  - formulaire commencé mais pas envoyé (1 jour après la dernière ouverture) ;
@@ -10,7 +10,7 @@
  *  - dossier où rien ne se passe (7 jours), s'il n'est pas déjà signalé pour une autre raison.
  *
  * Chaque situation crée une notification « À faire » une seule fois (clé d'événement par objet). Elles vont dans la
- * cloche sans alerte individuelle (sauf pour qui l'a activée ligne par ligne) : l'alerte de 9 h les résume. Quand la situation a disparu (formulaire envoyé,
+ * cloche sans alerte individuelle : le récap de 9 h, qui part juste après, les résume. Quand la situation a disparu (formulaire envoyé,
  * paiement reçu, réponse du notaire…), la notification encore ouverte est close.
  */
 import { BailStatus, NotificationType, Role } from "@prisma/client";
@@ -309,8 +309,8 @@ export async function runTeamChecks(options: { now?: Date; dryRun?: boolean } = 
       metadata: c.metadata,
       eventKey: c.eventKey,
       dedupe: "ever",
-      // Ne sonnent que pour qui a activé la ligne dans ses réglages (par défaut : résumées dans l'alerte de 9 h).
-      push: true,
+      // Pas d'alerte une par une : le récap qui part juste après les résume (choix de l'équipe, 06/12/2026).
+      push: false,
     });
     if (result.created > 0) created++;
   }

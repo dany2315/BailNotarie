@@ -309,7 +309,7 @@ export function TeamSettingsPageClient({ initial }: { initial: TeamNotificationS
           <IconTile icon={Sunrise} tone={pref.morningDigest ? "on" : "neutral"} />
           <div className="min-w-0 flex-1">
             <p className="font-medium">Récap du matin</p>
-            <p className="text-sm text-muted-foreground">E-mail à 9 h, en semaine</p>
+            <p className="text-sm text-muted-foreground">E-mail et une alerte à 9 h, en semaine</p>
           </div>
           <Toggle checked={pref.morningDigest} onChange={(v) => save({ morningDigest: v })} label="Récap du matin" />
         </div>
@@ -390,8 +390,6 @@ function FamilyAlerts({
                 <p className="text-sm leading-snug">{k.label}</p>
                 {k.urgent ? (
                   <p className="mt-0.5 text-xs text-muted-foreground">Urgent · sonne même pendant les heures calmes</p>
-                ) : k.morning ? (
-                  <p className="mt-0.5 text-xs text-muted-foreground">{isOn(k) ? "Sonne à 8 h 45, et dans le récap de 9 h" : "Dans le récap de 9 h seulement"}</p>
                 ) : null}
               </div>
               <Toggle small checked={on && isOn(k)} disabled={!on} onChange={(v) => onKind(k.key, v)} label={k.label} />
