@@ -4,7 +4,7 @@
  *  - formulaire jamais ouvert (2 jours après l'envoi) ;
  *  - formulaire commencé mais pas envoyé (1 jour après la dernière ouverture) ;
  *  - demande de complément sans réponse (1 jour) ;
- *  - frais de dossier toujours pas payés (7 jours) ;
+ *  - propriétaire arrivé à l'étape du paiement sans payer (1 jour après) ;
  *  - notaire qui n'a pas contacté les clients (7 jours après l'attribution) ;
  *  - client qui attend une réponse du notaire dans la messagerie (48 heures) ;
  *  - dossier où rien ne se passe (7 jours), s'il n'est pas déjà signalé pour une autre raison.
@@ -123,20 +123,37 @@ async function complementCandidates(now: Date): Promise<Candidate[]> {
   }));
 }
 
+/**
+ * Propriétaire arrivé au paiement de son formulaire (ordre de paiement créé à l'affichage de l'étape) sans payer
+ * depuis au moins un jour. Un dossier simplement ouvert sans que personne n'arrive au paiement ne compte pas :
+ * c'est le formulaire qui attend (« formulaire commencé »), pas l'argent.
+ */
 async function paymentCandidates(now: Date): Promise<Candidate[]> {
   const bails = await prisma.bail.findMany({
-    where: { ...UNPAID_WHERE, status: { in: ACTIVE_STATUSES }, createdAt: { lte: new Date(now.getTime() - 7 * DAY) } },
-    select: { id: true, createdAt: true },
+    where: {
+      ...UNPAID_WHERE,
+      status: { in: ACTIVE_STATUSES },
+      intakes: { some: { payments: { some: { createdAt: { lte: new Date(now.getTime() - 1 * DAY) } } } } },
+    },
+    select: { id: true, intakes: { select: { payments: { select: { status: true, createdAt: true } } } } },
   });
-  return bails.map((b) => ({
-    type: NotificationType.PAYMENT_OVERDUE,
-    eventKey: `PAYMENT_OVERDUE:${b.id}`,
-    targetType: "BAIL",
-    targetId: b.id,
-    bailId: b.id,
-    fresh: now.getTime() - b.createdAt.getTime() < MAX_AGE_DAYS.payment * DAY,
-    metadata: { bailId: b.id, days: daysSince(b.createdAt, now) },
-  }));
+  return bails.flatMap((b) => {
+    const payments = b.intakes.flatMap((i) => i.payments);
+    // Paiement réussi pas encore rattaché, ou en cours de vérification chez Stripe : rien à relancer.
+    if (payments.some((p) => p.status === "SUCCEEDED" || p.status === "PROCESSING" || p.status === "UNKNOWN")) return [];
+    const reached = new Date(Math.min(...payments.map((p) => p.createdAt.getTime())));
+    return [
+      {
+        type: NotificationType.PAYMENT_OVERDUE,
+        eventKey: `PAYMENT_OVERDUE:${b.id}`,
+        targetType: "BAIL",
+        targetId: b.id,
+        bailId: b.id,
+        fresh: now.getTime() - reached.getTime() < MAX_AGE_DAYS.payment * DAY,
+        metadata: { bailId: b.id, days: daysSince(reached, now), atPaymentStep: true },
+      },
+    ];
+  });
 }
 
 async function notaryCandidates(now: Date): Promise<Candidate[]> {

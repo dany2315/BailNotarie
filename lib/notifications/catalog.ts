@@ -40,7 +40,7 @@ export const LEVEL_LABELS: Record<NotificationLevel, string> = {
 };
 
 export const FAMILY_LABELS: Record<NotificationFamily, { label: string; hint: string }> = {
-  money: { label: "Argent", hint: "Frais de dossier payés, paiements refusés, frais toujours pas payés" },
+  money: { label: "Argent", hint: "Frais de dossier payés, paiements refusés, propriétaire arrêté au paiement" },
   clients: { label: "Clients et dossiers", hint: "Formulaires reçus, réponses des clients, dossiers à vérifier ou bloqués" },
   notaire: { label: "Notaire", hint: "Étapes du notaire, signature, demandes de documents, notaire qui n'avance pas" },
   site: { label: "Site internet", hint: "Demandes de rappel et commentaires du blog" },
@@ -307,8 +307,11 @@ export function describeNotification(input: NotificationInput): NotificationView
       });
     case "PAYMENT_OVERDUE":
       return view({
-        title: "Frais toujours pas payés",
-        body: join(`Dossier ouvert il y a ${plural(days(meta.days) ?? 7, "jour", "jours")}, toujours sans paiement`, clean(meta.ownerName), where),
+        title: meta.atPaymentStep ? "Arrêté au paiement des frais" : "Frais toujours pas payés",
+        // Seulement un propriétaire arrivé à l'étape du paiement de son formulaire, sans payer (anciennes : dossier ouvert).
+        body: meta.atPaymentStep
+          ? join(`Arrivé au paiement il y a ${plural(days(meta.days) ?? 1, "jour", "jours")}, sans payer`, clean(meta.ownerName), where)
+          : join(`Dossier ouvert il y a ${plural(days(meta.days) ?? 7, "jour", "jours")}, toujours sans paiement`, clean(meta.ownerName), where),
         level: "TODO",
         family: "money",
         icon: "money-alert",
