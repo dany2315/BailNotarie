@@ -43,18 +43,22 @@ Chaque ligne a été contrôlée à la génération : majoré = référence + 20
 minoré = référence − 30 % (à l'arrondi près) et, quand l'arrêté le donne,
 meublé = vide + majoration unitaire.
 
-## Sources (octobre 2026)
+## Sources (décembre 2026)
+
+Après la loi n° 2026-1072 du 21/11/2026 (JO du 22/11), qui prolonge l'expérimentation,
+les préfets ont prorogé les arrêtés de 2026 sans changer les valeurs (23-24/11/2026) :
+seule la fin de période (`validTo`) a changé, les fichiers gardent les mêmes références.
 
 | Territoire | Arrêté | Période | Valeurs | Zones |
 |---|---|---|---|---|
-| Paris | IDF-2026-06-12-00003 du 12/06/2026 | 01/07 → 24/11/2026 | annexe 2 de l'arrêté, recoupée avec les cartes de la DRIHL (0 écart) | quartiers, open data Ville de Paris |
-| Plaine Commune | IDF-2026-04-28-00033 du 28/04/2026 | 01/06 → 24/11/2026 | cartes KML officielles de la DRIHL (referenceloyer) | communes et Saint-Denis infra 1/2 (DRIHL) |
-| Est Ensemble | IDF-2026-04-28-00032 du 28/04/2026 | 01/06 → 24/11/2026 | cartes KML officielles de la DRIHL | communes et Montreuil infra 1/2 (DRIHL) |
-| Lyon, Villeurbanne | DDT-69-2026-10-23-00004 du 23/10/2026 | 01/11 → 23/11/2026 (article 3 de l'arrêté) | couche officielle Métropole de Lyon `carencadrmtloyer_2026_2027`, recoupée avec l'annexe 1 de l'arrêté (100 lignes, 0 écart) | îlots IRIS de la même couche |
-| Lille, Hellemmes, Lomme | 2026-02-10-00006 du 10/02/2026 (RAA Nord 2026-059) | 01/04 → 24/11/2026 | annexe 1 (tableaux relevés page par page) | secteurs officiels de la DDTM du Nord (cartes interactives du portail de Lille, 110 îlots), identiques à l'annexe 2 |
-| Montpellier | DDTM34-2026-06-17135 du 09/06/2026 | 01/07 → 23/11/2026 | annexe 1 (tableaux relevés page par page) | îlots IRIS (IGN) : carte vectorielle de l'annexe 2 calée sur les IRIS (93 IRIS, chacun entièrement dans une zone) |
+| Paris | IDF-2026-06-12-00003 du 12/06/2026, prorogé par IDF-2026-11-23-00002 du 23/11/2026 | 01/07/2026 → 30/06/2027 (la prorogation supprime la date de fin ; 30/06/2027 = terme annuel visé par ses considérants) | annexe 2 de l'arrêté, recoupée avec les cartes de la DRIHL (0 écart) | quartiers, open data Ville de Paris |
+| Plaine Commune | IDF-2026-04-28-00033 du 28/04/2026, prorogé par IDF-2026-11-23-00004 du 23/11/2026 | 01/06/2026 → 31/05/2027 (même règle qu'à Paris) | cartes KML officielles de la DRIHL (referenceloyer) | communes et Saint-Denis infra 1/2 (DRIHL) |
+| Est Ensemble | IDF-2026-04-28-00032 du 28/04/2026, prorogé par IDF-2026-11-23-00003 du 23/11/2026 | 01/06/2026 → 31/05/2027 (même règle qu'à Paris) | cartes KML officielles de la DRIHL | communes et Montreuil infra 1/2 (DRIHL) |
+| Lyon, Villeurbanne | DDT-69-2026-10-23-00004 du 23/10/2026, prorogé par DDT-69-2026-11-23-00001 du 23/11/2026 | 01/11/2026 → 31/10/2027 (article 1 de la prorogation) | couche officielle Métropole de Lyon `carencadrmtloyer_2026_2027`, recoupée avec l'annexe 1 de l'arrêté (100 lignes, 0 écart) | îlots IRIS de la même couche |
+| Lille, Hellemmes, Lomme | 2026-02-10-00006 du 10/02/2026 (RAA Nord 2026-059), période modifiée par 2026-11-23-00003 du 23/11/2026 | 01/04/2026 → 31/03/2027 (article 1er de la modification) | annexe 1 (tableaux relevés page par page) | secteurs officiels de la DDTM du Nord (cartes interactives du portail de Lille, 110 îlots), identiques à l'annexe 2 |
+| Montpellier | DDTM34-2026-06-17135 du 09/06/2026, prolongé par DDTM34-2026-11-17659 du 23/11/2026 | 01/07/2026 → 30/06/2027 (article 1er de la prolongation) | annexe 1 (tableaux relevés page par page) | îlots IRIS (IGN) : carte vectorielle de l'annexe 2 calée sur les IRIS (93 IRIS, chacun entièrement dans une zone) |
 | Bordeaux | arrêté du 06/07/2026 | 15/07 → 24/11/2026 | simulateur officiel de Bordeaux Métropole (« à partir du 15 juillet 2026 », 256 catégories, chaque réponse contrôlée) | îlots IRIS, couche DDTM 33 `l_zonage_oll_bordeaux`, recoupée avec le simulateur (88/88) |
-| Grenoble-Alpes Métropole | 38-2026-01-06-00018 du 06/01/2026 | 20/01 → 24/11/2026 | tableau ANIL diffusé par la préfecture (336 valeurs, identiques au texte du PDF) | 13 communes entières par code INSEE ; 8 communes partielles : îlots IRIS (IGN), la carte officielle du périmètre suivant exactement ces îlots |
+| Grenoble-Alpes Métropole | 38-2026-01-06-00018 du 06/01/2026, maintenu par l'arrêté de renouvellement du 24/11/2026 | 20/01 → 31/12/2026 (nouveaux loyers au 01/01/2027, à intégrer) | tableau ANIL diffusé par la préfecture (336 valeurs, identiques au texte du PDF) | 13 communes entières par code INSEE ; 8 communes partielles : îlots IRIS (IGN), la carte officielle du périmètre suivant exactement ces îlots |
 | Pays basque | arrêté publié le 28/10/2025 | 25/11/2025 → 24/11/2026 | simulateur officiel de l'Agglomération (192 catégories) | îlots IRIS de la carte Géobasque (24 communes couvertes) |
 
 ### Arrêtés précédents
@@ -73,8 +77,10 @@ meublé = vide + majoration unitaire.
 
 Chaque ligne a été contrôlée comme pour les arrêtés actuels (majoré, minoré, meublé et, au Pays basque, maison = appartement + majoration).
 
-L'expérimentation de l'encadrement (article 140 de la loi ELAN) se termine le
-24 novembre 2026, sauf prolongation par la loi (examinée au Sénat en octobre 2026).
+L'expérimentation de l'encadrement (article 140 de la loi ELAN) est prolongée jusqu'en
+novembre 2028, à périmètre constant, par la loi n° 2026-1072 du 21 novembre 2026.
+Bordeaux et le Pays basque restent au 24/11/2026 : aucun arrêté de prorogation trouvé
+au 06/12/2026 (veille dans `reports/veille-encadrement/`).
 Un bail qui prend effet avant ou après les périodes des arrêtés intégrés n'est ni
 contrôlé automatiquement ni bloqué : la fiche dossier demande une vérification à la main.
 Toutes les zones sont trouvées à partir de l'adresse ; l'équipe ne choisit une zone qu'en cas d'erreur.
