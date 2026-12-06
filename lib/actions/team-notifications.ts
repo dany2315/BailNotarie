@@ -255,7 +255,8 @@ export async function saveTeamNotificationPreference(data: unknown): Promise<{ s
   if (!parsed.success) return { success: false, error: "Réglage invalide" };
   await prisma.notificationPreference.upsert({
     where: { userId: user.id },
-    create: { userId: user.id, ...parsed.data },
+    // Première sauvegarde : partir des réglages par défaut de l'application (la base met encore les heures calmes à oui).
+    create: { userId: user.id, quietHours: DEFAULT_PREFERENCE.quietHours, ...parsed.data },
     update: parsed.data,
   });
   return { success: true };
