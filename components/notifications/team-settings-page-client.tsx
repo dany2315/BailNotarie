@@ -215,6 +215,7 @@ export function TeamSettingsPageClient({ initial }: { initial: TeamNotificationS
 
   // Cet appareil en premier, puis les autres.
   const sortedDevices = [...devices].sort((a, b) => Number(b.endpointHash === device.hash) - Number(a.endpointHash === device.hash));
+  const thisDevice = device.hash ? devices.find((d) => d.endpointHash === device.hash) : undefined;
 
   return (
     <div className="mx-auto max-w-2xl space-y-9 pb-16">
@@ -234,9 +235,7 @@ export function TeamSettingsPageClient({ initial }: { initial: TeamNotificationS
             )}
           </p>
         </div>
-        <p className="max-w-prose leading-relaxed text-muted-foreground">
-          Tout arrive dans la cloche. Ici, vous choisissez ce qui sonne sur votre téléphone ou votre ordinateur, même BailNotarie fermé.
-        </p>
+        <p className="text-muted-foreground">Ce qui sonne sur vos appareils.</p>
       </header>
 
       {!initial.pushReady && (
@@ -245,17 +244,29 @@ export function TeamSettingsPageClient({ initial }: { initial: TeamNotificationS
         </p>
       )}
 
-      <Group id="appareils" title="Appareils" description="Les alertes arrivent sur chacun d'eux. Un toucher sur l'alerte ouvre la bonne page.">
-        <ThisDevice status={device.status} working={device.working} testing={testing} onEnable={onEnable} onDisable={onDisable} onTest={onTest} />
-        {sortedDevices.map((d) => (
-          <DeviceRow key={d.id} device={d} isThis={!!device.hash && d.endpointHash === device.hash} onRemove={() => onRemove(d)} onRename={(label) => onRename(d, label)} />
-        ))}
+      <Group id="appareils" title="Appareils">
+        {/* Cet appareil : sa ligne de la liste s'il sonne, sinon de quoi l'activer. */}
+        {!(device.status === "on" && thisDevice) && <ThisDevice status={device.status} working={device.working} onEnable={onEnable} />}
+        {sortedDevices.map((d) => {
+          const isThis = !!device.hash && d.endpointHash === device.hash;
+          return (
+            <DeviceRow
+              key={d.id}
+              device={d}
+              isThis={isThis}
+              testing={testing}
+              onTest={onTest}
+              onRemove={isThis ? onDisable : () => onRemove(d)}
+              onRename={(label) => onRename(d, label)}
+            />
+          );
+        })}
       </Group>
 
       <Group
         id="ce-qui-sonne"
         title="Ce qui sonne"
-        description="Touchez une famille pour choisir notification par notification. Une note où un collègue vous mentionne avec @ sonne toujours."
+        description="Touchez une famille pour le détail. Les mentions @ sonnent toujours."
       >
         {FAMILIES.map(({ id, icon, locked }) =>
           locked ? (
@@ -280,7 +291,7 @@ export function TeamSettingsPageClient({ initial }: { initial: TeamNotificationS
             <IconTile icon={Moon} tone={pref.quietHours ? "on" : "neutral"} />
             <div className="min-w-0 flex-1">
               <p className="font-medium">Heures calmes</p>
-              <p className="text-sm text-muted-foreground">Rien ne sonne pendant ces heures, sauf l'urgent.</p>
+              <p className="text-sm text-muted-foreground">Sauf l'urgent</p>
             </div>
             <Toggle checked={pref.quietHours} onChange={(v) => save({ quietHours: v })} label="Heures calmes" />
           </div>
@@ -298,7 +309,7 @@ export function TeamSettingsPageClient({ initial }: { initial: TeamNotificationS
           <IconTile icon={Sunrise} tone={pref.morningDigest ? "on" : "neutral"} />
           <div className="min-w-0 flex-1">
             <p className="font-medium">Récap du matin</p>
-            <p className="text-sm text-muted-foreground">Un e-mail à 9 h, du lundi au vendredi, s'il reste des choses à faire.</p>
+            <p className="text-sm text-muted-foreground">E-mail à 9 h, en semaine</p>
           </div>
           <Toggle checked={pref.morningDigest} onChange={(v) => save({ morningDigest: v })} label="Récap du matin" />
         </div>
@@ -399,7 +410,7 @@ function LockedFamily({ family, icon }: { family: Family; icon: React.ComponentT
       <IconTile icon={icon} />
       <div className="min-w-0 flex-1">
         <p className="font-medium text-muted-foreground">{FAMILY_LABELS[family].label}</p>
-        <p className="text-sm text-muted-foreground">En cours de mise en place, réglable bientôt.</p>
+        <p className="text-sm text-muted-foreground">En cours de mise en place</p>
       </div>
       <span className="flex shrink-0 items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">
         <Lock className="size-3" aria-hidden />
@@ -411,118 +422,53 @@ function LockedFamily({ family, icon }: { family: Family; icon: React.ComponentT
 
 // ——— Appareils ———
 
-function ThisDevice({
-  status,
-  working,
-  testing,
-  onEnable,
-  onDisable,
-  onTest,
-}: {
-  status: ReturnType<typeof useThisDevice>["status"];
-  working: boolean;
-  testing: boolean;
-  onEnable: () => void;
-  onDisable: () => void;
-  onTest: () => void;
-}) {
-  if (status === "loading") {
-    return (
-      <p className="flex items-center gap-2 px-4 py-4 text-sm text-muted-foreground sm:px-5">
-        <Loader2 className="size-4 animate-spin" aria-hidden /> Vérification de cet appareil…
-      </p>
-    );
-  }
-
-  if (status === "on") {
-    return (
-      <div className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:px-5">
-        <p className="flex min-w-0 flex-1 items-center gap-2.5 text-sm">
-          <span className="relative flex size-2.5 shrink-0" aria-hidden>
-            <span className="absolute inline-flex size-full rounded-full bg-emerald-500 opacity-30 motion-safe:animate-ping" />
-            <span className="relative inline-flex size-2.5 rounded-full bg-emerald-500" />
-          </span>
-          <span>
-            <span className="font-medium">Cet appareil sonne.</span> <span className="text-muted-foreground">Les alertes arrivent ici.</span>
-          </span>
-        </p>
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={onTest} disabled={testing} className="h-10 flex-1 rounded-xl sm:h-9 sm:flex-none">
-            {testing ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
-            Tester
-          </Button>
-          <Button variant="ghost" size="sm" onClick={onDisable} disabled={working} className="h-10 rounded-xl text-muted-foreground sm:h-9">
-            Couper ici
-          </Button>
-        </div>
+function ThisDevice({ status, working, onEnable }: { status: ReturnType<typeof useThisDevice>["status"]; working: boolean; onEnable: () => void }) {
+  const row = (sub: React.ReactNode, action?: React.ReactNode) => (
+    <div className="flex items-center gap-3 px-4 py-3 sm:px-5">
+      <IconTile icon={Smartphone} />
+      <div className="min-w-0 flex-1">
+        <p className="font-medium">Cet appareil</p>
+        <p className="text-sm text-muted-foreground">{sub}</p>
       </div>
-    );
-  }
-
-  if (status === "off") {
-    return (
-      <div className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:px-5">
-        <p className="flex min-w-0 flex-1 items-center gap-2.5 text-sm">
-          <span className="size-2.5 shrink-0 rounded-full bg-slate-300" aria-hidden />
-          <span>
-            <span className="font-medium">Cet appareil ne sonne pas.</span>{" "}
-            <span className="text-muted-foreground">Activez-le pour être prévenu ici.</span>
-          </span>
-        </p>
-        <Button onClick={onEnable} disabled={working} className="h-11 rounded-xl sm:h-9">
-          {working && <Loader2 className="size-4 animate-spin" />}
-          Activer cet appareil
-        </Button>
-      </div>
-    );
-  }
-
-  if (status === "ios-install") {
-    return (
-      <div className="space-y-2.5 px-4 py-4 text-sm sm:px-5">
-        <p className="font-medium">Sur iPhone, une étape avant d'activer les alertes</p>
-        <ol className="space-y-1.5 text-muted-foreground">
-          <li className="flex gap-2.5">
-            <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-foreground">1</span>
-            <span>
-              Touchez <Share className="inline size-3.5 align-[-2px]" aria-label="Partager" /> dans Safari.
-            </span>
-          </li>
-          <li className="flex gap-2.5">
-            <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-foreground">2</span>
-            <span>Choisissez « Sur l'écran d'accueil », puis « Ajouter ».</span>
-          </li>
-          <li className="flex gap-2.5">
-            <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-foreground">3</span>
-            <span>Ouvrez BailNotarie depuis la nouvelle icône et revenez ici.</span>
-          </li>
-        </ol>
-      </div>
-    );
-  }
-
-  return (
-    <p className="px-4 py-4 text-sm leading-relaxed sm:px-5">
-      {status === "denied" ? (
-        <>
-          <span className="font-medium text-amber-800">Les alertes sont bloquées dans ce navigateur.</span>{" "}
-          <span className="text-muted-foreground">Autorisez les notifications pour ce site (cadenas à gauche de l'adresse), puis rechargez la page.</span>
-        </>
-      ) : (
-        <span className="text-muted-foreground">Ce navigateur ne peut pas recevoir d'alertes. Essayez Chrome, Edge, Firefox ou Safari à jour.</span>
-      )}
-    </p>
+      {action}
+    </div>
   );
+
+  if (status === "loading") return row(<Loader2 className="size-3.5 animate-spin" aria-label="Vérification" />);
+  if (status === "off") {
+    return row(
+      "Ne sonne pas",
+      <Button size="sm" onClick={onEnable} disabled={working} className="h-10 gap-1.5 rounded-xl px-4 sm:h-9">
+        {working && <Loader2 className="size-4 animate-spin" />}
+        Activer
+      </Button>,
+    );
+  }
+  if (status === "denied") return row("Bloqué par le navigateur : autorisez les notifications du site");
+  if (status === "unsupported") return row("Ce navigateur ne reçoit pas d'alertes");
+  if (status === "ios-install") {
+    return row(
+      <>
+        Ajoutez BailNotarie à l'écran d'accueil (<Share className="inline size-3.5 align-[-2px]" aria-label="Partager" /> puis « Sur l'écran
+        d'accueil ») et ouvrez-le depuis l'icône
+      </>,
+    );
+  }
+  return null;
 }
 
 function DeviceRow({
   device,
   isThis,
+  testing,
+  onTest,
   onRemove,
   onRename,
 }: {
   device: TeamDevice;
   isThis: boolean;
+  testing: boolean;
+  onTest: () => void;
   onRemove: () => void;
   onRename: (label: string) => Promise<boolean>;
 }) {
@@ -538,7 +484,7 @@ function DeviceRow({
 
   return (
     <div className="flex items-center gap-3 px-4 py-3 sm:px-5">
-      <IconTile icon={Icon} />
+      <IconTile icon={Icon} tone={isThis ? "on" : "neutral"} />
       <div className="min-w-0 flex-1">
         {editing ? (
           <form onSubmit={submit} className="flex items-center gap-1">
@@ -562,30 +508,42 @@ function DeviceRow({
           </form>
         ) : (
           <>
-            <p className="flex items-center gap-2 font-medium">
-              <span className="truncate">{device.label}</span>
-              {isThis && <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">Cet appareil</span>}
-            </p>
-            <p className="truncate text-xs text-muted-foreground">{last ? `Dernière alerte ${last}` : "Aucune alerte reçue pour l'instant"}</p>
+            <p className="truncate font-medium">{device.label}</p>
+            {isThis ? (
+              <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                <span className="size-2 shrink-0 rounded-full bg-emerald-500" aria-hidden />
+                Cet appareil
+              </p>
+            ) : (
+              last && <p className="truncate text-sm text-muted-foreground">Dernière alerte {last}</p>
+            )}
           </>
         )}
       </div>
       {!editing && (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button size="icon" variant="ghost" className="size-10 shrink-0 rounded-xl text-muted-foreground sm:size-9" aria-label={`Options de ${device.label}`}>
-              <MoreHorizontal className="size-4" />
+        <div className="flex shrink-0 items-center gap-1">
+          {isThis && (
+            <Button variant="outline" size="sm" onClick={onTest} disabled={testing} className="h-10 gap-1.5 rounded-xl px-3.5 sm:h-9">
+              {testing ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+              Tester
             </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="min-w-40">
-            <DropdownMenuItem onSelect={() => setEditing(true)}>
-              <Pencil className="size-4" /> Renommer
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={onRemove} className="text-red-700 focus:text-red-800">
-              <Trash2 className="size-4" /> Retirer
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+          )}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button size="icon" variant="ghost" className="size-10 shrink-0 rounded-xl text-muted-foreground sm:size-9" aria-label={`Options de ${device.label}`}>
+                <MoreHorizontal className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-44">
+              <DropdownMenuItem onSelect={() => setEditing(true)}>
+                <Pencil className="size-4" /> Renommer
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={onRemove} className="text-red-700 focus:text-red-800">
+                <Trash2 className="size-4" /> {isThis ? "Ne plus sonner ici" : "Retirer"}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       )}
     </div>
   );
