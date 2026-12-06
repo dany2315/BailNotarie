@@ -235,8 +235,8 @@ export function TeamBell() {
               {mobile ? "Tout lu" : "Tout marquer comme lu"}
             </Button>
           )}
-          {/* Roue dentée (et le mot sur téléphone) : l'ancienne icône à curseurs se prenait pour un filtre. */}
-          <Button variant="ghost" size={mobile ? "sm" : "icon"} className={mobile ? "h-10 gap-1.5 px-2 text-xs" : "size-8"} asChild>
+          {/* Raccourci vers les réglages (aussi dans le menu) : roue dentée, l'ancienne icône à curseurs se prenait pour un filtre. */}
+          <Button variant="ghost" size="icon" className={mobile ? "size-10" : "size-8"} asChild>
             <Link
               href="/interface/notifications"
               aria-label="Réglages des alertes"
@@ -247,8 +247,7 @@ export function TeamBell() {
                 go("/interface/notifications");
               }}
             >
-              <Settings className="size-4" />
-              {mobile && <span aria-hidden>Réglages</span>}
+              <Settings className={mobile ? "size-5" : "size-4"} />
             </Link>
           </Button>
           {mobile && (
