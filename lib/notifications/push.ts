@@ -12,6 +12,8 @@ export interface PushPayload {
   tag: string;
   level: NotificationLevel;
   family: NotificationFamily;
+  /** « Pour info » qui alerte quand même (inscription sur le site, commentaire du blog, mention dans une note). */
+  alert?: boolean;
 }
 
 let configured: boolean | null = null;
@@ -55,7 +57,8 @@ export const DEFAULT_PREFERENCE = {
   notaire: true,
   site: true,
   colleagues: "CLOCHE",
-  quietHours: true,
+  // Choix de l'équipe (revue du 06/12/2026) : pas d'heures calmes par défaut, chacun peut en mettre.
+  quietHours: false,
   quietStart: 20 * 60,
   quietEnd: 8 * 60,
   morningDigest: true,
@@ -73,13 +76,14 @@ type Preference = {
 };
 
 /** Cette personne veut-elle une alerte pour cette notification, maintenant ? */
-export function wantsAlert(pref: Preference, payload: Pick<PushPayload, "level" | "family">, date = new Date()): boolean {
+export function wantsAlert(pref: Preference, payload: Pick<PushPayload, "level" | "family" | "alert">, date = new Date()): boolean {
   if (payload.family === "colleagues") {
-    if (pref.colleagues !== "ALERTE") return false;
+    // Une mention vous est adressée : elle alerte même si les actions des collègues restent dans la cloche.
+    if (pref.colleagues !== "ALERTE" && !payload.alert) return false;
   } else if (!pref[payload.family]) {
     return false;
   }
-  if (payload.level === "INFO" && payload.family !== "colleagues") return false;
+  if (payload.level === "INFO" && payload.family !== "colleagues" && !payload.alert) return false;
   if (payload.level !== "URGENT" && inQuietHours(pref, date)) return false;
   return true;
 }

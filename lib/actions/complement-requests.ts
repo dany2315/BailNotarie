@@ -2168,7 +2168,7 @@ export async function submitComplementRequest(data: unknown): Promise<{ success:
         "BAIL",
         request.bailId,
         user.id,
-        { clientName, role, propertyLabel: address, count: request.items.length, diagnostics, requestId: request.id },
+        { clientName, role, propertyLabel: address, count: request.items.length, diagnostics, requestId: request.id, byNotary: request.origin === ComplementOrigin.NOTAIRE },
         {
           facts: [
             ["Dossier", address || "—"],

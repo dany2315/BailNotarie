@@ -26,6 +26,7 @@ export function QuickFormRemind({
   icon,
   className,
   label = "Relancer",
+  autoOpen = false,
 }: {
   bailId: string;
   panel: ReminderPanel;
@@ -34,10 +35,20 @@ export function QuickFormRemind({
   icon?: React.ReactNode;
   className?: string;
   label?: string;
+  /** Ouvre tout de suite la fenêtre complète (aperçu de l'e-mail) : arrivée depuis la notification « Le relancer ». */
+  autoOpen?: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
   const [full, setFull] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!autoOpen) return;
+    setFull(true);
+    // Retirer « ?relancer=1 » : recharger la page ne rouvre pas la fenêtre.
+    window.history.replaceState(window.history.state, "", window.location.pathname);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoOpen]);
   const [sending, setSending] = React.useState(false);
 
   // Mêmes envois que la fenêtre complète ouverte sur « tout » : ce qui est dû, sinon ce que le dossier attend.

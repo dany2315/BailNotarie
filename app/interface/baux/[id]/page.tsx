@@ -293,8 +293,16 @@ function formNote(link: IntakeTracking | undefined): string | null {
   return "formulaire en attente";
 }
 
-export default async function LeaseDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function LeaseDetailPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ relancer?: string }>;
+}) {
   const { id } = await params;
+  // Arrivée depuis la notification « Formulaire commencé mais pas envoyé » : la fenêtre « Relancer » s'ouvre seule.
+  const openRemind = (await searchParams).relancer === "1";
   const lease = await getLease(id);
   if (!lease) notFound();
 
@@ -1127,7 +1135,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
       tenantRow.action = (
         // Téléphone : les deux boutons passent l'un sous l'autre et prennent toute la largeur.
         <span className="flex flex-wrap gap-2 [&>*]:flex-auto">
-          <QuickFormRemind bailId={lease.id} panel={reminderData} title={remind.title} label="Relancer le propriétaire" icon={<BellRing className="size-4" />} className="h-9" />
+          <QuickFormRemind bailId={lease.id} panel={reminderData} title={remind.title} label="Relancer le propriétaire" icon={<BellRing className="size-4" />} className="h-9" autoOpen={openRemind} />
           <TenantCreateButton bailId={lease.id} variant="outline" className="h-9" />
         </span>
       );
@@ -1146,6 +1154,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
           icon={remind.icon === "tenant" ? <UserPlus className="size-4" /> : rent ? <Euro className="size-4" /> : <BellRing className="size-4" />}
           rentCapLines={rentCapNotify}
           className="h-9"
+          autoOpen={openRemind && !rent}
         />
       ),
     });

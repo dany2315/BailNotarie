@@ -60,8 +60,15 @@ function KV({ label, children }: { label: string; children: React.ReactNode }) {
   );
 }
 
-export default async function ClientDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ClientDetailPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ relancer?: string }>;
+}) {
   const { id } = await params;
+  const openRemind = (await searchParams).relancer === "1";
   // Propriétaire venu par le site dont le formulaire n'est pas envoyé : de quoi le relancer.
   const [ownerStart, viewer] = await Promise.all([getOwnerStartReminder(id), getCurrentUser()]);
   const [client, missingData, bails, intakeLinks, accountCount] = await Promise.all([
@@ -247,7 +254,7 @@ export default async function ClientDetailPage({ params }: { params: Promise<{ i
         </p>
       </div>
 
-      {ownerStart && <OwnerStartRemind data={ownerStart} canSend={viewer?.role === "ADMINISTRATEUR"} />}
+      {ownerStart && <OwnerStartRemind data={ownerStart} canSend={viewer?.role === "ADMINISTRATEUR"} autoOpen={openRemind} />}
 
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-[18px]">

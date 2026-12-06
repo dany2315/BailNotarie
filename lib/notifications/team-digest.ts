@@ -1,5 +1,5 @@
 /**
- * Récap du matin (8 h, heure de Paris) : le seul e-mail de l'équipe. Pour chaque administrateur qui l'a gardé,
+ * Récap du matin (9 h du lundi au vendredi, heure de Paris) : le seul e-mail de l'équipe. Pour chaque administrateur qui l'a gardé,
  * la liste de ce qui reste « À faire » (urgences d'abord), et rien les jours où tout est à jour.
  * Envoie aussi l'alerte « Votre journée : N choses à faire » sur ses appareils.
  */

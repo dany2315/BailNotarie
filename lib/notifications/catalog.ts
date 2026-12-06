@@ -44,7 +44,7 @@ export const FAMILY_LABELS: Record<NotificationFamily, { label: string; hint: st
   clients: { label: "Clients et dossiers", hint: "Formulaires reçus, réponses des clients, dossiers à vérifier ou bloqués" },
   notaire: { label: "Notaire", hint: "Étapes du notaire, signature, demandes de documents, notaire qui n'avance pas" },
   site: { label: "Site internet", hint: "Demandes de rappel et commentaires du blog" },
-  colleagues: { label: "Ce que font les collègues", hint: "Dossiers créés ou supprimés, notes laissées" },
+  colleagues: { label: "Collègues", hint: "Notes où un collègue vous mentionne avec @" },
 };
 
 /** Ce qu'il faut pour décrire une notification (une ligne de la table Notification, ou ce qu'on s'apprête à créer). */
@@ -66,8 +66,10 @@ export interface NotificationView {
   href: string | null;
   /** Libellé du bouton. */
   actionLabel: string | null;
-  /** Ne s'affiche plus dans la cloche (types arrêtés, trop de bruit). */
+  /** Ne s'affiche plus dans la cloche (types arrêtés, trop de bruit) : une nouvelle n'est jamais créée. */
   hidden: boolean;
+  /** « Pour info » qui alerte quand même les appareils (inscription sur le site, commentaire du blog, mention). */
+  alert?: boolean;
 }
 
 /** Types qui ne sont plus créés : les anciennes lignes restent en base mais ne s'affichent plus. */
@@ -78,6 +80,13 @@ export const HIDDEN_TYPES = new Set([
   "BAIL_UPDATED",
   "INTAKE_REVOKED",
   "COMPLETION_STATUS_CHANGED",
+  // Arrêtées après la revue du 06/12/2026 : ce que fait un collègue se voit déjà dans les fiches et l'historique.
+  "LEAD_CREATED",
+  "LEAD_CONVERTED",
+  "BAIL_CREATED",
+  "BAIL_DELETED",
+  "CLIENT_DELETED",
+  "PROPERTY_DELETED",
 ]);
 
 type Meta = Record<string, any>;
@@ -167,7 +176,7 @@ function statusLabel(status: unknown): string {
 
 const NOTARY_ORDER = ["READY_FOR_NOTARY", "CLIENT_CONTACTED", "PROVISION_RECEIVED", "SIGNED"];
 
-function describeStatusChange(meta: Meta, input: NotificationInput, href: string | null): Omit<NotificationView, "hidden"> {
+function describeStatusChange(meta: Meta, input: NotificationInput, href: string | null): Omit<NotificationView, "hidden"> & { hidden?: boolean } {
   const where = place(meta);
   const to = String(meta.newStatus ?? "");
   const from = String(meta.oldStatus ?? "");
@@ -229,16 +238,21 @@ function describeStatusChange(meta: Meta, input: NotificationInput, href: string
         ...base,
         family: "clients",
         title: "Dossier complet : à vérifier",
-        body: where
-          ? `Propriétaire et locataire ont tout envoyé pour le ${where}. Il reste à vérifier les pièces avant de l'envoyer au notaire.`
-          : "Propriétaire et locataire ont tout envoyé. Il reste à vérifier les pièces avant de l'envoyer au notaire.",
-        level: "TODO",
+        body: join(
+          where
+            ? `Propriétaire et locataire ont tout envoyé pour le ${where}. Il reste à vérifier les pièces avant de l'envoyer au notaire.`
+            : "Propriétaire et locataire ont tout envoyé. Il reste à vérifier les pièces avant de l'envoyer au notaire.",
+          clean(meta.diagnostics) && `Diagnostics : ${clean(meta.diagnostics)}`,
+        ),
+        level: "URGENT",
         icon: "folder-check",
         actionLabel: "Vérifier le dossier",
       };
     case "READY_FOR_NOTARY":
+      // Plus créée : la personne qui valide le dossier choisit elle-même le notaire.
       return {
         ...base,
+        hidden: true,
         family: "clients",
         title: "Prêt à partir chez le notaire",
         body: where ? `Le dossier du ${where} est validé. Prochaine étape : le confier à un notaire.` : "Le dossier est validé. Prochaine étape : le confier à un notaire.",
@@ -247,8 +261,10 @@ function describeStatusChange(meta: Meta, input: NotificationInput, href: string
         actionLabel: "Choisir le notaire",
       };
     default:
+      // Plus créée : ces changements sont faits par l'équipe elle-même et restent dans l'historique du dossier.
       return {
         ...base,
+        hidden: true,
         family: "clients",
         title: "Le dossier change d'étape",
         body: join(`Nouvelle étape : « ${statusLabel(to)} »`, where),
@@ -265,7 +281,7 @@ export function describeNotification(input: NotificationInput): NotificationView
   const href = targetHref(input);
   const where = place(meta);
   const hidden = HIDDEN_TYPES.has(input.type);
-  const view = (v: Omit<NotificationView, "hidden">): NotificationView => ({ ...v, hidden });
+  const view = (v: Omit<NotificationView, "hidden"> & { hidden?: boolean }): NotificationView => ({ ...v, hidden: hidden || Boolean(v.hidden) });
 
   switch (input.type) {
     // ——— Argent ———
@@ -310,6 +326,7 @@ export function describeNotification(input: NotificationInput): NotificationView
         icon: "user",
         href,
         actionLabel: "Voir sa fiche",
+        alert: true,
       });
     case "INTAKE_SUBMITTED": {
       const role = roleWord(meta);
@@ -327,7 +344,7 @@ export function describeNotification(input: NotificationInput): NotificationView
       return view({
         title: "Formulaire jamais ouvert",
         body: join(
-          `${capitalize(who(meta))} n'a pas ouvert le lien envoyé il y a ${plural(days(meta.days) ?? 3, "jour", "jours")}. L'adresse e-mail est peut-être fausse${clean(meta.email) ? ` (${clean(meta.email)})` : ""}`,
+          `${capitalize(who(meta))} n'a pas ouvert le lien envoyé il y a ${plural(days(meta.days) ?? 2, "jour", "jours")}. L'adresse e-mail est peut-être fausse${clean(meta.email) ? ` (${clean(meta.email)})` : ""}`,
           where,
         ),
         level: "TODO",
@@ -339,15 +356,31 @@ export function describeNotification(input: NotificationInput): NotificationView
     case "INTAKE_STARTED_NOT_SUBMITTED":
       return view({
         title: "Formulaire commencé mais pas envoyé",
-        body: join(`${capitalize(who(meta))} l'a ouvert il y a ${plural(days(meta.days) ?? 2, "jour", "jours")} sans le terminer`, where),
+        body: join(`${capitalize(who(meta))} l'a ouvert il y a ${plural(days(meta.days) ?? 1, "jour", "jours")} sans le terminer`, where),
         level: "TODO",
         family: "clients",
         icon: "form-alert",
-        href,
+        // Ouvre directement la fenêtre « Relancer » (aperçu de l'e-mail, puis envoi) du dossier ou de la fiche.
+        href: meta.bailId ? `/interface/baux/${meta.bailId}?relancer=1` : meta.clientId ? `/interface/clients/${meta.clientId}?relancer=1` : href,
         actionLabel: "Le relancer",
       });
     case "COMPLEMENT_SUBMITTED": {
       const count = days(meta.count);
+      if (meta.byNotary) {
+        // Demande du notaire : c'est lui qui contrôle la réponse, l'équipe est seulement tenue au courant.
+        return view({
+          title: "Le client a répondu au notaire",
+          body: join(
+            `${capitalize(who(meta))}${roleWord(meta) && clean(meta.clientName) ? ` (${roleWord(meta)})` : ""} a envoyé ${count ? plural(count, "élément demandé", "éléments demandés") : "ce qui était demandé"} au notaire. C'est lui qui contrôle`,
+            where,
+          ),
+          level: "INFO",
+          family: "notaire",
+          icon: "reply",
+          href,
+          actionLabel: "Voir le dossier",
+        });
+      }
       return view({
         title: "Réponse reçue : à contrôler",
         body: join(
@@ -365,7 +398,7 @@ export function describeNotification(input: NotificationInput): NotificationView
     case "COMPLEMENT_NO_ANSWER":
       return view({
         title: "Pas de réponse du client",
-        body: join(`${capitalize(who(meta))} n'a pas répondu à la demande envoyée il y a ${plural(days(meta.days) ?? 4, "jour", "jours")}`, where),
+        body: join(`${capitalize(who(meta))} n'a pas répondu à la demande envoyée il y a ${plural(days(meta.days) ?? 1, "jour", "jours")}`, where),
         level: "TODO",
         family: "clients",
         icon: "clock",
@@ -376,7 +409,7 @@ export function describeNotification(input: NotificationInput): NotificationView
       return view({
         title: "Dossier qui n'avance plus",
         body: join(
-          `Rien ne s'est passé depuis ${plural(days(meta.days) ?? 10, "jour", "jours")}${clean(meta.waitingFor) ? `. Il attend : ${clean(meta.waitingFor)}` : ""}`,
+          `Rien ne s'est passé depuis ${plural(days(meta.days) ?? 7, "jour", "jours")}${clean(meta.waitingFor) ? `. Il attend : ${clean(meta.waitingFor)}` : ""}`,
           where,
         ),
         level: "TODO",
@@ -457,6 +490,7 @@ export function describeNotification(input: NotificationInput): NotificationView
         icon: "comment",
         href: clean(meta.articleSlug) ? `/blog/${clean(meta.articleSlug)}` : null,
         actionLabel: clean(meta.articleSlug) ? "Lire le commentaire" : null,
+        alert: true,
       });
 
     // ——— Collègues ———
@@ -493,10 +527,12 @@ export function describeNotification(input: NotificationInput): NotificationView
           icon: "user",
           href,
           actionLabel: "Voir sa fiche",
+          alert: true,
         });
       }
       if (input.targetType === "BAIL" || meta.bailPropertyLabel) {
         return view({
+          hidden: true,
           title: `Locataire ajouté par ${actor(meta, input)}`,
           body: join(clean(meta.clientName), where),
           level: "INFO",
@@ -507,6 +543,7 @@ export function describeNotification(input: NotificationInput): NotificationView
         });
       }
       return view({
+        hidden: true,
         title: `Nouveau ${role} ajouté par ${actor(meta, input)}`,
         body: clean(meta.clientName) ?? "Fiche client créée",
         level: "INFO",
@@ -558,8 +595,11 @@ export function describeNotification(input: NotificationInput): NotificationView
       });
     case "COMMENT_CREATED": {
       const excerpt = clean(meta.commentBody);
+      // Seules les notes où l'on est mentionné avec @ arrivent (et elles alertent : elles vous sont adressées).
       return view({
-        title: `Note de ${actor(meta, input)}`,
+        hidden: !meta.mention,
+        alert: true,
+        title: meta.mention ? `${actor(meta, input)} vous a mentionné dans une note` : `Note de ${actor(meta, input)}`,
         body: join(excerpt ? `« ${excerpt.length > 90 ? `${excerpt.slice(0, 89)}…` : excerpt} »` : "Nouvelle note", clean(meta.entityName) ?? where),
         level: "INFO",
         family: "colleagues",

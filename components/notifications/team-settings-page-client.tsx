@@ -169,7 +169,7 @@ export function TeamSettingsPageClient({ initial }: { initial: TeamNotificationS
       <Section
         icon={BellRing}
         title="Ce qui vous alerte"
-        intro="Tout reste visible dans la cloche. Ces choix décident seulement de ce qui sonne sur vos appareils. Les simples informations ne sonnent jamais."
+        intro="Tout reste visible dans la cloche. Ces choix décident seulement de ce qui sonne sur vos appareils. Les simples informations ne sonnent pas, sauf une inscription sur le site et un commentaire du blog. Une note où un collègue vous mentionne avec @ sonne toujours."
       >
         <ul className="divide-y">
           {(["money", "clients", "notaire", "site"] as const).map((family) => (
@@ -181,22 +181,6 @@ export function TeamSettingsPageClient({ initial }: { initial: TeamNotificationS
               <Toggle checked={pref[family]} onChange={(v) => save({ [family]: v })} label={FAMILY_LABELS[family].label} />
             </li>
           ))}
-          <li className="flex flex-col gap-2 py-3 last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-            <div className="min-w-0">
-              <p className="font-medium">{FAMILY_LABELS.colleagues.label}</p>
-              <p className="text-sm text-muted-foreground">{FAMILY_LABELS.colleagues.hint}</p>
-            </div>
-            <select
-              aria-label={FAMILY_LABELS.colleagues.label}
-              value={pref.colleagues}
-              onChange={(e) => save({ colleagues: e.target.value as Preference["colleagues"] })}
-              className="h-11 w-full shrink-0 rounded-md border bg-background px-3 text-base sm:h-10 sm:w-auto sm:text-sm"
-            >
-              <option value="CLOCHE">Dans la cloche seulement</option>
-              <option value="ALERTE">M'alerter aussi</option>
-              <option value="RIEN">Ne pas me les montrer</option>
-            </select>
-          </li>
         </ul>
       </Section>
 
@@ -238,7 +222,7 @@ export function TeamSettingsPageClient({ initial }: { initial: TeamNotificationS
         )}
       </Section>
 
-      <Section icon={Sunrise} title="Récap du matin" intro="Un seul e-mail, à 8 h, avec la liste de ce qui reste à faire. Rien n'est envoyé les jours où tout est à jour.">
+      <Section icon={Sunrise} title="Récap du matin" intro="Un seul e-mail, à 9 h du lundi au vendredi, avec la liste de ce qui reste à faire. Rien n'est envoyé les jours où tout est à jour.">
         <div className="flex items-center justify-between gap-4">
           <p className="font-medium">Recevoir le récap du matin</p>
           <Toggle checked={pref.morningDigest} onChange={(v) => save({ morningDigest: v })} label="Récap du matin" />

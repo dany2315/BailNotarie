@@ -23,8 +23,10 @@ export interface TeamNotificationInput {
    */
   eventKey?: string;
   dedupe?: boolean | "ever";
-  /** false : cloche seulement, sans alerte sur les appareils (vérifications du matin, résumées par l'alerte de 8 h). */
+  /** false : cloche seulement, sans alerte sur les appareils. */
   push?: boolean;
+  /** Seulement ces personnes (parmi les administrateurs) : mention dans une note. */
+  recipientIds?: string[];
 }
 
 /** Message temps réel envoyé à la cloche et au toast. */
@@ -97,6 +99,15 @@ async function enrichMetadata(input: TeamNotificationInput, metadata: Record<str
         }
       }
     }
+    // « Dossier complet » remplace le dernier « Formulaire reçu » : il en reprend le résultat des diagnostics.
+    if (input.type === NotificationType.BAIL_STATUS_CHANGED && metadata.newStatus === "PENDING_VALIDATION" && !metadata.diagnostics && bailId) {
+      const bail = await prisma.bail.findUnique({ where: { id: bailId }, select: { propertyId: true } });
+      if (bail?.propertyId) {
+        const { diagnosticsDigest } = await import("@/lib/diagnostics/run");
+        const digest = await diagnosticsDigest(bail.propertyId);
+        if (digest) metadata.diagnostics = digest;
+      }
+    }
   } catch (error) {
     console.error("[notifications] données complémentaires introuvables", error);
   }
@@ -113,6 +124,7 @@ export async function notifyTeam(input: TeamNotificationInput): Promise<{ create
 
   const view = describeNotification({ type: input.type, targetType: input.targetType, targetId: input.targetId, metadata });
   if (view.hidden) return { created: 0, eventKey: null };
+  if (await coveredByCompleteDossier(input, metadata)) return { created: 0, eventKey: null };
 
   const eventKey = input.eventKey ?? `${input.type}:${randomUUID()}`;
   if (input.dedupe) {
@@ -125,7 +137,10 @@ export async function notifyTeam(input: TeamNotificationInput): Promise<{ create
   }
 
   const recipients = await prisma.user.findMany({
-    where: { role: Role.ADMINISTRATEUR, ...(input.actorId ? { id: { not: input.actorId } } : {}) },
+    where: {
+      role: Role.ADMINISTRATEUR,
+      ...(input.recipientIds ? { id: { in: input.recipientIds.filter((id) => id !== input.actorId) } } : input.actorId ? { id: { not: input.actorId } } : {}),
+    },
     select: { id: true },
   });
   if (recipients.length === 0) return { created: 0, eventKey };
@@ -164,6 +179,7 @@ export async function notifyTeam(input: TeamNotificationInput): Promise<{ create
       tag: eventKey,
       level: view.level,
       family: view.family,
+      alert: view.alert,
     });
     if (push.sent > 0) await prisma.notification.updateMany({ where: { eventKey }, data: { pushedAt: new Date() } });
   } catch (error) {
@@ -171,6 +187,38 @@ export async function notifyTeam(input: TeamNotificationInput): Promise<{ create
   }
 
   return { created: recipientIds.length, eventKey };
+}
+
+/**
+ * « Formulaire reçu » quand ce formulaire était le dernier : le dossier est déjà passé à « à vérifier » et
+ * « Dossier complet » le dit seul (une notification au lieu de deux).
+ */
+async function coveredByCompleteDossier(input: TeamNotificationInput, metadata: Record<string, unknown>): Promise<boolean> {
+  if (input.type !== NotificationType.INTAKE_SUBMITTED || typeof metadata.bailId !== "string") return false;
+  try {
+    const bail = await prisma.bail.findUnique({
+      where: { id: metadata.bailId },
+      select: {
+        status: true,
+        property: { select: { completionStatus: true } },
+        parties: { select: { profilType: true, completionStatus: true } },
+      },
+    });
+    if (!bail) return false;
+    if (!["DRAFT", "AWAITING_TENANT", "AWAITING_TENANT_FORM"].includes(bail.status)) return true;
+    // Le statut du dossier est recalculé juste après (en différé) : même règle que lib/utils/completion-status.ts,
+    // propriétaire, locataire et bien tous « à vérifier » = le dossier passe à « à vérifier ».
+    const owner = bail.parties.find((p) => p.profilType === "PROPRIETAIRE");
+    const tenant = bail.parties.find((p) => p.profilType === "LOCATAIRE");
+    return (
+      (bail.status === "DRAFT" || bail.status === "AWAITING_TENANT_FORM") &&
+      owner?.completionStatus === "PENDING_CHECK" &&
+      tenant?.completionStatus === "PENDING_CHECK" &&
+      bail.property?.completionStatus === "PENDING_CHECK"
+    );
+  } catch {
+    return false;
+  }
 }
 
 /** Ce qu'une nouvelle notification rend caduc : un formulaire reçu referme « jamais ouvert », etc. */

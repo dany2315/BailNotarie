@@ -33,7 +33,7 @@ export default function MailTeamDigest({ firstName, dateLabel, total, urgent, it
     <EmailLayout
       preview={teamDigestSubject(total, urgent)}
       reference={["Récap du matin", dateLabel]}
-      footerNote="Récap envoyé chaque matin à 8 h aux membres de l'équipe, seulement s'il reste des choses à faire."
+      footerNote="Récap envoyé à 9 h, du lundi au vendredi, aux membres de l'équipe, seulement s'il reste des choses à faire."
     >
       <Title>{firstName ? `Bonjour ${firstName}, voici votre journée` : "Voici votre journée"}</Title>
       <Lead>

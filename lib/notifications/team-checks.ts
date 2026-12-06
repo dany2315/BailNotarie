@@ -1,16 +1,16 @@
 /**
- * Vérifications du matin (7 h 45, heure de Paris) : ce qui attend sans que personne ne s'en rende compte.
+ * Vérifications du matin (8 h 45 en semaine, heure de Paris) : ce qui attend sans que personne ne s'en rende compte.
  *
- *  - formulaire jamais ouvert (3 jours après l'envoi) ;
- *  - formulaire commencé mais pas envoyé (2 jours après la dernière ouverture) ;
- *  - demande de complément sans réponse (4 jours) ;
+ *  - formulaire jamais ouvert (2 jours après l'envoi) ;
+ *  - formulaire commencé mais pas envoyé (1 jour après la dernière ouverture) ;
+ *  - demande de complément sans réponse (1 jour) ;
  *  - frais de dossier toujours pas payés (7 jours) ;
  *  - notaire qui n'a pas contacté les clients (7 jours après l'attribution) ;
  *  - client qui attend une réponse du notaire dans la messagerie (48 heures) ;
- *  - dossier où rien ne se passe (10 jours), s'il n'est pas déjà signalé pour une autre raison.
+ *  - dossier où rien ne se passe (7 jours), s'il n'est pas déjà signalé pour une autre raison.
  *
  * Chaque situation crée une notification « À faire » une seule fois (clé d'événement par objet). Elles vont dans la
- * cloche sans alerte individuelle : l'alerte de 8 h les résume. Quand la situation a disparu (formulaire envoyé,
+ * cloche sans alerte individuelle : l'alerte de 9 h les résume. Quand la situation a disparu (formulaire envoyé,
  * paiement reçu, réponse du notaire…), la notification encore ouverte est close.
  */
 import { BailStatus, NotificationType, Role } from "@prisma/client";
@@ -86,7 +86,7 @@ async function intakeCandidates(now: Date): Promise<Candidate[]> {
     if (!link.firstOpenedAt) {
       // Jamais envoyé par e-mail : le lien a pu être donné autrement, on ne conclut rien.
       const sentAt = link.lastFormEmailSentAt ?? link.formEmailSentAt;
-      if (!sentAt || now.getTime() - sentAt.getTime() < 3 * DAY) continue;
+      if (!sentAt || now.getTime() - sentAt.getTime() < 2 * DAY) continue;
       out.push({
         ...base,
         type: NotificationType.INTAKE_NOT_OPENED,
@@ -94,7 +94,7 @@ async function intakeCandidates(now: Date): Promise<Candidate[]> {
         fresh: now.getTime() - sentAt.getTime() < MAX_AGE_DAYS.intake * DAY,
         metadata: { ...meta, days: daysSince(sentAt, now), email: primaryEmail(link.client) },
       });
-    } else if (link.lastOpenedAt && now.getTime() - link.lastOpenedAt.getTime() >= 2 * DAY) {
+    } else if (link.lastOpenedAt && now.getTime() - link.lastOpenedAt.getTime() >= 1 * DAY) {
       out.push({
         ...base,
         type: NotificationType.INTAKE_STARTED_NOT_SUBMITTED,
@@ -109,7 +109,7 @@ async function intakeCandidates(now: Date): Promise<Candidate[]> {
 
 async function complementCandidates(now: Date): Promise<Candidate[]> {
   const requests = await prisma.complementRequest.findMany({
-    where: { status: "OPEN", lastSentAt: { lte: new Date(now.getTime() - 4 * DAY) }, bail: { status: { in: ACTIVE_STATUSES } } },
+    where: { status: "OPEN", lastSentAt: { lte: new Date(now.getTime() - 1 * DAY) }, bail: { status: { in: ACTIVE_STATUSES } } },
     select: { id: true, bailId: true, clientId: true, target: true, lastSentAt: true, recipientEmail: true },
   });
   return requests.map((r) => ({
@@ -213,7 +213,7 @@ async function stalledCandidates(now: Date, alreadyFlagged: Set<string>): Promis
     if (alreadyFlagged.has(bail.id)) continue;
     const lastActivity = lastByBail.get(bail.id) ?? bail.createdAt;
     const idle = now.getTime() - lastActivity.getTime();
-    if (idle < 10 * DAY) continue;
+    if (idle < 7 * DAY) continue;
     out.push({
       type: NotificationType.DOSSIER_STALLED,
       // La date de la dernière activité fait partie de la clé : un dossier qui repart puis se rebloque est signalé à nouveau.

@@ -5,7 +5,28 @@ import { requireAuth, requireStaff } from "@/lib/auth-helpers";
 import { createCommentSchema } from "@/lib/zod/comment";
 import { revalidatePath } from "next/cache";
 import { CommentTarget, Role, NotificationType } from "@prisma/client";
-import { createNotificationForAllUsers } from "@/lib/utils/notifications";
+import { notifyTeamSafely } from "@/lib/notifications/notify";
+
+/** Collègues qu'on peut mentionner avec @ dans une note : les administrateurs (ce sont eux qui reçoivent les notifications). */
+export async function getMentionableTeam(): Promise<Array<{ id: string; name: string }>> {
+  const user = await requireStaff();
+  const admins = await prisma.user.findMany({
+    where: { role: Role.ADMINISTRATEUR, id: { not: user.id } },
+    select: { id: true, name: true, email: true },
+    orderBy: { name: "asc" },
+  });
+  return admins.map((a) => ({ id: a.id, name: (a.name || a.email.split("@")[0]).trim() }));
+}
+
+/** Mentions retenues : des administrateurs, autres que l'auteur, dont le « @Nom » est encore dans le texte. */
+async function mentionedAdmins(ids: string[], body: string, authorId: string): Promise<string[]> {
+  if (ids.length === 0) return [];
+  const admins = await prisma.user.findMany({
+    where: { id: { in: ids, not: authorId }, role: Role.ADMINISTRATEUR },
+    select: { id: true, name: true, email: true },
+  });
+  return admins.filter((a) => body.includes(`@${(a.name || a.email.split("@")[0]).trim()}`)).map((a) => a.id);
+}
 
 export async function createComment(data: unknown) {
   const user = await requireStaff();
@@ -145,18 +166,23 @@ export async function createComment(data: unknown) {
     // On continue même si on ne peut pas récupérer les détails
   }
 
-  // Créer une notification pour tous les utilisateurs (sauf celui qui a créé le commentaire)
-  await createNotificationForAllUsers(
-    NotificationType.COMMENT_CREATED,
-    validated.target,
-    validated.targetId,
-    user.id,
-    {
-      commentId: comment.id,
-      commentBody: validated.body.substring(0, 100), // Premiers 100 caractères
-      ...entityDetails,
-    }
-  );
+  // Seuls les administrateurs mentionnés avec @ (et toujours cités dans le texte) sont prévenus.
+  const mentioned = await mentionedAdmins(validated.mentionIds ?? [], validated.body, user.id);
+  if (mentioned.length > 0) {
+    await notifyTeamSafely({
+      type: NotificationType.COMMENT_CREATED,
+      targetType: validated.target,
+      targetId: validated.targetId,
+      actorId: user.id,
+      recipientIds: mentioned,
+      metadata: {
+        commentId: comment.id,
+        commentBody: validated.body.substring(0, 100), // Premiers 100 caractères
+        mention: true,
+        ...entityDetails,
+      },
+    });
+  }
 
   // Revalidate selon la cible
   if (validated.target === "CLIENT") {
