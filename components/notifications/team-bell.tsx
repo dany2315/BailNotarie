@@ -7,8 +7,8 @@
  */
 import * as React from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { Bell, Check, Loader2, Settings2, UserCheck, X } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { Bell, Check, Loader2, Settings, UserCheck, X } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { fr } from "date-fns/locale";
 import { toast } from "sonner";
@@ -63,6 +63,39 @@ export function TeamBell() {
   const [busy, setBusy] = React.useState<string | null>(null);
   const tabRef = React.useRef(tab);
   tabRef.current = tab;
+
+  // Page demandée depuis le panneau : il reste ouvert (« Ouverture… ») jusqu'à l'arrivée sur la nouvelle page.
+  // Le fermer tout de suite laissait l'ancienne page quelques secondes : on croyait que la cloche s'était juste fermée.
+  const pathname = usePathname();
+  const [goingTo, setGoingTo] = React.useState<string | null>(null);
+  const goingRef = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (!goingRef.current) return;
+    goingRef.current = null;
+    setGoingTo(null);
+    setOpen(false);
+  }, [pathname]);
+  React.useEffect(() => {
+    if (!goingTo) return;
+    const timer = setTimeout(() => {
+      goingRef.current = null;
+      setGoingTo(null);
+      setOpen(false);
+    }, 10_000);
+    return () => clearTimeout(timer);
+  }, [goingTo]);
+  const go = (href: string) => {
+    const internal = href.startsWith("/");
+    if (!internal || href.split(/[?#]/)[0] === pathname) {
+      // Appel, e-mail, autre site ou même page : rien à attendre.
+      setOpen(false);
+      openNotificationTarget(href, router);
+      return;
+    }
+    goingRef.current = href;
+    setGoingTo(href);
+    router.push(href);
+  };
 
   const load = React.useCallback(async (which: TeamTab, quiet = false) => {
     if (!quiet) setLoading(true);
@@ -134,10 +167,7 @@ export function TeamBell() {
       setCounts((c) => ({ ...c, unread: Math.max(0, c.unread - 1) }));
       void markTeamNotificationRead(item.id);
     }
-    if (item.href) {
-      setOpen(false);
-      openNotificationTarget(item.href, router);
-    }
+    if (item.href) go(item.href);
   };
 
   const onClaim = async (item: TeamNotificationItem) => {
@@ -205,9 +235,20 @@ export function TeamBell() {
               {mobile ? "Tout lu" : "Tout marquer comme lu"}
             </Button>
           )}
-          <Button variant="ghost" size="icon" className={mobile ? "size-10" : "size-8"} asChild>
-            <Link href="/interface/notifications" aria-label="Réglages des alertes" title="Réglages des alertes" onClick={() => setOpen(false)}>
-              <Settings2 className={mobile ? "size-5" : "size-4"} />
+          {/* Roue dentée (et le mot sur téléphone) : l'ancienne icône à curseurs se prenait pour un filtre. */}
+          <Button variant="ghost" size={mobile ? "sm" : "icon"} className={mobile ? "h-10 gap-1.5 px-2 text-xs" : "size-8"} asChild>
+            <Link
+              href="/interface/notifications"
+              aria-label="Réglages des alertes"
+              title="Réglages des alertes"
+              onClick={(event) => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+                event.preventDefault();
+                go("/interface/notifications");
+              }}
+            >
+              <Settings className="size-4" />
+              {mobile && <span aria-hidden>Réglages</span>}
             </Link>
           </Button>
           {mobile && (
@@ -217,6 +258,13 @@ export function TeamBell() {
           )}
         </div>
       </div>
+
+      {goingTo && (
+        <p role="status" className="flex items-center gap-2 border-b bg-muted/50 px-4 py-2 text-xs text-muted-foreground">
+          <Loader2 className="size-3.5 animate-spin" aria-hidden />
+          Ouverture de la page…
+        </p>
+      )}
 
       <div role="tablist" aria-label="Filtrer les notifications" className="flex gap-1 border-b px-2 py-2">
         {TABS.map((t) => (
