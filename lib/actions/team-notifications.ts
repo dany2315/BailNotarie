@@ -8,7 +8,7 @@ import { z } from "zod";
 import { Role, type Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/auth-helpers";
-import { describeNotification, HIDDEN_TYPES, type NotificationIcon, type NotificationLevel } from "@/lib/notifications/catalog";
+import { ALERT_KINDS, describeNotification, HIDDEN_TYPES, type NotificationIcon, type NotificationLevel } from "@/lib/notifications/catalog";
 import { publishTeamEvent } from "@/lib/notifications/notify";
 import { DEFAULT_PREFERENCE, pushConfigured, sendPushToUsers } from "@/lib/notifications/push";
 
@@ -180,6 +180,8 @@ export interface TeamNotificationSettings {
     quietStart: number;
     quietEnd: number;
     morningDigest: boolean;
+    /** Choix ligne par ligne (seulement les lignes changées) ; voir ALERT_KINDS. */
+    alertKinds: Record<string, boolean>;
   };
   devices: TeamDevice[];
 }
@@ -211,6 +213,7 @@ export async function getTeamNotificationSettings(): Promise<TeamNotificationSet
       quietStart: p.quietStart,
       quietEnd: p.quietEnd,
       morningDigest: p.morningDigest,
+      alertKinds: cleanKinds(p.alertKinds),
     },
     devices: devices.map((d) => ({
       id: d.id,
@@ -220,6 +223,14 @@ export async function getTeamNotificationSettings(): Promise<TeamNotificationSet
       endpointHash: endpointHash(d.endpoint),
     })),
   };
+}
+
+const KIND_KEYS = new Set(ALERT_KINDS.map((k) => k.key));
+
+/** Garde seulement les lignes connues, à vrai ou faux. */
+function cleanKinds(value: unknown): Record<string, boolean> {
+  if (!value || typeof value !== "object") return {};
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([k, v]) => KIND_KEYS.has(k) && typeof v === "boolean")) as Record<string, boolean>;
 }
 
 const minutes = z.number().int().min(0).max(24 * 60 - 1);
@@ -234,6 +245,7 @@ const preferenceSchema = z
     quietStart: minutes,
     quietEnd: minutes,
     morningDigest: z.boolean(),
+    alertKinds: z.record(z.string().max(40), z.boolean()).refine((v) => Object.keys(v).every((k) => KIND_KEYS.has(k)), "Ligne inconnue"),
   })
   .partial();
 

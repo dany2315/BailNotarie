@@ -2,7 +2,7 @@
 import { randomUUID } from "crypto";
 import { NotificationType, Role, type Prisma, type PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { describeNotification, type NotificationView } from "@/lib/notifications/catalog";
+import { describeNotification, notificationKind, type NotificationView } from "@/lib/notifications/catalog";
 import { sendPushToUsers } from "@/lib/notifications/push";
 
 /** Canal Pusher réservé aux administrateurs (voir app/api/pusher/auth). */
@@ -180,6 +180,7 @@ export async function notifyTeam(input: TeamNotificationInput): Promise<{ create
       level: view.level,
       family: view.family,
       alert: view.alert,
+      kind: notificationKind({ type: input.type, targetType: input.targetType, targetId: input.targetId, metadata }),
     });
     if (push.sent > 0) await prisma.notification.updateMany({ where: { eventKey }, data: { pushedAt: new Date() } });
   } catch (error) {

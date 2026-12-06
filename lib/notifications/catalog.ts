@@ -47,6 +47,98 @@ export const FAMILY_LABELS: Record<NotificationFamily, { label: string; hint: st
   colleagues: { label: "Collègues", hint: "Notes où un collègue vous mentionne avec @" },
 };
 
+/**
+ * Les notifications qu'on peut faire sonner ou non, une par une (page « Réglages des alertes »), rangées par famille.
+ * `on` : réglage par défaut. Les vérifications du matin (`morning`) ne sonnent pas par défaut : elles sont résumées
+ * dans l'alerte et l'e-mail de 9 h ; activées, elles sonnent aussi une par une à 8 h 45.
+ */
+export interface AlertKind {
+  key: string;
+  family: Exclude<NotificationFamily, "colleagues">;
+  label: string;
+  on: boolean;
+  urgent?: boolean;
+  morning?: boolean;
+}
+
+export const ALERT_KINDS: AlertKind[] = [
+  { key: "payment-received", family: "money", label: "Frais de dossier payés", on: true },
+  { key: "payment-failed", family: "money", label: "Paiement refusé", on: true, urgent: true },
+  { key: "payment-overdue", family: "money", label: "Propriétaire arrêté au paiement", on: false, morning: true },
+
+  { key: "signup", family: "clients", label: "Inscription sur le site", on: true },
+  { key: "intake-submitted", family: "clients", label: "Formulaire reçu", on: true },
+  { key: "dossier-complete", family: "clients", label: "Dossier complet : à vérifier", on: true, urgent: true },
+  { key: "complement-submitted", family: "clients", label: "Réponse du client à contrôler", on: true },
+  { key: "diagnostics", family: "clients", label: "Diagnostics à contrôler", on: true },
+  { key: "intake-not-opened", family: "clients", label: "Formulaire jamais ouvert", on: false, morning: true },
+  { key: "intake-started", family: "clients", label: "Formulaire commencé mais pas envoyé", on: false, morning: true },
+  { key: "complement-no-answer", family: "clients", label: "Pas de réponse du client", on: false, morning: true },
+  { key: "dossier-stalled", family: "clients", label: "Dossier qui n'avance plus", on: false, morning: true },
+
+  { key: "notary-back", family: "notaire", label: "Le notaire est revenu en arrière", on: true },
+  { key: "provision", family: "notaire", label: "Provision versée au notaire", on: true },
+  { key: "signed", family: "notaire", label: "Bail signé", on: true },
+  { key: "client-abandons", family: "notaire", label: "Le client abandonne", on: true, urgent: true },
+  { key: "notary-stopped", family: "notaire", label: "Dossier arrêté par le notaire", on: true, urgent: true },
+  { key: "notary-contacted", family: "notaire", label: "Le notaire a contacté les clients", on: false },
+  { key: "notary-progress", family: "notaire", label: "Le notaire a avancé le dossier", on: false },
+  { key: "notary-requests", family: "notaire", label: "Le notaire demande des documents", on: false },
+  { key: "notary-reply", family: "notaire", label: "Le client a répondu au notaire", on: false },
+  { key: "notary-stalled", family: "notaire", label: "Le notaire n'avance pas", on: false, morning: true },
+  { key: "chat-unanswered", family: "notaire", label: "Un client attend le notaire", on: false, morning: true },
+
+  { key: "contact-request", family: "site", label: "Demande de rappel", on: true },
+  { key: "blog-comment", family: "site", label: "Commentaire sur le blog", on: true },
+];
+
+const SIMPLE_KINDS: Record<string, string> = {
+  PAYMENT_RECEIVED: "payment-received",
+  PAYMENT_FAILED: "payment-failed",
+  PAYMENT_OVERDUE: "payment-overdue",
+  CLIENT_CREATED_FROM_LANDING_PAGE: "signup",
+  INTAKE_SUBMITTED: "intake-submitted",
+  INTAKE_NOT_OPENED: "intake-not-opened",
+  INTAKE_STARTED_NOT_SUBMITTED: "intake-started",
+  COMPLEMENT_NO_ANSWER: "complement-no-answer",
+  DOSSIER_STALLED: "dossier-stalled",
+  DIAGNOSTICS_TO_REVIEW: "diagnostics",
+  COMPLEMENT_REQUESTED_BY_NOTAIRE: "notary-requests",
+  NOTAIRE_STALLED: "notary-stalled",
+  CHAT_UNANSWERED: "chat-unanswered",
+  CONTACT_REQUEST: "contact-request",
+  BLOG_COMMENT: "blog-comment",
+};
+
+const NOTARY_STEP_KINDS: Record<string, string> = {
+  CLIENT_CONTACTED: "notary-contacted",
+  PROVISION_RECEIVED: "provision",
+  SIGNED: "signed",
+  DESISTE: "client-abandons",
+  CLASSE_SANS_SUITE: "notary-stopped",
+};
+
+/** Ligne des réglages dont dépend cette notification (null : pas réglable une par une, ex. mention d'un collègue). */
+export function notificationKind(input: NotificationInput): string | null {
+  const meta = (input.metadata ?? {}) as Meta;
+  if (SIMPLE_KINDS[input.type]) return SIMPLE_KINDS[input.type];
+  switch (input.type) {
+    case "CLIENT_CREATED":
+      return meta.createdByForm && !meta.fromLeadConversion ? "signup" : null;
+    case "COMPLEMENT_SUBMITTED":
+      return meta.byNotary ? "notary-reply" : "complement-submitted";
+    case "BAIL_STATUS_CHANGED": {
+      const to = String(meta.newStatus ?? "");
+      if (!meta.byNotaire) return to === "PENDING_VALIDATION" ? "dossier-complete" : null;
+      const from = String(meta.oldStatus ?? "");
+      if (NOTARY_ORDER.includes(to) && NOTARY_ORDER.indexOf(to) < NOTARY_ORDER.indexOf(from)) return "notary-back";
+      return NOTARY_STEP_KINDS[to] ?? "notary-progress";
+    }
+    default:
+      return null;
+  }
+}
+
 /** Ce qu'il faut pour décrire une notification (une ligne de la table Notification, ou ce qu'on s'apprête à créer). */
 export interface NotificationInput {
   type: string;

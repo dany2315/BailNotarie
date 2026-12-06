@@ -8,11 +8,11 @@ import * as React from "react";
 import { formatDistanceToNow } from "date-fns";
 import { fr } from "date-fns/locale";
 import { toast } from "sonner";
-import { BellRing, Check, Laptop, Loader2, Moon, Pencil, Send, Smartphone, Sunrise, Trash2, X } from "lucide-react";
+import { BellRing, Check, ChevronRight, Laptop, Loader2, Moon, Pencil, Send, Smartphone, Sunrise, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { FAMILY_LABELS } from "@/lib/notifications/catalog";
+import { ALERT_KINDS, FAMILY_LABELS, type AlertKind } from "@/lib/notifications/catalog";
 import {
   removeTeamPushDevice,
   renameTeamPushDevice,
@@ -169,17 +169,18 @@ export function TeamSettingsPageClient({ initial }: { initial: TeamNotificationS
       <Section
         icon={BellRing}
         title="Ce qui vous alerte"
-        intro="Tout reste visible dans la cloche. Ces choix décident seulement de ce qui sonne sur vos appareils. Les simples informations ne sonnent pas, sauf une inscription sur le site et un commentaire du blog. Une note où un collègue vous mentionne avec @ sonne toujours."
+        intro="Tout reste visible dans la cloche. Ces choix décident seulement de ce qui sonne sur vos appareils. Touchez une famille pour choisir notification par notification. Une note où un collègue vous mentionne avec @ sonne toujours."
       >
         <ul className="divide-y">
           {(["money", "clients", "notaire", "site"] as const).map((family) => (
-            <li key={family} className="flex items-center justify-between gap-4 py-3 first:pt-0">
-              <div className="min-w-0">
-                <p className="font-medium">{FAMILY_LABELS[family].label}</p>
-                <p className="text-sm text-muted-foreground">{FAMILY_LABELS[family].hint}</p>
-              </div>
-              <Toggle checked={pref[family]} onChange={(v) => save({ [family]: v })} label={FAMILY_LABELS[family].label} />
-            </li>
+            <FamilyAlerts
+              key={family}
+              family={family}
+              on={pref[family]}
+              choices={pref.alertKinds}
+              onFamily={(v) => save({ [family]: v })}
+              onKind={(key, v) => save({ alertKinds: { ...pref.alertKinds, [key]: v } })}
+            />
           ))}
         </ul>
       </Section>
@@ -229,6 +230,68 @@ export function TeamSettingsPageClient({ initial }: { initial: TeamNotificationS
         </div>
       </Section>
     </div>
+  );
+}
+
+/** Une famille (Argent, Clients et dossiers…) : interrupteur général, et en dessous, une ligne par notification. */
+function FamilyAlerts({
+  family,
+  on,
+  choices,
+  onFamily,
+  onKind,
+}: {
+  family: AlertKind["family"];
+  on: boolean;
+  choices: Record<string, boolean>;
+  onFamily: (v: boolean) => void;
+  onKind: (key: string, v: boolean) => void;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const kinds = ALERT_KINDS.filter((k) => k.family === family);
+  const isOn = (k: AlertKind) => choices[k.key] ?? k.on;
+  const ringing = on ? kinds.filter(isOn).length : 0;
+  const listId = `alertes-${family}`;
+  const { label } = FAMILY_LABELS[family];
+
+  return (
+    <li className="py-3 first:pt-0">
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={listId}
+          onClick={() => setOpen((v) => !v)}
+          className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <ChevronRight className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} aria-hidden />
+          <span className="min-w-0">
+            <span className="block font-medium">{label}</span>
+            <span className="block text-sm text-muted-foreground">
+              {!on ? "Rien ne sonne" : ringing === kinds.length ? "Tout sonne" : `${ringing} sur ${kinds.length} sonnent`}
+            </span>
+          </span>
+        </button>
+        <Toggle checked={on} onChange={onFamily} label={`${label} : tout`} />
+      </div>
+      {open && (
+        <ul id={listId} className="mt-2 divide-y rounded-lg border bg-muted/30 sm:ml-6">
+          {kinds.map((k) => (
+            <li key={k.key} className={cn("flex items-center justify-between gap-3 px-3 py-2.5", !on && "opacity-60")}>
+              <div className="min-w-0">
+                <p className="text-sm">{k.label}</p>
+                {k.urgent ? (
+                  <p className="text-xs text-muted-foreground">Urgent : sonne même pendant les heures calmes</p>
+                ) : k.morning ? (
+                  <p className="text-xs text-muted-foreground">{isOn(k) ? "Sonne à 8 h 45, et dans le récap de 9 h" : "Dans le récap de 9 h seulement"}</p>
+                ) : null}
+              </div>
+              <Toggle checked={on && isOn(k)} disabled={!on} onChange={(v) => onKind(k.key, v)} label={k.label} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
   );
 }
 

@@ -1233,6 +1233,8 @@ model NotificationPreference {
   quietStart    Int       @default(1200) // minutes depuis minuit, heure de Paris (20:00)
   quietEnd      Int       @default(480) // 08:00
   morningDigest Boolean   @default(true)
+  // Choix ligne par ligne des alertes ({ "payment-received": false, … }) ; une ligne absente suit son réglage par défaut
+  alertKinds    Json      @default("{}")
   lastDigestAt  DateTime?
   updatedAt     DateTime  @updatedAt
 }

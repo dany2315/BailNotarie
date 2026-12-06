@@ -1,7 +1,7 @@
 // Module serveur : envoi des alertes Web Push aux appareils de l'équipe (téléphone, ordinateur).
 import webpush from "web-push";
 import { prisma } from "@/lib/prisma";
-import type { NotificationFamily, NotificationLevel } from "@/lib/notifications/catalog";
+import { ALERT_KINDS, type NotificationFamily, type NotificationLevel } from "@/lib/notifications/catalog";
 
 export interface PushPayload {
   title: string;
@@ -14,6 +14,8 @@ export interface PushPayload {
   family: NotificationFamily;
   /** « Pour info » qui alerte quand même (inscription sur le site, commentaire du blog, mention dans une note). */
   alert?: boolean;
+  /** Ligne des réglages (« Réglages des alertes ») dont dépend cette alerte. */
+  kind?: string | null;
 }
 
 let configured: boolean | null = null;
@@ -62,6 +64,7 @@ export const DEFAULT_PREFERENCE = {
   quietStart: 20 * 60,
   quietEnd: 8 * 60,
   morningDigest: true,
+  alertKinds: {},
 } as const;
 
 type Preference = {
@@ -73,17 +76,31 @@ type Preference = {
   quietHours: boolean;
   quietStart: number;
   quietEnd: number;
+  /** Choix ligne par ligne ({ "payment-received": false, … }) ; une ligne absente suit son réglage par défaut. */
+  alertKinds?: unknown;
 };
 
+const KIND_DEFAULTS = new Map(ALERT_KINDS.map((k) => [k.key, k.on]));
+
+/** La ligne sonne-t-elle pour cette personne (son choix, sinon le réglage par défaut) ? */
+export function kindOn(pref: { alertKinds?: unknown }, key: string): boolean {
+  const choices = pref.alertKinds && typeof pref.alertKinds === "object" ? (pref.alertKinds as Record<string, unknown>) : {};
+  return typeof choices[key] === "boolean" ? (choices[key] as boolean) : (KIND_DEFAULTS.get(key) ?? false);
+}
+
 /** Cette personne veut-elle une alerte pour cette notification, maintenant ? */
-export function wantsAlert(pref: Preference, payload: Pick<PushPayload, "level" | "family" | "alert">, date = new Date()): boolean {
+export function wantsAlert(pref: Preference, payload: Pick<PushPayload, "level" | "family" | "alert" | "kind">, date = new Date()): boolean {
   if (payload.family === "colleagues") {
     // Une mention vous est adressée : elle alerte même si les actions des collègues restent dans la cloche.
     if (pref.colleagues !== "ALERTE" && !payload.alert) return false;
   } else if (!pref[payload.family]) {
     return false;
   }
-  if (payload.level === "INFO" && payload.family !== "colleagues" && !payload.alert) return false;
+  if (payload.kind && KIND_DEFAULTS.has(payload.kind)) {
+    if (!kindOn(pref, payload.kind)) return false;
+  } else if (payload.level === "INFO" && payload.family !== "colleagues" && !payload.alert) {
+    return false;
+  }
   if (payload.level !== "URGENT" && inQuietHours(pref, date)) return false;
   return true;
 }
