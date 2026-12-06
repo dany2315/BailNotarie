@@ -29,6 +29,7 @@ import {
 } from "@/lib/actions/team-notifications";
 import { TeamNotificationIcon } from "@/components/notifications/team-notification-icon";
 import { TEAM_NOTIFICATION_EVENT, type TeamLiveDetail } from "@/components/notifications/team-live";
+import { REFRESH_EVENT } from "@/components/shell/pull-to-refresh";
 
 const TABS: { id: TeamTab; label: string }[] = [
   { id: "todo", label: "À faire" },
@@ -134,8 +135,14 @@ export function TeamBell() {
       }
       load(tabRef.current, true);
     };
+    // Page tirée vers le bas pour la recharger : la cloche se met à jour aussi.
+    const onRefresh = () => load(tabRef.current, true);
     window.addEventListener(TEAM_NOTIFICATION_EVENT, onLive);
-    return () => window.removeEventListener(TEAM_NOTIFICATION_EVENT, onLive);
+    window.addEventListener(REFRESH_EVENT, onRefresh);
+    return () => {
+      window.removeEventListener(TEAM_NOTIFICATION_EVENT, onLive);
+      window.removeEventListener(REFRESH_EVENT, onRefresh);
+    };
   }, [load]);
 
   React.useEffect(() => {

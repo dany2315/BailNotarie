@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { PullToRefresh } from "@/components/shell/pull-to-refresh";
 import {
   LayoutDashboard,
   Users,
@@ -261,7 +262,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </header>
         <MobileNav />
         <main className="py-6 px-4 sm:px-6 lg:px-8">
-          {children}
+          {/* Téléphone : tirer la page vers le bas la recharge. */}
+          <PullToRefresh>{children}</PullToRefresh>
         </main>
       </SidebarInset>
     </SidebarProvider>
