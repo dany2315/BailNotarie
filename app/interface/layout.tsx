@@ -1,11 +1,18 @@
 import { redirect } from "next/navigation";
+import { headers } from "next/headers";
 import { AppShell } from "@/components/shell/app-shell";
 import { Breadcrumbs } from "@/components/shared/breadcrumbs";
 import { getCurrentUser } from "@/lib/auth-helpers"; // ton helper
 import { Role } from "@prisma/client";
+import type { Metadata } from "next";
 import { NO_INDEX_METADATA } from "@/lib/seo/no-index";
 
-export const metadata = NO_INDEX_METADATA;
+// Appli « écran d'accueil » de l'équipe : nécessaire sur iPhone pour recevoir les alertes.
+export const metadata: Metadata = {
+  ...NO_INDEX_METADATA,
+  manifest: "/interface.webmanifest",
+  appleWebApp: { capable: true, title: "BailNotarie", statusBarStyle: "default" },
+};
 
 export const dynamic = "force-dynamic";
 export const fetchCache = "force-no-store";
@@ -16,7 +23,9 @@ export default async function InterfaceLayout({ children }: { children: React.Re
   const user = await getCurrentUser();
 
   if (!user) {
-    redirect("/login");
+    // Revenir sur la page demandée après connexion (posée par middleware.ts).
+    const requested = (await headers()).get("x-pathname");
+    redirect(requested && requested !== "/interface" ? `/login?next=${encodeURIComponent(requested)}` : "/login");
   }
 
   if(user.role !== Role.ADMINISTRATEUR) {

@@ -1,7 +1,6 @@
 import { inngest } from "@/lib/inngest/client";
 import { resendSendEmail } from "@/lib/resend-rate-limited";
 import MailConfirmation from "@/emails/mail-Confirmation";
-import MailNotificationEquipe, { contactTeamSubject } from "@/emails/mail-Notification-Equipe";
 
 export const sendContactConfirmationEmail = inngest.createFunction(
   { id: "send-contact-confirmation-email" },
@@ -23,26 +22,3 @@ export const sendContactConfirmationEmail = inngest.createFunction(
     });
   }
 );
-
-export const sendContactNotificationEmail = inngest.createFunction(
-  { id: "send-contact-notification-email" },
-  { event: "email/contact.notification" },
-  async ({ event, step }) => {
-    await step.run("send-notification-email", async () => {
-      await resendSendEmail({
-        from: "Support BailNotarie <support@bailnotarie.fr>",
-        to: ["david@bailnotarie.fr", "laetitia@bailnotarie.fr"],
-        subject: contactTeamSubject(event.data.firstName, event.data.lastName),
-        react: MailNotificationEquipe({
-          firstName: event.data.firstName,
-          lastName: event.data.lastName,
-          email: event.data.email,
-          phone: event.data.phone,
-          message: event.data.message,
-          dateDemande: event.data.dateDemande,
-        }),
-      });
-    });
-  }
-);
-

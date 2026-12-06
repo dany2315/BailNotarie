@@ -89,7 +89,49 @@ export async function handleStripeWebhook(rawBody: string, signature: string | n
     return result;
   });
 
+  if (event.type === "payment_intent.succeeded" || event.type === "payment_intent.payment_failed") {
+    await notifyTeamOfPayment(event.type, intent);
+  }
+
   return { status: 200, body: { received: true, outcome } };
+}
+
+/**
+ * Prévient l'équipe d'un paiement reçu (bonne nouvelle) ou refusé (urgent). Une seule notification par paiement,
+ * même si Stripe renvoie l'événement ; un paiement reçu referme le « paiement refusé » du même dossier.
+ */
+async function notifyTeamOfPayment(type: "payment_intent.succeeded" | "payment_intent.payment_failed", intent: Stripe.PaymentIntent) {
+  try {
+    const { notifyTeam } = await import("@/lib/notifications/notify");
+    const { NotificationType } = await import("@prisma/client");
+    const intakeLinkId = intent.metadata?.intakeLinkId || null;
+    const intake = intakeLinkId
+      ? await prisma.intakeLink.findUnique({ where: { id: intakeLinkId }, select: { bailId: true, clientId: true, propertyId: true } })
+      : null;
+    const property =
+      !intake?.bailId && intake?.propertyId
+        ? await prisma.property.findUnique({ where: { id: intake.propertyId }, select: { fullAddress: true, label: true } })
+        : null;
+    const amountLabel = intent.amount ? `${(intent.amount / 100).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} €` : null;
+    const succeeded = type === "payment_intent.succeeded";
+    await notifyTeam({
+      type: succeeded ? NotificationType.PAYMENT_RECEIVED : NotificationType.PAYMENT_FAILED,
+      targetType: intake?.bailId ? "BAIL" : intake?.clientId ? "CLIENT" : null,
+      targetId: intake?.bailId ?? intake?.clientId ?? null,
+      metadata: {
+        intakeLinkId,
+        bailId: intake?.bailId ?? null,
+        clientId: intake?.clientId ?? null,
+        propertyLabel: property?.fullAddress || property?.label || null,
+        amountLabel,
+        reason: succeeded ? null : intent.last_payment_error?.message ?? null,
+      },
+      eventKey: `${succeeded ? "PAYMENT_RECEIVED" : "PAYMENT_FAILED"}:${intent.id}`,
+      dedupe: true,
+    });
+  } catch (error) {
+    console.error("[stripe] notification de l'équipe impossible", error);
+  }
 }
 
 /**

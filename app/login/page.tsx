@@ -20,6 +20,13 @@ const loginSchema = z.object({
 
 type LoginFormData = z.infer<typeof loginSchema>;
 
+/** Page de l'équipe demandée avant la connexion (ex. clic sur une alerte), sinon l'accueil de l'équipe. */
+function adminTarget(): string {
+  if (typeof window === "undefined") return "/interface";
+  const next = new URLSearchParams(window.location.search).get("next");
+  return next && /^\/interface(\/|\?|$)/.test(next) && !next.startsWith("//") ? next : "/interface";
+}
+
 export default function LoginPage() {
   const { data: session, isPending } = useSession();
   const router = useRouter();
@@ -49,7 +56,7 @@ export default function LoginPage() {
             
             // Rediriger selon le role et le profilType
             if (role === "ADMINISTRATEUR") {
-              router.push("/interface");
+              router.push(adminTarget());
             } else if (role === "UTILISATEUR") {
               if (profilType === "PROPRIETAIRE") {
                 router.push("/client/proprietaire");
@@ -112,8 +119,8 @@ export default function LoginPage() {
         });
       } else {
         toast.success("Connexion réussie!");
-        // Rediriger vers l'interface après connexion réussie
-        router.push("/interface");
+        // Rediriger vers l'interface (ou la page demandée) après connexion réussie
+        router.push(adminTarget());
         router.refresh();
       }
     } catch (error: any) {

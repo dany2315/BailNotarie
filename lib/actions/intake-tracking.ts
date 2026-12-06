@@ -37,6 +37,10 @@ export async function markIntakeOpened(token: string): Promise<void> {
         ...(link.firstOpenedAt ? {} : { firstOpenedAt: now }),
       },
     });
+    if (!link.firstOpenedAt) {
+      const { resolveTeamNotificationsSafely } = await import("@/lib/notifications/notify");
+      await resolveTeamNotificationsSafely({ eventKeys: [`INTAKE_NOT_OPENED:${link.id}`] });
+    }
   } catch (error) {
     console.error("[markIntakeOpened] Ouverture non enregistrée:", error);
   }

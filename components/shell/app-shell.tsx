@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { PullToRefresh } from "@/components/shell/pull-to-refresh";
 import {
   LayoutDashboard,
   Users,
@@ -12,7 +13,7 @@ import {
   LogOut,
   ChevronUp,
   CreditCard,
-  Bell,
+  BellRing,
   CheckCircle2,
   UserIcon,
   GraduationCap,
@@ -43,7 +44,8 @@ import { Breadcrumbs } from "@/components/shared/breadcrumbs";
 import { cn } from "@/lib/utils";
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
 import { Separator } from "../ui/separator";
-import { NotificationsDropdown } from "@/components/notifications/notifications-dropdown";
+import { TeamBell } from "@/components/notifications/team-bell";
+import { TeamLive } from "@/components/notifications/team-live";
 import { LoadingScreen } from "@/components/ui/loading-screen";
 import {
   DropdownMenu,
@@ -61,7 +63,7 @@ const navigation = [
   { name: "Clients", href: "/interface/clients", icon: Users },
   { name: "Notaires", href: "/interface/notaires", icon: GraduationCap },
   { name: "Formulaires envoyés", href: "/interface/intakes", icon: LinkIcon },
-  { name: "Notifications", href: "/interface/notifications", icon: Bell },
+  { name: "Réglages des alertes", href: "/interface/notifications", icon: BellRing },
 ];
 
 function isNavActive(item: (typeof navigation)[number], pathname: string | null) {
@@ -228,7 +230,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Rediriger vers login si l'utilisateur n'est pas connecté
   React.useEffect(() => {
     if (!isPending && !session) {
-      router.push("/login");
+      const here = window.location.pathname + window.location.search;
+      router.push(here !== "/interface" ? `/login?next=${encodeURIComponent(here)}` : "/login");
     }
   }, [session, isPending, router]);
 
@@ -242,6 +245,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <SidebarProvider>
+      <TeamLive userId={session.user.id} />
       <AppSidebar />
       <SidebarInset className="rounded-xl overflow-hidden shadow-4xl ">
         <header className="sticky top-0 z-40 flex h-16 shrink-0 items-center gap-x-2 sm:gap-x-4 border-b bg-background px-2 sm:px-6 lg:px-8">
@@ -252,13 +256,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Breadcrumbs />
             </div>
             <div className="flex items-center gap-x-2 sm:gap-x-4 ">
-              <NotificationsDropdown />
+              <TeamBell />
             </div>
           </div>
         </header>
         <MobileNav />
         <main className="py-6 px-4 sm:px-6 lg:px-8">
-          {children}
+          {/* Téléphone : tirer la page vers le bas la recharge. */}
+          <PullToRefresh>{children}</PullToRefresh>
         </main>
       </SidebarInset>
     </SidebarProvider>

@@ -1,0 +1,17 @@
+{
+  "id": "/interface",
+  "name": "BailNotarie — Équipe",
+  "short_name": "BailNotarie",
+  "description": "Espace de l'équipe BailNotarie : dossiers à traiter et alertes.",
+  "start_url": "/interface",
+  "scope": "/interface",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "lang": "fr",
+  "icons": [
+    { "src": "/android-chrome-192x192.png?v=2", "sizes": "192x192", "type": "image/png" },
+    { "src": "/android-chrome-512x512.png?v=2", "sizes": "512x512", "type": "image/png" },
+    { "src": "/android-chrome-512x512.png?v=2", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

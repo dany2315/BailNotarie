@@ -40,6 +40,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Canal des notifications de l'équipe : administrateurs seulement.
+    if (channel_name === "private-admins") {
+      if (user.role !== Role.ADMINISTRATEUR) {
+        return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
+      }
+      return NextResponse.json(pusherServer.authorizeChannel(socket_id, channel_name));
+    }
+
     // Vérifier que le channel est pour un bail auquel l'utilisateur a accès
     // Formats supportés: private-bail-{bailId} ou presence-bail-{bailId}
     const privateMatch = channel_name.match(/^private-bail-(.+)$/);

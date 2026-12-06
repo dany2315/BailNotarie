@@ -37,23 +37,6 @@ export async function triggerContactConfirmationEmail(data: {
 }
 
 /**
- * Déclenche l'envoi d'un email de notification d'équipe pour un contact
- */
-export async function triggerContactNotificationEmail(data: {
-  firstName: string;
-  lastName: string;
-  email: string;
-  phone: string;
-  message: string;
-  dateDemande: string;
-}) {
-  await inngest.send({
-    name: "email/contact.notification",
-    data,
-  });
-}
-
-/**
  * E-mail unique au locataire : ses conditions ont changé, il doit les reconfirmer (M15). L'identifiant
  * d'événement empêche un double envoi pour la même demande.
  */
@@ -166,23 +149,6 @@ export async function triggerCompletionStatusesCalculation(data: {
 }) {
   await inngest.send({
     name: "completion-status/calculate-multiple",
-    data,
-  });
-}
-
-/**
- * Déclenche l'envoi d'un email de notification pour un nouveau commentaire de blog
- */
-export async function triggerBlogCommentNotificationEmail(data: {
-  commenterName: string;
-  commenterEmail: string;
-  commentContent: string;
-  articleTitle: string;
-  articleUrl: string;
-  commentDate: string;
-}) {
-  await inngest.send({
-    name: "email/blog-comment.notification",
     data,
   });
 }
