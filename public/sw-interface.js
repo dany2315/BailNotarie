@@ -39,7 +39,7 @@ self.addEventListener("push", (event) => {
       await self.registration.showNotification(data.title || "BailNotarie", {
         body: data.body || "",
         tag: data.tag || undefined,
-        icon: "/android-chrome-192x192.png",
+        icon: "/android-chrome-192x192.png?v=2",
         data: { url: data.url || "/interface" },
         silent: visible,
         requireInteraction: data.level === "URGENT",
