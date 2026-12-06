@@ -9,7 +9,7 @@ import { resendSendEmail } from "@/lib/resend-rate-limited";
 import MailTeamDigest, { teamDigestSubject, type TeamDigestItem } from "@/emails/mail-team-digest";
 import { absoluteUrl } from "@/emails/_shared/layout";
 import { describeNotification, HIDDEN_TYPES } from "@/lib/notifications/catalog";
-import { sendPushToUsers } from "@/lib/notifications/push";
+import { DEFAULT_PREFERENCE, sendPushToUsers } from "@/lib/notifications/push";
 
 const MAX_ITEMS = 12;
 
@@ -102,7 +102,8 @@ export async function runTeamDigest(options: { now?: Date; onlyUserIds?: string[
 
     await prisma.notificationPreference.upsert({
       where: { userId: admin.id },
-      create: { userId: admin.id, lastDigestAt: now },
+      // Sans ligne de réglages : les heures calmes partent du défaut de l'application (non), pas de celui de la base (oui).
+      create: { userId: admin.id, lastDigestAt: now, quietHours: DEFAULT_PREFERENCE.quietHours },
       update: { lastDigestAt: now },
     });
 
