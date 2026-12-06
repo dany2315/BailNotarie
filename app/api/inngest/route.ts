@@ -15,7 +15,7 @@ import {
 import { sendCompletionStatusEmail } from "@/lib/inngest/functions/completion-status-email";
 import { syncIrl } from "@/lib/inngest/functions/irl";
 import { sendTenantReconfirmation } from "@/lib/inngest/functions/tenant-reconfirmation";
-import { teamMorningDigest } from "@/lib/inngest/functions/team-notifications";
+import { teamMorningDigest, teamQuietCatchup } from "@/lib/inngest/functions/team-notifications";
 import { NextRequest } from "next/server";
 
 const handler = serve({
@@ -39,6 +39,7 @@ const handler = serve({
     syncIrl,
     sendTenantReconfirmation,
     teamMorningDigest,
+    teamQuietCatchup,
   ],
 });
 

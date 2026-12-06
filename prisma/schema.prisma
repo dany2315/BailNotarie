@@ -1215,6 +1215,11 @@ model PushSubscription {
   createdAt     DateTime  @default(now())
   lastSuccessAt DateTime?
   failureCount  Int       @default(0)
+  // Heures calmes de cet appareil (sauf l'urgent), minutes depuis minuit, heure de Paris ; à la fin, un rattrapage
+  // résume ce qui n'a pas sonné.
+  quietHours    Boolean   @default(false)
+  quietStart    Int       @default(1200) // 20:00
+  quietEnd      Int       @default(480) // 08:00
 
   @@index([userId])
 }

@@ -44,6 +44,8 @@ export function parisMinutes(date = new Date()): number {
   return hour * 60 + minute;
 }
 
+export type QuietHours = { quietHours: boolean; quietStart: number; quietEnd: number };
+
 /** Heures calmes : entre quietStart et quietEnd (qui peut passer minuit). */
 export function inQuietHours(pref: { quietHours: boolean; quietStart: number; quietEnd: number }, date = new Date()): boolean {
   if (!pref.quietHours) return false;
@@ -59,7 +61,7 @@ export const DEFAULT_PREFERENCE = {
   notaire: true,
   site: true,
   colleagues: "CLOCHE",
-  // Choix de l'équipe (revue du 06/12/2026) : pas d'heures calmes par défaut, chacun peut en mettre.
+  // Heures calmes : réglées appareil par appareil (PushSubscription) ; ces colonnes du compte ne servent plus.
   quietHours: false,
   quietStart: 20 * 60,
   quietEnd: 8 * 60,
@@ -88,8 +90,16 @@ export function kindOn(pref: { alertKinds?: unknown }, key: string): boolean {
   return typeof choices[key] === "boolean" ? (choices[key] as boolean) : (KIND_DEFAULTS.get(key) ?? false);
 }
 
-/** Cette personne veut-elle une alerte pour cette notification, maintenant ? */
-export function wantsAlert(pref: Preference, payload: Pick<PushPayload, "level" | "family" | "alert" | "kind">, date = new Date()): boolean {
+/**
+ * Cette personne veut-elle une alerte pour cette notification, maintenant, sur cet appareil ? Sans `quiet`, seuls ses
+ * choix comptent (pas les heures calmes).
+ */
+export function wantsAlert(
+  pref: Preference,
+  payload: Pick<PushPayload, "level" | "family" | "alert" | "kind">,
+  quiet: QuietHours | null = null,
+  date = new Date(),
+): boolean {
   if (payload.family === "colleagues") {
     // Une mention vous est adressée : elle alerte même si les actions des collègues restent dans la cloche.
     if (pref.colleagues !== "ALERTE" && !payload.alert) return false;
@@ -101,7 +111,7 @@ export function wantsAlert(pref: Preference, payload: Pick<PushPayload, "level" 
   } else if (payload.level === "INFO" && payload.family !== "colleagues" && !payload.alert) {
     return false;
   }
-  if (payload.level !== "URGENT" && inQuietHours(pref, date)) return false;
+  if (quiet && payload.level !== "URGENT" && inQuietHours(quiet, date)) return false;
   return true;
 }
 
@@ -114,18 +124,19 @@ async function todoCount(userId: string): Promise<number> {
 
 /**
  * Envoie l'alerte aux appareils des personnes qui la veulent. `force` ignore les réglages et les heures calmes
- * (alerte de test, récap du matin). Les appareils qui n'existent plus (désinstallés, autorisation retirée) sont supprimés.
+ * (alerte de test, récap du matin, rattrapage des heures calmes) ; `deviceIds` limite l'envoi à ces appareils.
+ * Les appareils qui n'existent plus (désinstallés, autorisation retirée) sont supprimés.
  */
 export async function sendPushToUsers(
   userIds: string[],
   payload: PushPayload,
-  options: { force?: boolean } = {},
+  options: { force?: boolean; deviceIds?: string[] } = {},
 ): Promise<{ sent: number; skipped: number; failed: number }> {
   const result = { sent: 0, skipped: 0, failed: 0 };
   if (userIds.length === 0 || !pushConfigured()) return result;
 
   const [subscriptions, preferences] = await Promise.all([
-    prisma.pushSubscription.findMany({ where: { userId: { in: userIds } } }),
+    prisma.pushSubscription.findMany({ where: { userId: { in: userIds }, ...(options.deviceIds ? { id: { in: options.deviceIds } } : {}) } }),
     prisma.notificationPreference.findMany({ where: { userId: { in: userIds } } }),
   ]);
   const prefByUser = new Map(preferences.map((p) => [p.userId, p]));
@@ -133,7 +144,7 @@ export async function sendPushToUsers(
 
   for (const sub of subscriptions) {
     const pref = prefByUser.get(sub.userId) ?? DEFAULT_PREFERENCE;
-    if (!options.force && !wantsAlert(pref, payload)) {
+    if (!options.force && !wantsAlert(pref, payload, sub)) {
       result.skipped++;
       continue;
     }

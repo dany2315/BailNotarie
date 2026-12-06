@@ -2,7 +2,7 @@
 
 /**
  * Notifications de l'équipe (espace /interface) : la cloche, « Je m'en occupe », « Traité », et les réglages
- * (appareils qui reçoivent les alertes, familles, heures calmes, récap du matin).
+ * (appareils qui reçoivent les alertes et leurs heures calmes, familles, récap du matin).
  */
 import { z } from "zod";
 import { Role, type Prisma } from "@prisma/client";
@@ -165,6 +165,25 @@ export interface TeamDevice {
   createdAt: string;
   lastSuccessAt: string | null;
   endpointHash: string;
+  /** Heures calmes de cet appareil (minutes depuis minuit, heure de Paris). */
+  quietHours: boolean;
+  quietStart: number;
+  quietEnd: number;
+}
+
+type DeviceRow = { id: string; deviceLabel: string | null; createdAt: Date; lastSuccessAt: Date | null; endpoint: string; quietHours: boolean; quietStart: number; quietEnd: number };
+
+function toDevice(d: DeviceRow): TeamDevice {
+  return {
+    id: d.id,
+    label: d.deviceLabel || "Appareil",
+    createdAt: d.createdAt.toISOString(),
+    lastSuccessAt: d.lastSuccessAt?.toISOString() ?? null,
+    endpointHash: endpointHash(d.endpoint),
+    quietHours: d.quietHours,
+    quietStart: d.quietStart,
+    quietEnd: d.quietEnd,
+  };
 }
 
 export interface TeamNotificationSettings {
@@ -215,13 +234,7 @@ export async function getTeamNotificationSettings(): Promise<TeamNotificationSet
       morningDigest: p.morningDigest,
       alertKinds: cleanKinds(p.alertKinds),
     },
-    devices: devices.map((d) => ({
-      id: d.id,
-      label: d.deviceLabel || "Appareil",
-      createdAt: d.createdAt.toISOString(),
-      lastSuccessAt: d.lastSuccessAt?.toISOString() ?? null,
-      endpointHash: endpointHash(d.endpoint),
-    })),
+    devices: devices.map(toDevice),
   };
 }
 
@@ -280,16 +293,7 @@ export async function saveTeamPushSubscription(data: unknown): Promise<{ success
     create: { userId: user.id, endpoint, p256dh: keys.p256dh, auth: keys.auth, deviceLabel: deviceLabel || null, userAgent: userAgent || null },
     update: { userId: user.id, p256dh: keys.p256dh, auth: keys.auth, userAgent: userAgent || null, failureCount: 0, ...(deviceLabel ? { deviceLabel } : {}) },
   });
-  return {
-    success: true,
-    device: {
-      id: saved.id,
-      label: saved.deviceLabel || "Appareil",
-      createdAt: saved.createdAt.toISOString(),
-      lastSuccessAt: saved.lastSuccessAt?.toISOString() ?? null,
-      endpointHash: endpointHash(saved.endpoint),
-    },
-  };
+  return { success: true, device: toDevice(saved) };
 }
 
 /** Retire un appareil (le sien seulement). */
@@ -305,6 +309,24 @@ export async function renameTeamPushDevice(input: { id: string; label: string })
   const label = String(input.label ?? "").trim().slice(0, 60);
   if (!label) return { success: false, error: "Indiquez un nom" };
   await prisma.pushSubscription.updateMany({ where: { id: input.id, userId: user.id }, data: { deviceLabel: label } });
+  return { success: true };
+}
+
+const deviceQuietSchema = z.object({
+  id: z.string().min(1).max(40),
+  quietHours: z.boolean().optional(),
+  quietStart: minutes.optional(),
+  quietEnd: minutes.optional(),
+});
+
+/** Heures calmes d'un appareil (le sien seulement). */
+export async function saveTeamDeviceQuietHours(data: unknown): Promise<{ success: true } | Fail> {
+  const user = await requireAdmin();
+  const parsed = deviceQuietSchema.safeParse(data);
+  if (!parsed.success) return { success: false, error: "Réglage invalide" };
+  const { id, ...quiet } = parsed.data;
+  const updated = await prisma.pushSubscription.updateMany({ where: { id, userId: user.id }, data: quiet });
+  if (updated.count === 0) return { success: false, error: "Appareil introuvable" };
   return { success: true };
 }
 

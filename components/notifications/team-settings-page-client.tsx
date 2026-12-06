@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * Réglages des alertes de l'équipe : les appareils qui sonnent, ce qui sonne (famille par famille, puis ligne par
- * ligne), les heures calmes et le récap du matin. Les notifications elles-mêmes sont dans la cloche (en haut à droite).
+ * Réglages des alertes de l'équipe : les appareils qui sonnent (et leurs heures calmes, appareil par appareil), ce qui
+ * sonne (famille par famille, puis ligne par ligne) et le récap du matin. Les notifications elles-mêmes sont dans la cloche (en haut à droite).
  *
  * Mise en page en listes groupées (une carte par thème, une ligne par réglage) : chaque réglage s'enregistre dès
  * qu'on le touche, l'en-tête dit discrètement « Enregistré ».
@@ -39,6 +39,7 @@ import { ALERT_KINDS, DIGEST_CONTENTS, FAMILY_LABELS, type AlertKind } from "@/l
 import {
   removeTeamPushDevice,
   renameTeamPushDevice,
+  saveTeamDeviceQuietHours,
   saveTeamNotificationPreference,
   sendTeamTestAlert,
   type TeamDevice,
@@ -159,20 +160,33 @@ export function TeamSettingsPageClient({ initial }: { initial: TeamNotificationS
   const savedTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const device = useThisDevice(initial.publicKey);
 
-  const save = async (patch: Partial<Preference>) => {
-    const before = pref;
-    setPref((p) => ({ ...p, ...patch }));
-    setSaving("saving");
-    const result = await saveTeamNotificationPreference(patch);
-    if (!result.success) {
-      setPref(before);
+  const saved = (ok: boolean, error?: string) => {
+    if (!ok) {
       setSaving("idle");
-      toast.error(result.error);
+      toast.error(error);
       return;
     }
     setSaving("saved");
     if (savedTimer.current) clearTimeout(savedTimer.current);
     savedTimer.current = setTimeout(() => setSaving("idle"), 1800);
+  };
+
+  const save = async (patch: Partial<Preference>) => {
+    const before = pref;
+    setPref((p) => ({ ...p, ...patch }));
+    setSaving("saving");
+    const result = await saveTeamNotificationPreference(patch);
+    if (!result.success) setPref(before);
+    saved(result.success, result.success ? undefined : result.error);
+  };
+
+  type Quiet = Pick<TeamDevice, "quietHours" | "quietStart" | "quietEnd">;
+  const onQuiet = async (d: TeamDevice, patch: Partial<Quiet>) => {
+    setDevices((prev) => prev.map((x) => (x.id === d.id ? { ...x, ...patch } : x)));
+    setSaving("saving");
+    const result = await saveTeamDeviceQuietHours({ id: d.id, ...patch });
+    if (!result.success) setDevices((prev) => prev.map((x) => (x.id === d.id ? d : x)));
+    saved(result.success, result.success ? undefined : result.error);
   };
 
   const onEnable = async () => {
@@ -258,6 +272,7 @@ export function TeamSettingsPageClient({ initial }: { initial: TeamNotificationS
               onTest={onTest}
               onRemove={isThis ? onDisable : () => onRemove(d)}
               onRename={(label) => onRename(d, label)}
+              onQuiet={(patch) => onQuiet(d, patch)}
             />
           );
         })}
@@ -286,35 +301,17 @@ export function TeamSettingsPageClient({ initial }: { initial: TeamNotificationS
       </Group>
 
       <Group id="rythme" title="Rythme">
-        <div className="px-4 py-3.5 sm:px-5">
-          <div className="flex items-center gap-3">
-            <IconTile icon={Moon} tone={pref.quietHours ? "on" : "neutral"} />
-            <div className="min-w-0 flex-1">
-              <p className="font-medium">Heures calmes</p>
-              <p className="text-sm text-muted-foreground">Sauf l'urgent</p>
-            </div>
-            <Toggle checked={pref.quietHours} onChange={(v) => save({ quietHours: v })} label="Heures calmes" />
-          </div>
-          <Collapse open={pref.quietHours} id="heures-calmes">
-            <div className="flex flex-wrap items-center gap-2 pt-3 pl-12 text-sm">
-              <span className="text-muted-foreground">De</span>
-              <HourSelect label="Début des heures calmes" value={Math.floor(pref.quietStart / 60)} onChange={(h) => save({ quietStart: h * 60 })} />
-              <span className="text-muted-foreground">à</span>
-              <HourSelect label="Fin des heures calmes" value={Math.floor(pref.quietEnd / 60)} onChange={(h) => save({ quietEnd: h * 60 })} />
-              <span className="text-xs text-muted-foreground">heure de Paris</span>
-            </div>
-          </Collapse>
-        </div>
         <DigestRow on={pref.morningDigest} onChange={(v) => save({ morningDigest: v })} />
       </Group>
     </div>
   );
 }
 
-function HourSelect({ label, value, onChange }: { label: string; value: number; onChange: (h: number) => void }) {
+function HourSelect({ label, value, onChange, disabled }: { label: string; value: number; onChange: (h: number) => void; disabled?: boolean }) {
   return (
     <select
       aria-label={label}
+      disabled={disabled}
       value={value}
       onChange={(e) => onChange(Number(e.target.value))}
       className="h-11 rounded-xl border border-border/80 bg-background px-3 text-base tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-9 sm:text-sm"
@@ -496,6 +493,7 @@ function DeviceRow({
   onTest,
   onRemove,
   onRename,
+  onQuiet,
 }: {
   device: TeamDevice;
   isThis: boolean;
@@ -503,11 +501,15 @@ function DeviceRow({
   onTest: () => void;
   onRemove: () => void;
   onRename: (label: string) => Promise<boolean>;
+  onQuiet: (patch: Partial<Pick<TeamDevice, "quietHours" | "quietStart" | "quietEnd">>) => void;
 }) {
   const [editing, setEditing] = React.useState(false);
   const [label, setLabel] = React.useState(device.label);
+  const [quietOpen, setQuietOpen] = React.useState(false);
   const Icon = /iphone|ipad|android/i.test(device.label) ? Smartphone : Laptop;
   const last = device.lastSuccessAt ? formatDistanceToNow(new Date(device.lastSuccessAt), { addSuffix: true, locale: fr }) : null;
+  const quietLabel = `${hourLabel(Math.floor(device.quietStart / 60))} – ${hourLabel(Math.floor(device.quietEnd / 60))}`;
+  const panelId = `calme-${device.id}`;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -515,68 +517,124 @@ function DeviceRow({
   };
 
   return (
-    <div className="flex items-center gap-3 px-4 py-3 sm:px-5">
-      <IconTile icon={Icon} tone={isThis ? "on" : "neutral"} />
-      <div className="min-w-0 flex-1">
-        {editing ? (
-          <form onSubmit={submit} className="flex items-center gap-1">
-            <Input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={60} className="h-10 rounded-xl text-base sm:h-9 sm:text-sm" autoFocus aria-label="Nom de l'appareil" />
-            <Button type="submit" size="icon" variant="ghost" className="size-10 shrink-0 sm:size-9" aria-label="Enregistrer le nom">
-              <Check className="size-4" />
-            </Button>
+    <div className="px-4 py-3 sm:px-5">
+      <div className="flex items-center gap-3">
+        <IconTile icon={Icon} tone={isThis ? "on" : "neutral"} />
+        <div className="min-w-0 flex-1">
+          {editing ? (
+            <form onSubmit={submit} className="flex items-center gap-1">
+              <Input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={60} className="h-10 rounded-xl text-base sm:h-9 sm:text-sm" autoFocus aria-label="Nom de l'appareil" />
+              <Button type="submit" size="icon" variant="ghost" className="size-10 shrink-0 sm:size-9" aria-label="Enregistrer le nom">
+                <Check className="size-4" />
+              </Button>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="size-10 shrink-0 sm:size-9"
+                aria-label="Annuler"
+                onClick={() => {
+                  setLabel(device.label);
+                  setEditing(false);
+                }}
+              >
+                <X className="size-4" />
+              </Button>
+            </form>
+          ) : (
+            <>
+              <p className="truncate font-medium">{device.label}</p>
+              <p className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
+                {isThis && (
+                  <>
+                    <span className="size-2 shrink-0 rounded-full bg-emerald-500" aria-hidden />
+                    <span className="shrink-0">Cet appareil</span>
+                  </>
+                )}
+                {device.quietHours ? (
+                  <button
+                    type="button"
+                    onClick={() => setQuietOpen((o) => !o)}
+                    aria-expanded={quietOpen}
+                    aria-controls={panelId}
+                    className="inline-flex min-w-0 items-center gap-1 rounded-md text-left hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {isThis && <span aria-hidden>·</span>}
+                    <Moon className="size-3.5 shrink-0" aria-hidden />
+                    <span className="truncate">Calme {quietLabel}</span>
+                  </button>
+                ) : (
+                  !isThis && last && <span className="truncate">Dernière alerte {last}</span>
+                )}
+              </p>
+            </>
+          )}
+        </div>
+        {!editing && (
+          <div className="flex shrink-0 items-center gap-1">
+            {isThis && (
+              <Button variant="outline" size="sm" onClick={onTest} disabled={testing} className="h-10 gap-1.5 rounded-xl px-3.5 sm:h-9">
+                {testing ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+                Tester
+              </Button>
+            )}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button size="icon" variant="ghost" className="size-10 shrink-0 rounded-xl text-muted-foreground sm:size-9" aria-label={`Options de ${device.label}`}>
+                  <MoreHorizontal className="size-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-44">
+                <DropdownMenuItem onSelect={() => setQuietOpen(true)} className="gap-2">
+                  <Moon className="size-4" /> Heures calmes
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setEditing(true)} className="gap-2">
+                  <Pencil className="size-4" /> Renommer
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={onRemove} className="gap-2 text-red-700 focus:text-red-800">
+                  <Trash2 className="size-4" /> {isThis ? "Ne plus sonner ici" : "Retirer"}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        )}
+      </div>
+
+      {/* Heures calmes de cet appareil : sauf l'urgent, puis une alerte qui résume ce qui n'a pas sonné. */}
+      <Collapse open={quietOpen} id={panelId}>
+        <div className="mt-3 rounded-xl bg-muted/50 px-3.5 py-3 sm:ml-12">
+          <div className="flex items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium">Heures calmes</p>
+              <p className="text-xs text-muted-foreground">Sauf l'urgent, puis un résumé à la fin</p>
+            </div>
+            <Toggle small checked={device.quietHours} onChange={(v) => onQuiet({ quietHours: v })} label={`Heures calmes sur ${device.label}`} />
             <Button
               type="button"
               size="icon"
               variant="ghost"
-              className="size-10 shrink-0 sm:size-9"
-              aria-label="Annuler"
-              onClick={() => {
-                setLabel(device.label);
-                setEditing(false);
-              }}
+              className="size-9 shrink-0 rounded-lg text-muted-foreground"
+              aria-label="Fermer"
+              onClick={() => setQuietOpen(false)}
             >
-              <X className="size-4" />
+              <ChevronDown className="size-4 rotate-180" />
             </Button>
-          </form>
-        ) : (
-          <>
-            <p className="truncate font-medium">{device.label}</p>
-            {isThis ? (
-              <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-                <span className="size-2 shrink-0 rounded-full bg-emerald-500" aria-hidden />
-                Cet appareil
-              </p>
-            ) : (
-              last && <p className="truncate text-sm text-muted-foreground">Dernière alerte {last}</p>
+          </div>
+          <div
+            className={cn(
+              "flex flex-wrap items-center gap-2 pt-2.5 text-sm transition-opacity",
+              !device.quietHours && "pointer-events-none opacity-40",
             )}
-          </>
-        )}
-      </div>
-      {!editing && (
-        <div className="flex shrink-0 items-center gap-1">
-          {isThis && (
-            <Button variant="outline" size="sm" onClick={onTest} disabled={testing} className="h-10 gap-1.5 rounded-xl px-3.5 sm:h-9">
-              {testing ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
-              Tester
-            </Button>
-          )}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button size="icon" variant="ghost" className="size-10 shrink-0 rounded-xl text-muted-foreground sm:size-9" aria-label={`Options de ${device.label}`}>
-                <MoreHorizontal className="size-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="min-w-44">
-              <DropdownMenuItem onSelect={() => setEditing(true)}>
-                <Pencil className="size-4" /> Renommer
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={onRemove} className="text-red-700 focus:text-red-800">
-                <Trash2 className="size-4" /> {isThis ? "Ne plus sonner ici" : "Retirer"}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+            aria-disabled={!device.quietHours}
+          >
+            <span className="text-muted-foreground">De</span>
+            <HourSelect label="Début des heures calmes" value={Math.floor(device.quietStart / 60)} onChange={(h) => onQuiet({ quietStart: h * 60 })} disabled={!device.quietHours} />
+            <span className="text-muted-foreground">à</span>
+            <HourSelect label="Fin des heures calmes" value={Math.floor(device.quietEnd / 60)} onChange={(h) => onQuiet({ quietEnd: h * 60 })} disabled={!device.quietHours} />
+            <span className="text-xs text-muted-foreground">heure de Paris</span>
+          </div>
         </div>
-      )}
+      </Collapse>
     </div>
   );
 }
