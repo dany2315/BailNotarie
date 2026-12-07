@@ -22,11 +22,14 @@ export function VerifyToggle({
   pointKey,
   verified,
   locked = false,
+  label,
 }: {
   bailId: string;
   pointKey: string;
   verified: boolean;
   locked?: boolean;
+  /** Ce que l'on valide, en clair, pour l'historique du dossier. */
+  label?: string;
 }) {
   const [optimistic, setOptimistic] = React.useState(verified);
   const [pending, startTransition] = React.useTransition();
@@ -49,7 +52,7 @@ export function VerifyToggle({
     const next = !optimistic;
     setOptimistic(next);
     startTransition(async () => {
-      const result = await setVerificationPoints({ bailId, pointKeys: [pointKey], verified: next });
+      const result = await setVerificationPoints({ bailId, pointKeys: [pointKey], verified: next, label });
       if (!result.success) {
         setOptimistic(!next);
         toast.error(result.error);
@@ -87,11 +90,14 @@ export function VerifyBullet({
   pointKey,
   verified,
   locked = false,
+  label,
 }: {
   bailId: string;
   pointKey: string;
   verified: boolean;
   locked?: boolean;
+  /** Ce que l'on valide, en clair, pour l'historique du dossier. */
+  label?: string;
 }) {
   const [optimistic, setOptimistic] = React.useState(verified);
   const [pending, startTransition] = React.useTransition();
@@ -114,7 +120,7 @@ export function VerifyBullet({
     const next = !optimistic;
     setOptimistic(next);
     startTransition(async () => {
-      const result = await setVerificationPoints({ bailId, pointKeys: [pointKey], verified: next });
+      const result = await setVerificationPoints({ bailId, pointKeys: [pointKey], verified: next, label });
       if (!result.success) {
         setOptimistic(!next);
         toast.error(result.error);
@@ -153,13 +159,13 @@ export function VerifyBullet({
 }
 
 /** « Tout valider » d'un bloc : valide d'un coup les points restants (hors manquants). */
-export function ValidateAllButton({ bailId, pointKeys }: { bailId: string; pointKeys: string[] }) {
+export function ValidateAllButton({ bailId, pointKeys, label }: { bailId: string; pointKeys: string[]; label?: string }) {
   const [pending, startTransition] = React.useTransition();
   if (pointKeys.length === 0) return null;
 
   const validate = () =>
     startTransition(async () => {
-      const result = await setVerificationPoints({ bailId, pointKeys, verified: true });
+      const result = await setVerificationPoints({ bailId, pointKeys, verified: true, label });
       if (!result.success) {
         toast.error(result.error);
         return;

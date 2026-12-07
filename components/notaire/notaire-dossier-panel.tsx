@@ -29,6 +29,8 @@ import { ComplementComposer } from "@/components/complements/complement-composer
 import { ComplementRequestsPanel } from "@/components/complements/complement-requests-panel";
 import { ComplementBasketProvider } from "@/components/complements/complement-basket";
 import { ArchivedDocuments, type ArchivedDocumentRow } from "@/components/admin/archived-documents";
+import { BailHistoryList } from "@/components/leases/bail-history-list";
+import type { HistoryEvent } from "@/lib/bail/history";
 import { NotaireBailChatSheet } from "@/components/notaire/notaire-bail-chat-sheet";
 import { NotaireDiagnosticsCard } from "@/components/notaire/notaire-diagnostics";
 import { useDownloadFile } from "@/hooks/use-download-file";
@@ -95,6 +97,7 @@ export function NotaireDossierPanel({
   reminders,
   formWaits = [],
   archived = [],
+  journal = [],
 }: {
   view: NotaireDossierView;
   requests: StaffComplementRequest[];
@@ -104,6 +107,8 @@ export function NotaireDossierPanel({
   formWaits?: NotaireFormWait[];
   /** Anciennes pièces que ce notaire a retirées en acceptant une nouvelle : il peut toujours les rouvrir. */
   archived?: ArchivedDocumentRow[];
+  /** Journal du dossier, en lecture seule : données modifiées (par qui, d'où) et pièces. */
+  journal?: HistoryEvent[];
 }) {
   const [chat, setChat] = React.useState<{
     open: boolean;
@@ -369,6 +374,18 @@ export function NotaireDossierPanel({
               )}
             </section>
           )}
+          <details className="group overflow-hidden rounded-2xl border bg-background">
+            <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
+              <span className="flex min-w-0 flex-col">
+                <span className="text-[14.5px] font-semibold">Journal des modifications</span>
+                <span className="text-[12.5px] text-muted-foreground">Qui a saisi ou changé chaque donnée, et les pièces</span>
+              </span>
+              <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+            </summary>
+            <div className="border-t px-4 pb-4 pt-3">
+              <BailHistoryList events={journal} emptyText="Aucune modification enregistrée depuis la mise en place du journal." />
+            </div>
+          </details>
           <p className="px-1 text-[12px] text-muted-foreground">
             Dossier confié le {dayFr(view.assignedAt)}
           </p>

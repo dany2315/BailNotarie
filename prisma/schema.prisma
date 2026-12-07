@@ -349,9 +349,8 @@ model Client {
   divorceCourt           String?
   divorceDate            DateTime?
 
-  // Lectures des pièces par l'IA pour la comparution, et journal de toutes les modifications de la fiche
+  // Lectures des pièces par l'IA pour la comparution
   comparutionAnalyses ComparutionAnalysis[]
-  dataChanges         ClientDataChange[]
 
   @@index([type])
 }
@@ -1065,17 +1064,33 @@ enum DataChangeSource {
   SYSTEM // traitement automatique
 }
 
-/// Journal des modifications de la fiche client (personne, société, foyer) : écrit à chaque mise à jour.
-model ClientDataChange {
+enum DataChangeAction {
+  CREATE
+  UPDATE
+  DELETE
+}
+
+/// Journal de toutes les modifications d'un dossier (fiches des clients, bien, bail, conditions commerciales,
+/// pièces, décisions sur les diagnostics), écrit par le client Prisma (lib/prisma.ts) ; validations des points
+/// écrites par l'action de vérification. Visible de l'équipe seulement. Sans clé étrangère : il survit à ce qu'il décrit.
+model DataChange {
   id           String           @id @default(cuid())
-  clientId     String
-  client       Client           @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  personId     String?
-  entrepriseId String?
-  /// « person.firstName », « client.unionDate », « entreprise.capital »
-  field        String
+  action       DataChangeAction @default(UPDATE)
+  /// person, entreprise, client, property, bail, commercialTerms, document, diagnosticDecision, check
+  entity       String
+  entityId     String?
+  /// « person.firstName », « bail.rentAmount » ; vide pour une création ou une suppression
+  field        String?
   oldValue     String?
   newValue     String?
+  /// Ce qui a été créé ou supprimé, en clair (« Pièce d'identité - Jean Dupont »)
+  label        String?
+  // Rattachement au dossier
+  clientId     String?
+  personId     String?
+  entrepriseId String?
+  propertyId   String?
+  bailId       String?
   source       DataChangeSource
   /// Pièce lue par l'IA
   documentId   String?
@@ -1085,6 +1100,10 @@ model ClientDataChange {
 
   @@index([clientId, createdAt])
   @@index([personId])
+  @@index([entrepriseId])
+  @@index([propertyId, createdAt])
+  @@index([bailId, createdAt])
+  @@index([entity, entityId])
 }
 
 model ComparutionAnalysis {

@@ -2323,7 +2323,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
                 {(bailAndRules.missing > 0 || bailAndRules.pendingKeys.length > 0) && (
                   <StateChip tone={summaryChip(bailAndRules).tone}>{summaryChip(bailAndRules).label}</StateChip>
                 )}
-                {!bailLocked && <ValidateAllButton bailId={lease.id} pointKeys={bailAndRules.pendingKeys} />}
+                {!bailLocked && <ValidateAllButton bailId={lease.id} pointKeys={bailAndRules.pendingKeys} label="Bail et conditions : tout le bloc" />}
                 {owner && !teamFrozen && (
                   <ComplementRequestButton bailId={lease.id} target="OWNER" label="Demander" icon={<MessageSquarePlus className="size-4" />} />
                 )}

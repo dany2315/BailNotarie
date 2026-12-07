@@ -25,7 +25,7 @@ export function NotaireLegalList({ bailId, checks }: { bailId: string; checks: N
   const toggle = async (check: NotaireLegalCheck, verified: boolean) => {
     if (!check.pointKey) return;
     setPending(check.id);
-    const result = await setVerificationPoints({ bailId, pointKeys: [check.pointKey], verified });
+    const result = await setVerificationPoints({ bailId, pointKeys: [check.pointKey], verified, label: check.title });
     setPending(null);
     if (!result.success) {
       toast.error(result.error);

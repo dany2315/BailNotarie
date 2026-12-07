@@ -186,8 +186,8 @@ export async function applyReadingWrites(writes: ReadingWrite[]): Promise<void> 
 
 /** Champs fixés à la main par le notaire ou l'équipe : la lecture suivante ne les écrase pas. */
 export async function manuallySetFields(clientId: string): Promise<Set<string>> {
-  const rows = await prisma.clientDataChange.findMany({
-    where: { clientId },
+  const rows = await prisma.dataChange.findMany({
+    where: { clientId, entity: { in: ["person", "entreprise", "client"] }, field: { not: null } },
     orderBy: { createdAt: "asc" },
     select: { personId: true, entrepriseId: true, clientId: true, field: true, source: true },
   });

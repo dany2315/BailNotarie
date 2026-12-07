@@ -1,7 +1,6 @@
 "use server";
 
-import { DataChangeSource } from "@prisma/client";
-import { withDataChanges } from "@/lib/fiche/journal";
+import { withIntakeChanges } from "@/lib/fiche/intake-actor";
 
 import { guardAction } from "@/lib/utils/action-error";
 import { prisma  } from "@/lib/prisma";
@@ -221,7 +220,7 @@ export async function getIntakeLinkByToken(token: string) {
 
 export async function submitIntake(data: unknown) {
   // Le client remplit son formulaire (lien sans connexion) : ses réponses vont dans le journal de la fiche.
-  return withDataChanges({ source: DataChangeSource.CLIENT_FORM, actorName: "Le client" }, () => submitIntakeInner(data));
+  return withIntakeChanges((data as { token?: unknown } | null)?.token, () => submitIntakeInner(data));
 }
 
 async function submitIntakeInner(data: unknown) {
@@ -409,7 +408,7 @@ export async function getIntakeLinks(params: {
 // Sauvegarder partiellement les données du formulaire (sans validation complète)
 // Sauvegarde directement en base de données pour optimiser les performances
 export async function savePartialIntake(data: unknown) {
-  return guardAction(() => withDataChanges({ source: DataChangeSource.CLIENT_FORM, actorName: "Le client" }, () => savePartialIntakeUnguarded(data)));
+  return guardAction(() => withIntakeChanges((data as { token?: unknown } | null)?.token, () => savePartialIntakeUnguarded(data)));
 }
 
 async function savePartialIntakeUnguarded(data: unknown) {

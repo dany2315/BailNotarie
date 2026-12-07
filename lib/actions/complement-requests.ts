@@ -1732,8 +1732,19 @@ const addSchema = z.object({
   alsoItemIds: z.array(z.string().min(1)).max(10).optional(),
 });
 
+/** Pièce déposée ou retirée par le client en réponse à une demande : attribuée à lui, comme telle, dans l'historique. */
+async function asComplementAnswer<T>(fn: () => Promise<T>): Promise<T> {
+  const who = await currentClient().catch(() => null);
+  if (!who) return fn();
+  return withDataChanges({ source: DataChangeSource.CLIENT_COMPLEMENT, actorId: who.user.id, actorName: who.user.name || who.user.email }, fn);
+}
+
 /** Fichier envoyé par le client pour une pièce demandée : il rejoint le dossier, marqué « reçu via la demande ». */
 export async function addComplementDocument(data: unknown): Promise<{ success: true } | Fail> {
+  return asComplementAnswer(() => addComplementDocumentInner(data));
+}
+
+async function addComplementDocumentInner(data: unknown): Promise<{ success: true } | Fail> {
   const parsed = addSchema.safeParse(data);
   if (!parsed.success) return { success: false, error: parsed.error.issues[0]?.message || "Données invalides" };
   try {
@@ -2027,6 +2038,10 @@ async function syncInstallationDiagnostics(item: any, merged: any): Promise<{ la
 
 /** Retire un fichier envoyé par erreur, tant que la demande n'est pas partie chez l'équipe. */
 export async function removeComplementDocument(data: unknown): Promise<{ success: true } | Fail> {
+  return asComplementAnswer(() => removeComplementDocumentInner(data));
+}
+
+async function removeComplementDocumentInner(data: unknown): Promise<{ success: true } | Fail> {
   const parsed = z.object({ documentId: z.string().min(1) }).safeParse(data);
   if (!parsed.success) return { success: false, error: "Données invalides" };
   try {

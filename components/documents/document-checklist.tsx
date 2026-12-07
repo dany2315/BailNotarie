@@ -116,7 +116,13 @@ export function DocumentChecklist({
           >
             {point && verification ? (
               // Pièce présente : la pastille valide la pièce ou retire la validation.
-              <VerifyBullet bailId={verification.bailId} pointKey={point.pointKey} verified={point.verified} locked={verification.locked} />
+              <VerifyBullet
+                bailId={verification.bailId}
+                pointKey={point.pointKey}
+                verified={point.verified}
+                locked={verification.locked}
+                label={row.label || documentKindLabels[row.kind] || row.kind}
+              />
             ) : (
               <span
                 aria-hidden

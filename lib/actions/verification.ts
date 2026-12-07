@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { Role } from "@prisma/client";
+import { DataChangeAction, DataChangeSource, Role } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/auth-helpers";
 import { NOTAIRE_KEY_PREFIX, REVOKED_KEY_PREFIX } from "@/lib/utils/verification";
@@ -12,6 +12,8 @@ const schema = z.object({
   bailId: z.string().min(1).max(100),
   pointKeys: z.array(z.string().min(1).max(400)).min(1).max(200),
   verified: z.boolean(),
+  /** Ce que l'on valide, en clair (« Pièce d'identité - Jean Dupont »), pour l'historique du dossier. */
+  label: z.string().trim().max(300).optional(),
 });
 
 /**
@@ -28,7 +30,7 @@ export async function setVerificationPoints(
   const user = await requireRole([Role.ADMINISTRATEUR, Role.NOTAIRE]);
   const parsed = schema.safeParse(data);
   if (!parsed.success) return { success: false, error: "Données invalides" };
-  const { bailId, pointKeys, verified } = parsed.data;
+  const { bailId, pointKeys, verified, label } = parsed.data;
 
   // Notaire : seulement ses propres validations (clés « notaire: »), sur un dossier qui lui est confié.
   if (user.role === Role.NOTAIRE) {
@@ -46,6 +48,16 @@ export async function setVerificationPoints(
   }
   const sent = user.role !== Role.NOTAIRE && stage === "notaire";
   const revoked = pointKeys.map((key) => `${REVOKED_KEY_PREFIX}${key}`);
+
+  // Points dont l'état change vraiment (pour l'historique) : avant l'envoi, la ligne du point ; après, la marque de retrait.
+  const existing = new Set(
+    (await prisma.bailVerificationCheck.findMany({ where: { bailId, pointKey: { in: [...pointKeys, ...revoked] } }, select: { pointKey: true } })).map(
+      (check) => check.pointKey,
+    ),
+  );
+  const changed = pointKeys.filter((key) =>
+    sent ? existing.has(`${REVOKED_KEY_PREFIX}${key}`) === verified : existing.has(key) !== verified,
+  );
 
   if (sent) {
     await prisma.$transaction(
@@ -72,6 +84,24 @@ export async function setVerificationPoints(
     });
   } else {
     await prisma.bailVerificationCheck.deleteMany({ where: { bailId, pointKey: { in: pointKeys } } });
+  }
+
+  if (changed.length > 0) {
+    // Historique du dossier (équipe seulement) : une ligne par point validé ou dont la validation est retirée.
+    await prisma.dataChange
+      .createMany({
+        data: changed.map((pointKey) => ({
+          action: verified ? DataChangeAction.CREATE : DataChangeAction.DELETE,
+          entity: "check",
+          newValue: pointKey,
+          label: label ?? null,
+          bailId,
+          source: user.role === Role.NOTAIRE ? DataChangeSource.NOTAIRE : DataChangeSource.TEAM,
+          actorId: user.id,
+          actorName: user.name || user.email,
+        })),
+      })
+      .catch((error) => console.error("[journal] validation non journalisée", error));
   }
 
   revalidatePath(`/interface/baux/${bailId}`);

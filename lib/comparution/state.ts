@@ -236,8 +236,8 @@ interface JournalEntry {
 export type JournalIndex = Map<string, JournalEntry[]>;
 
 export async function loadJournal(clientIds: string[]): Promise<JournalIndex> {
-  const rows = await prisma.clientDataChange.findMany({
-    where: { clientId: { in: clientIds } },
+  const rows = await prisma.dataChange.findMany({
+    where: { clientId: { in: clientIds }, entity: { in: ["person", "entreprise", "client"] }, field: { not: null } },
     orderBy: { createdAt: "asc" },
     select: { personId: true, entrepriseId: true, clientId: true, field: true, source: true, actorName: true, oldValue: true, newValue: true, documentId: true, createdAt: true },
   });

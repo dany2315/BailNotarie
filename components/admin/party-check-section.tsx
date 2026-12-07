@@ -692,7 +692,7 @@ export function PartyCheckSection({
         ) : (
           <>
             <StateChip tone={chip.tone}>{chip.label}</StateChip>
-            {!locked && <ValidateAllButton bailId={bailId} pointKeys={summary.pendingKeys} />}
+            {!locked && <ValidateAllButton bailId={bailId} pointKeys={summary.pendingKeys} label={`${roleTitle}${data.name ? ` · ${data.name}` : ""} : tout le bloc`} />}
           </>
         )
       }

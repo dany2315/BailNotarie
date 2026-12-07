@@ -7,6 +7,7 @@ import {
 } from "@/lib/utils/completion-status";
 import { revalidatePath } from "next/cache";
 import { authorizeUploadTarget, isValidUploadKey } from "@/lib/upload-access";
+import { withIntakeChanges } from "@/lib/fiche/intake-actor";
 import { queueDiagnosticReading } from "@/lib/diagnostics/run";
 import { apiErrorResponse } from "@/lib/api/error-response";
 
@@ -232,10 +233,13 @@ export async function POST(request: NextRequest) {
       where: whereCondition,
     });
 
+    // Dépôt depuis un lien de formulaire : la pièce est attribuée au client du lien dans l'historique du dossier.
+    const write = <T,>(fn: () => Promise<T>) => (intakeToken ? withIntakeChanges(intakeToken, fn) : fn());
+
     let document;
     if (existingDoc) {
       // Mettre à jour le document existant
-      document = await prisma.document.update({
+      document = await write(() => prisma.document.update({
         where: { id: existingDoc.id },
         data: {
           label: label || fileName,
@@ -243,7 +247,7 @@ export async function POST(request: NextRequest) {
           size: size,
           ...(uploadedById ? { uploadedById } : {}),
         },
-      });
+      }));
     } else {
       // Créer le document
       const documentData: any = {
@@ -261,9 +265,9 @@ export async function POST(request: NextRequest) {
       if (targetPropertyId) documentData.propertyId = targetPropertyId;
       if (targetBailId) documentData.bailId = targetBailId;
 
-      document = await prisma.document.create({
+      document = await write(() => prisma.document.create({
         data: documentData,
-      });
+      }));
     }
 
     // Diagnostics reçus : lecture automatique par l'IA (tâche de fond).

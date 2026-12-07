@@ -157,7 +157,7 @@ export function PieceSheet({
       }
       // La pièce et les données qu'elle prouve (identité, société, situation familiale) : un seul geste.
       const pointKeys = [point.pointKey, ...(row.linkedPoints ?? []).map((linked) => linked.key)];
-      const result = await setVerificationPoints({ bailId, pointKeys, verified });
+      const result = await setVerificationPoints({ bailId, pointKeys, verified, label: eyebrow ? `${eyebrow} · ${info.label}` : info.label });
       if (!result.success) {
         toast.error(result.error);
         return;
