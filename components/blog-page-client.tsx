@@ -128,7 +128,7 @@ const articleExperiences: Record<string, ArticleExperience> = {
     ],
   },
   'blog-6': {
-    quickAnswer: "Le coût d’un bail notarié d’habitation se situe souvent autour d’une base proche d’un demi-loyer hors charges, avec TVA et formalités.",
+    quickAnswer: "Le coût d’un bail notarié d’habitation s’estime à environ la moitié du loyer hors charges + 200 € de frais notariés, plus 40 € de procuration par personne.",
     keyPoints: [
       "Réponses claires sur le prix, les frais et le partage",
       "Exemples concrets selon le loyer mensuel",

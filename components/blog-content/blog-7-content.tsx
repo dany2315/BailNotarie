@@ -99,8 +99,8 @@ export function Blog7Content() {
           Combien ça coûte ?
         </h2>
         <p className="text-gray-700 mb-4">
-          Le prix est <strong>réglementé</strong> et reste très accessible. Il faut compter environ 
-          <strong> 40 €</strong> pour l'établissement de la procuration.
+          Le prix est <strong>réglementé</strong> et reste très accessible. Il faut compter environ
+          <strong> 40 € par personne</strong> pour l'établissement de la procuration.
         </p>
         <p className="text-gray-700 mb-4">
           Pour estimer le budget global (bail + options), testez notre{" "}

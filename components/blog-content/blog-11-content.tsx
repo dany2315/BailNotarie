@@ -73,9 +73,9 @@ export function Blog11Content() {
           2. Combien coute un bail authentique ?
         </h2>
         <p className="text-gray-700 mb-4">
-          Le cout depend notamment du loyer, des formalites et des options de signature. Dans de
-          nombreux dossiers, l'ordre de grandeur part d'une base proche d'un demi-loyer hors
-          charges, avec TVA et frais complementaires selon la situation.
+          Le coût dépend notamment du loyer, des formalités et des options de signature. En
+          estimation, comptez environ la moitié du loyer hors charges + 200 € de frais notariés,
+          plus 40 € de procuration par personne qui signe à distance.
         </p>
 
         <div className="bg-gray-50 rounded-lg p-6 border border-gray-200 overflow-x-auto my-6">
@@ -151,7 +151,7 @@ export function Blog11Content() {
             </li>
             <li className="flex items-start">
               <CheckCircle className="h-5 w-5 text-blue-600 mr-3 mt-0.5 shrink-0" aria-hidden="true" />
-              <span>Les frais optionnels (procuration, signature a distance) varient selon le dossier.</span>
+              <span>La procuration, en cas de signature à distance, est estimée à 40 € par personne.</span>
             </li>
           </ul>
         </div>

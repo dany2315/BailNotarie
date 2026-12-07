@@ -27,11 +27,12 @@ export function Blog6Content() {
             Reponse rapide : combien coute un bail notarie ?
           </h2>
           <p className="text-gray-700 mb-2">
-            Dans la plupart des dossiers, le cout total se situe souvent <strong>entre 200 et 600 EUR</strong>,
-            selon le loyer, les options de signature et les formalites.
+            Comptez environ <strong>la moitié du loyer mensuel hors charges + 200 € de frais notariés</strong>,
+            plus <strong>40 € de procuration par personne</strong> qui signe à distance. Pour un loyer de 500 à 1 000 €
+            avec 2 personnes au bail, cela donne environ <strong>530 à 780 €</strong>.
           </p>
           <p className="text-sm text-gray-600">
-            Estimation indicative : le montant exact depend du dossier et des pieces necessaires.
+            Estimation indicative : le montant exact est confirmé par le notaire selon le dossier et les pièces nécessaires.
           </p>
           <div className="mt-4">
             <Link href="/simulateur-prix-bail-notarie" className="inline-flex items-center rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 transition-colors">
@@ -76,31 +77,20 @@ export function Blog6Content() {
             <tbody>
               <tr className="border-b border-gray-200">
                 <td className="py-3 px-4 text-gray-700">Émolument de rédaction</td>
-                <td className="py-3 px-4 text-gray-600">50 % du loyer mensuel</td>
-                <td className="py-3 px-4 text-right font-semibold text-gray-900">250,00 € HT</td>
+                <td className="py-3 px-4 text-gray-600">Environ la moitié du loyer mensuel hors charges</td>
+                <td className="py-3 px-4 text-right font-semibold text-gray-900">250 €</td>
               </tr>
               <tr className="border-b border-gray-200">
-                <td className="py-3 px-4 text-gray-700">Formalités et copies</td>
-                <td className="py-3 px-4 text-gray-600">Coûts fixes (archivage, copies, gestion du dossier)</td>
-                <td className="py-3 px-4 text-right font-semibold text-gray-900">80,00 € HT*</td>
+                <td className="py-3 px-4 text-gray-700">Frais notariés</td>
+                <td className="py-3 px-4 text-gray-600">Formalités, copies et gestion du dossier</td>
+                <td className="py-3 px-4 text-right font-semibold text-gray-900">environ 200 €*</td>
               </tr>
-              <tr className="border-b border-gray-200 bg-yellow-50">
-                <td className="py-3 px-4 text-gray-700">
-                  <span className="text-sm text-gray-500 italic">(optionnel)</span> Procuration authentique
-                </td>
+              <tr className="border-b border-gray-200">
+                <td className="py-3 px-4 text-gray-700">Procurations</td>
                 <td className="py-3 px-4 text-gray-600">
-                  Si l'une des parties ne peut pas signer en présentiel : établissement d'une procuration notariée
+                  Une par personne qui signe à distance : ici un bailleur et un locataire
                 </td>
-                <td className="py-3 px-4 text-right font-semibold text-gray-900">30 à 40 € HT par procuration environ</td>
-              </tr>
-              <tr className="border-b border-gray-200 bg-yellow-50">
-                <td className="py-3 px-4 text-gray-700">
-                  <span className="text-sm text-gray-500 italic">(optionnel)</span> Frais techniques de visioconférence
-                </td>
-                <td className="py-3 px-4 text-gray-600">
-                  En cas de signature à distance avec dispositif certifié
-                </td>
-                <td className="py-3 px-4 text-right font-semibold text-gray-900">montant variable, souvent quelques dizaines d'euros HT</td>
+                <td className="py-3 px-4 text-right font-semibold text-gray-900">2 × 40 € = 80 €</td>
               </tr>
               <tr className="border-b border-gray-200 bg-yellow-50">
                 <td className="py-3 px-4 text-gray-700">
@@ -111,25 +101,20 @@ export function Blog6Content() {
                 </td>
                 <td className="py-3 px-4 text-right font-semibold text-gray-900">montant variable selon le dossier</td>
               </tr>
-              <tr className="border-b border-gray-200">
-                <td className="py-3 px-4 text-gray-700">TVA (20 %)</td>
-                <td className="py-3 px-4 text-gray-600">Calculée sur les émoluments et certaines prestations</td>
-                <td className="py-3 px-4 text-right font-semibold text-gray-900">à ajouter au total HT</td>
-              </tr>
               <tr className="bg-blue-50">
                 <td className="py-4 px-4 font-bold text-gray-900" colSpan={2}>
-                  TOTAL À PAYER (ordre de grandeur, sans options)
+                  TOTAL ESTIMÉ (ordre de grandeur)
                   <br />
-                  <span className="text-sm font-normal text-gray-600">Émolument + formalités + TVA</span>
+                  <span className="text-sm font-normal text-gray-600">Moitié du loyer + frais notariés + procurations</span>
                 </td>
                 <td className="py-4 px-4 text-right font-bold text-lg text-blue-700">
-                  environ 396,00 € TTC pour cet exemple
+                  environ 530 € pour cet exemple
                 </td>
               </tr>
             </tbody>
           </table>
           <p className="text-gray-600 text-sm italic mt-4">
-            *Le coût des formalités, copies et débours peut varier légèrement selon la complexité administrative du dossier et les pièces à récupérer.
+            *Estimation : le coût des formalités, copies et débours peut varier selon la complexité administrative du dossier et les pièces à récupérer.
           </p>
         </div>
       </section>
@@ -143,31 +128,32 @@ export function Blog6Content() {
             <thead>
               <tr className="bg-gray-50 border-b border-gray-200">
                 <th className="text-left py-3 px-4 font-semibold text-gray-900">Loyer hors charges</th>
-                <th className="text-left py-3 px-4 font-semibold text-gray-900">Base emolument</th>
-                <th className="text-left py-3 px-4 font-semibold text-gray-900">Estimation totale TTC</th>
+                <th className="text-left py-3 px-4 font-semibold text-gray-900">Moitié du loyer</th>
+                <th className="text-left py-3 px-4 font-semibold text-gray-900">Estimation totale (2 personnes)</th>
               </tr>
             </thead>
             <tbody>
               <tr className="border-b border-gray-100">
-                <td className="py-3 px-4 text-gray-700">500 EUR</td>
-                <td className="py-3 px-4 text-gray-700">Environ 250 EUR HT</td>
-                <td className="py-3 px-4 text-gray-700">Environ 350 a 450 EUR</td>
+                <td className="py-3 px-4 text-gray-700">500 €</td>
+                <td className="py-3 px-4 text-gray-700">250 €</td>
+                <td className="py-3 px-4 text-gray-700">Environ 530 €</td>
               </tr>
               <tr className="border-b border-gray-100">
-                <td className="py-3 px-4 text-gray-700">1 000 EUR</td>
-                <td className="py-3 px-4 text-gray-700">Environ 500 EUR HT</td>
-                <td className="py-3 px-4 text-gray-700">Environ 600 a 900 EUR</td>
+                <td className="py-3 px-4 text-gray-700">1 000 €</td>
+                <td className="py-3 px-4 text-gray-700">500 €</td>
+                <td className="py-3 px-4 text-gray-700">Environ 780 €</td>
               </tr>
               <tr>
-                <td className="py-3 px-4 text-gray-700">1 500 EUR</td>
-                <td className="py-3 px-4 text-gray-700">Environ 750 EUR HT</td>
-                <td className="py-3 px-4 text-gray-700">Environ 900 a 1 300 EUR</td>
+                <td className="py-3 px-4 text-gray-700">1 500 €</td>
+                <td className="py-3 px-4 text-gray-700">750 €</td>
+                <td className="py-3 px-4 text-gray-700">Environ 1 030 €</td>
               </tr>
             </tbody>
           </table>
         </div>
         <p className="text-sm text-gray-600 mt-3">
-          Ces fourchettes sont indicatives. Le total varie selon les formalites, debours et options (procuration, signature a distance).
+          Estimations indicatives : moitié du loyer + environ 200 € de frais notariés + 40 € de procuration par personne (ici 2).
+          Ajoutez 40 € par personne supplémentaire au bail ; les débours éventuels varient selon le dossier.
         </p>
       </section>
 
@@ -261,7 +247,7 @@ export function Blog6Content() {
               <tr>
                 <td className="border border-gray-200 px-4 py-3">Un notaire</td>
                 <td className="border border-gray-200 px-4 py-3">
-                  Souvent proche d'un demi-loyer hors charges, TVA et formalités en sus
+                  Environ la moitié du loyer hors charges + 200 € de frais notariés, et 40 € de procuration par personne
                 </td>
                 <td className="border border-gray-200 px-4 py-3">
                   Acte authentique doté de la <strong>force exécutoire</strong> : le recouvrement des
@@ -298,7 +284,7 @@ export function Blog6Content() {
             <CheckCircle className="h-5 w-5 text-blue-600 mr-3 mt-0.5 shrink-0" aria-hidden="true" />
             <span>
               <strong>La procuration</strong>, si l'une des parties ne peut pas être présente à la
-              signature : quelques dizaines d'euros supplémentaires.
+              signature : environ 40 € par personne.
             </span>
           </li>
           <li className="flex items-start">
@@ -318,8 +304,8 @@ export function Blog6Content() {
         <div className="bg-blue-50 border border-blue-200 rounded-lg p-6">
           <p className="text-gray-700 mb-4">
             Pour connaître le montant exact applicable à votre situation, entrez simplement votre loyer
-            hors charges : l'estimation tient compte du tarif réglementé, de la TVA et des procurations
-            éventuelles.
+            hors charges et le nombre de personnes au bail : l'estimation comprend les frais notariés et
+            les procurations (40 € par personne).
           </p>
           <Link
             href="/simulateur-prix-bail-notarie"
@@ -378,7 +364,7 @@ export function Blog6Content() {
             <div className="flex items-start">
               <strong className="text-gray-900 mr-2">Coût moyen :</strong>
               <span className="text-gray-700">
-                Environ <strong>un demi-mois de loyer HT</strong> + frais de formalités et TVA.
+                Environ <strong>la moitié du loyer hors charges + 200 € de frais notariés</strong>.
               </span>
             </div>
             <div className="flex items-start">
@@ -390,7 +376,7 @@ export function Blog6Content() {
             <div className="flex items-start">
               <strong className="text-gray-900 mr-2">Variables :</strong>
               <span className="text-gray-700">
-                Des frais s'ajoutent pour les <strong>procurations</strong> ou <strong>signatures à distance</strong>.
+                Comptez <strong>40 € de procuration par personne</strong> qui signe à distance.
               </span>
             </div>
           </div>
