@@ -229,7 +229,7 @@ function getFaqForSlug(slug: string) {
       {
         question: "Combien coûte un bail authentique ?",
         answer:
-          "Le coût dépend du loyer, des formalités et des options du dossier. Une base proche d'un demi-loyer hors charges est souvent observée, avec TVA et frais éventuels.",
+          "Le coût dépend du loyer et du nombre de personnes au bail. En estimation : environ la moitié du loyer hors charges + 200 € de frais notariés, plus 40 € de procuration par personne qui signe à distance.",
       },
       {
         question: "Qui paie les frais ?",
@@ -254,7 +254,7 @@ function getFaqForSlug(slug: string) {
       {
         question: "Quel est le prix d'un bail notarié ?",
         answer:
-          "Le coût se situe en général autour d'un demi-loyer hors charges, auquel s'ajoutent la TVA et des frais de formalités selon le dossier.",
+          "En estimation, comptez environ la moitié du loyer hors charges + 200 € de frais notariés, plus 40 € de procuration par personne qui signe à distance. Pour un loyer de 500 € avec 2 personnes, environ 530 €.",
       },
       {
         question: "Qui paie les frais du bail notarié ?",
@@ -269,7 +269,7 @@ function getFaqForSlug(slug: string) {
       {
         question: "Quels frais s'ajoutent au tarif du bail notarié ?",
         answer:
-          "Selon le dossier, des frais de copies, formalités, débours ou procuration peuvent s'ajouter au tarif principal.",
+          "Comptez environ 40 € de procuration par personne qui signe à distance. Selon le dossier, des débours (pièces demandées à des tiers) peuvent aussi s'ajouter.",
       },
       {
         question: "Le bail notarié est-il obligatoire ?",
