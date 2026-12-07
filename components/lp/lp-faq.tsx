@@ -56,7 +56,7 @@ const FAQ: Record<CategoryId, { question: string; answer: string }[]> = {
     {
       question: "Faut-il une procuration pour signer un bail notarié à distance ?",
       answer:
-        "Oui. Lorsque la signature du bail notarié se fait entièrement à distance, une procuration authentique est nécessaire afin de permettre au notaire de signer l'acte au nom de la partie concernée. Cette procuration est établie et sécurisée par le notaire, généralement par visioconférence. Un coût supplémentaire d'environ une quarantaine d'euros peut s'appliquer pour cette formalité, conformément au tarif réglementé des notaires.",
+        "Oui. Lorsque la signature du bail notarié se fait entièrement à distance, une procuration authentique est nécessaire afin de permettre au notaire de signer l'acte au nom de la partie concernée. Cette procuration est établie et sécurisée par le notaire, généralement par visioconférence. Une estimation de 40 € par personne s'applique pour cette formalité, conformément au tarif réglementé des notaires.",
     },
   ],
   couts: [

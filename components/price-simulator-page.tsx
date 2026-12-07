@@ -11,22 +11,24 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { formatDossierFee } from "@/lib/utils/dossier-fee";
-
-const TVA_RATE = 0.2;
-const PROCURATION_UNIT_HT = 20;
+import {
+  PROCURATION_FEE,
+  computeNotaryFeesWithoutProcurations,
+  computeProcurationsCost,
+} from "@/components/leases/bail-cost-estimate";
 
 const SIMULATOR_HIGHLIGHTS = [
   {
-    title: "Base d'émoluments",
-    description: "Le calcul part d'une base égale à 50 % du loyer mensuel hors charges.",
+    title: "Frais notariés",
+    description: "Estimés à partir du loyer mensuel hors charges, frais d'acte compris.",
   },
   {
     title: "Procurations",
-    description: `Chaque procuration ajoute ${PROCURATION_UNIT_HT} € HT au montant estimé.`,
+    description: `${PROCURATION_FEE} € par personne au bail, pour signer à distance.`,
   },
   {
-    title: "TVA",
-    description: "La TVA de 20 % est appliquée au total HT obtenu par le simulateur.",
+    title: "Estimation",
+    description: "Montant indicatif, confirmé par le notaire au moment du traitement du dossier.",
   },
 ];
 
@@ -34,12 +36,12 @@ const SIMULATOR_FAQS = [
   {
     question: "Quel est le prix d'un bail notarié ?",
     answer:
-      "Le prix dépend surtout du loyer hors charges et des procurations. Cette page donne une estimation TTC immédiate pour un bail notarié d'habitation.",
+      "Le prix dépend surtout du loyer hors charges et du nombre de personnes au bail. Cette page donne une estimation immédiate pour un bail notarié d'habitation.",
   },
   {
     question: "Combien coûte un bail de location chez un notaire ?",
     answer:
-      "Pour une location d'habitation, on raisonne souvent à partir d'une base proche d'un demi-loyer hors charges, à laquelle s'ajoutent ici les procurations et la TVA.",
+      `Pour une location d'habitation, l'estimation part du loyer hors charges, frais d'acte compris, et ajoute ${PROCURATION_FEE} € de procuration par personne au bail.`,
   },
   {
     question: "Et pour un bail commercial ?",
@@ -49,7 +51,7 @@ const SIMULATOR_FAQS = [
   {
     question: "Comment est calculé le tarif du bail notarié ?",
     answer:
-      "Le simulateur affiche la base d'émoluments, le coût des procurations, la TVA et le total TTC. Il ne rajoute pas de frais de dossier dans ce calcul.",
+      `Le simulateur affiche les frais notariés estimés, les procurations (${PROCURATION_FEE} € par personne au bail) et le total. Il ne rajoute pas de frais de dossier BailNotarie dans ce calcul.`,
   },
 ];
 
@@ -111,7 +113,6 @@ function CommercialNotice() {
   );
 }
 
-const MAX_PROCURATIONS = 10;
 const MAX_PEOPLE = 20;
 const RENT_INVALID = "Indiquez un loyer supérieur à 0 €.";
 
@@ -131,7 +132,6 @@ const formatCurrency = (value: number) =>
 
 export function PriceSimulatorPage() {
   const [rent, setRent] = useState(950);
-  const [procurations, setProcurations] = useState(1);
   const [peopleOnLease, setPeopleOnLease] = useState(2);
   const [showMobileResult, setShowMobileResult] = useState(false);
   const [usage, setUsage] = useState<Usage>("HABITATION");
@@ -141,22 +141,19 @@ export function PriceSimulatorPage() {
   const money = (value: number) => (rentInvalid ? "—" : formatCurrency(value));
 
   const simulation = useMemo(() => {
-    const baseEmoluments = Math.max(0, rent) * 0.5;
-    const procurationCost = procurations * PROCURATION_UNIT_HT;
-    const subtotalHt = baseEmoluments + procurationCost;
-    const tva = subtotalHt * TVA_RATE;
-    const totalTtc = subtotalHt + tva;
-    const splitPerPerson = peopleOnLease > 0 ? totalTtc / peopleOnLease : totalTtc;
+    // Une procuration par personne au bail : même calcul que le formulaire propriétaire.
+    const notaryFees = computeNotaryFeesWithoutProcurations(rent);
+    const procurationCost = computeProcurationsCost(peopleOnLease);
+    const total = notaryFees + procurationCost;
+    const splitPerPerson = peopleOnLease > 0 ? total / peopleOnLease : total;
 
     return {
-      baseEmoluments,
+      notaryFees,
       procurationCost,
-      subtotalHt,
-      tva,
-      totalTtc,
+      total,
       splitPerPerson,
     };
-  }, [rent, procurations, peopleOnLease]);
+  }, [rent, peopleOnLease]);
 
   return (
     <main className="min-h-screen bg-gradient-to-b from-blue-50/70 via-white to-white">
@@ -174,14 +171,14 @@ export function PriceSimulatorPage() {
           </nav>
 
           <div className="mb-8 text-center md:mb-10">
-            <Badge className="border-blue-200 bg-blue-100 text-blue-700">Estimation en ligne • Coût TTC</Badge>
+            <Badge className="border-blue-200 bg-blue-100 text-blue-700">Estimation en ligne</Badge>
             <h1 className="mt-4 text-3xl font-bold text-slate-900 sm:text-4xl md:text-5xl">
               Simulateur de prix du bail notarié d&apos;habitation
             </h1>
             <p className="mx-auto mt-4 max-w-3xl text-sm text-slate-600 sm:text-base md:text-lg">
-              Estimez le coût d&apos;un bail notarié selon le <strong>loyer hors charges</strong>, le
-              <strong> nombre de procurations</strong> et le <strong>nombre de personnes au bail</strong>.
-              Vous obtenez immédiatement une estimation du prix TTC, de la base d&apos;émoluments et du coût moyen par signataire.
+              Estimez le coût d&apos;un bail notarié selon le <strong>loyer hors charges</strong> et le
+              <strong> nombre de personnes au bail</strong>, procurations comprises ({PROCURATION_FEE} € par personne).
+              Vous obtenez immédiatement une estimation du prix et du coût moyen par signataire.
             </p>
           </div>
 
@@ -229,23 +226,10 @@ export function PriceSimulatorPage() {
                         className="h-11 text-base"
                       />
                       {rentInvalid && <p className="text-sm text-destructive">{RENT_INVALID}</p>}
-                      <p className="text-xs text-slate-500">De 0 à {MAX_PROCURATIONS} procurations, de 1 à {MAX_PEOPLE} personnes.</p>
+                      <p className="text-xs text-slate-500">De 1 à {MAX_PEOPLE} personnes au bail, une procuration de {PROCURATION_FEE} € par personne.</p>
                     </div>
 
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <div className="space-y-2">
-                        <Label htmlFor="procurations-mobile">Nombre de procurations</Label>
-                        <Input
-                          id="procurations-mobile"
-                          type="number"
-                          min={0}
-                          max={MAX_PROCURATIONS}
-                          value={procurations}
-                          onChange={(e) => setProcurations(clampInput(e.target.value, 0, MAX_PROCURATIONS))}
-                          className="h-11 text-base"
-                        />
-                      </div>
-
+                    <div className="grid gap-4">
                       <div className="space-y-2">
                         <Label htmlFor="people-mobile">Nombre de personnes au bail</Label>
                         <Input
@@ -261,7 +245,7 @@ export function PriceSimulatorPage() {
                     </div>
 
                     <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
-                      Cette estimation repose sur le loyer, les procurations et la TVA. Le montant final reste confirmé au moment du traitement notarial.
+                      Cette estimation repose sur le loyer et le nombre de personnes au bail. Le montant final reste confirmé au moment du traitement notarial.
                     </div>
 
                     <Button className="h-11 w-full" disabled={rentInvalid} onClick={() => setShowMobileResult(true)}>
@@ -282,24 +266,20 @@ export function PriceSimulatorPage() {
                     </Button>
 
                     <div className="rounded-2xl bg-slate-900 p-4 text-white">
-                      <p className="text-xs uppercase tracking-wide text-blue-100">Prix estimatif TTC</p>
-                      <p className="mt-1 text-3xl font-bold">{money(simulation.totalTtc)}</p>
+                      <p className="text-xs uppercase tracking-wide text-blue-100">Prix estimé</p>
+                      <p className="mt-1 text-3xl font-bold">{money(simulation.total)}</p>
                     </div>
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div className="rounded-xl border p-3">
-                        <p className="text-xs text-slate-500">Base d'émoluments</p>
-                        <p className="font-semibold text-slate-900">{money(simulation.baseEmoluments)}</p>
+                        <p className="text-xs text-slate-500">Frais notariés estimés</p>
+                        <p className="font-semibold text-slate-900">{money(simulation.notaryFees)}</p>
                       </div>
                       <div className="rounded-xl border p-3">
                         <p className="text-xs text-slate-500">
-                          Procurations ({procurations} × {PROCURATION_UNIT_HT} € HT)
+                          Procurations ({peopleOnLease} × {PROCURATION_FEE} €)
                         </p>
                         <p className="font-semibold text-slate-900">{money(simulation.procurationCost)}</p>
-                      </div>
-                      <div className="rounded-xl border p-3">
-                        <p className="text-xs text-slate-500">TVA (20 %)</p>
-                        <p className="font-semibold text-slate-900">{money(simulation.tva)}</p>
                       </div>
                     </div>
 
@@ -345,23 +325,10 @@ export function PriceSimulatorPage() {
                     className="h-11 text-base"
                   />
                   {rentInvalid && <p className="text-sm text-destructive">{RENT_INVALID}</p>}
-                  <p className="text-xs text-slate-500">De 0 à {MAX_PROCURATIONS} procurations, de 1 à {MAX_PEOPLE} personnes.</p>
+                  <p className="text-xs text-slate-500">De 1 à {MAX_PEOPLE} personnes au bail, une procuration de {PROCURATION_FEE} € par personne.</p>
                 </div>
 
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label htmlFor="procurations">Nombre de procurations</Label>
-                    <Input
-                      id="procurations"
-                      type="number"
-                      min={0}
-                      max={MAX_PROCURATIONS}
-                      value={procurations}
-                      onChange={(e) => setProcurations(clampInput(e.target.value, 0, MAX_PROCURATIONS))}
-                      className="h-11 text-base"
-                    />
-                  </div>
-
+                <div className="grid gap-4">
                   <div className="space-y-2">
                     <Label htmlFor="people">Nombre de personnes au bail</Label>
                     <Input
@@ -377,7 +344,7 @@ export function PriceSimulatorPage() {
                 </div>
 
                 <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
-                  Cette estimation repose sur le loyer, les procurations et la TVA. Le montant final reste confirmé au moment du traitement notarial.
+                  Cette estimation repose sur le loyer et le nombre de personnes au bail. Le montant final reste confirmé au moment du traitement notarial.
                 </div>
                 </>
                 )}
@@ -401,24 +368,20 @@ export function PriceSimulatorPage() {
                 ) : (
                 <>
                 <div className="rounded-2xl bg-slate-900 p-4 text-white sm:p-5">
-                  <p className="text-xs uppercase tracking-wide text-blue-100">Prix estimatif TTC</p>
-                  <p className="mt-1 text-3xl font-bold sm:text-4xl">{money(simulation.totalTtc)}</p>
+                  <p className="text-xs uppercase tracking-wide text-blue-100">Prix estimé</p>
+                  <p className="mt-1 text-3xl font-bold sm:text-4xl">{money(simulation.total)}</p>
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="rounded-xl border p-3">
-                    <p className="text-xs text-slate-500">Base d'émoluments</p>
-                    <p className="font-semibold text-slate-900">{money(simulation.baseEmoluments)}</p>
+                    <p className="text-xs text-slate-500">Frais notariés estimés</p>
+                    <p className="font-semibold text-slate-900">{money(simulation.notaryFees)}</p>
                   </div>
                   <div className="rounded-xl border p-3">
                     <p className="text-xs text-slate-500">
-                      Procurations ({procurations} × {PROCURATION_UNIT_HT} € HT)
+                      Procurations ({peopleOnLease} × {PROCURATION_FEE} €)
                     </p>
                     <p className="font-semibold text-slate-900">{money(simulation.procurationCost)}</p>
-                  </div>
-                  <div className="rounded-xl border p-3">
-                    <p className="text-xs text-slate-500">TVA (20 %)</p>
-                    <p className="font-semibold text-slate-900">{money(simulation.tva)}</p>
                   </div>
                 </div>
 
@@ -468,9 +431,9 @@ export function PriceSimulatorPage() {
                 </div>
 
                 <div className="rounded-2xl border border-blue-200 bg-blue-50 p-5">
-                  <p className="text-sm font-semibold text-slate-900">Formule utilisée</p>
+                  <p className="text-sm font-semibold text-slate-900">Ce que comprend l&apos;estimation</p>
                   <p className="mt-2 text-sm text-slate-700 sm:text-base">
-                    Prix estimé TTC = (0,5 × loyer mensuel hors charges + procurations) + TVA.
+                    Les frais notariés, estimés à partir du loyer mensuel hors charges, et une procuration de {PROCURATION_FEE} € par personne au bail.
                   </p>
                   <p className="mt-2 text-sm text-slate-700 sm:text-base">
                     Cette estimation ne rajoute pas de frais de dossier et reste indicative jusqu&apos;à validation finale du dossier notarial.
