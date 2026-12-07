@@ -2202,6 +2202,13 @@ export async function updateClient(data: unknown) {
   await updateClientCompletionStatus({ id, completionStatus: client.completionStatus });
 
   // Pas de notification pour les modifications via l'interface
+  // Adresse corrigée : la notification « Adresse e-mail rejetée » de l'ancienne n'est plus à traiter.
+  try {
+    const { resolveStaleBounces } = await import("@/lib/email-status");
+    await resolveStaleBounces(id);
+  } catch (error) {
+    console.error("[updateClient] rejets d'adresse non mis à jour", error);
+  }
 
   revalidatePath("/interface/clients");
   revalidatePath(`/interface/clients/${id}`);

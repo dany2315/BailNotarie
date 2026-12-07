@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { useClientSession } from "./lp-user-menu";
 import Link from "next/link";
 import { LayoutDashboard } from "lucide-react";
+import { EmailSuggestionPrompt, type EmailSuggestionState } from "@/components/start/email-suggestion-prompt";
 
 /* =========================================================================
    Champ d'entrée du hero.
@@ -31,17 +32,30 @@ export function LpStartField({ className, below }: { className?: string; below?:
   const session = useClientSession();
   const [email, setEmail] = React.useState("");
   const [loading, setLoading] = React.useState(false);
+  const [suggestionState, setSuggestionState] = React.useState<EmailSuggestionState | null>(null);
   const ready = looksLikeEmail(email);
 
-  const submit = async (event: React.FormEvent) => {
+  const submit = (event: React.FormEvent) => {
     event.preventDefault();
     if (!ready || loading) return;
+    start(email);
+  };
 
+  /** confirmed : la correction proposée a été vue, l'adresse est gardée telle quelle. */
+  const start = async (value: string, confirmed = false) => {
     setLoading(true);
-    const normalized = email.toLowerCase().trim();
+    setSuggestionState(null);
+    const normalized = value.toLowerCase().trim();
 
     try {
-      const result = await startAsOwner({ role: "PROPRIETAIRE", email: normalized });
+      const result = await startAsOwner({ role: "PROPRIETAIRE", email: normalized, ...(confirmed ? { confirmed: true } : {}) });
+
+      // Adresse probablement mal tapée : on le dit avant d'envoyer le code.
+      if (result && !result.success && (result.suggestion || result.invalidEmail)) {
+        setLoading(false);
+        setSuggestionState({ suggestion: result.suggestion, invalid: !!result.invalidEmail, message: result.message || "" });
+        return;
+      }
 
       // Compte existant qui n'est pas un propriétaire : la page d'arrivée
       // affiche le même écran que si l'adresse avait été saisie là-bas.
@@ -134,7 +148,10 @@ export function LpStartField({ className, below }: { className?: string; below?:
           autoComplete="email"
           placeholder="Votre e-mail de propriétaire"
           value={email}
-          onChange={(event) => setEmail(event.target.value)}
+          onChange={(event) => {
+            setEmail(event.target.value);
+            setSuggestionState(null);
+          }}
           disabled={loading}
           className="h-[60px] w-full rounded-2xl border border-white/80 bg-white/90 pl-[62px] pr-[58px] text-[16px] text-slate-900 shadow-[0_18px_44px_-24px_rgba(30,58,138,0.55)] outline-none backdrop-blur-xl transition-shadow placeholder:text-slate-400 focus:border-[#4373f5]/50 focus:shadow-[0_18px_44px_-20px_rgba(53,99,233,0.7)] sm:h-[66px] sm:pl-[70px] sm:pr-[150px] sm:text-[17px]"
         />
@@ -183,6 +200,19 @@ export function LpStartField({ className, below }: { className?: string; below?:
           )}
         </button>
       </div>
+
+      {suggestionState && (
+        <EmailSuggestionPrompt
+          className="mt-3"
+          state={suggestionState}
+          disabled={loading}
+          onUse={(corrected) => {
+            setEmail(corrected);
+            start(corrected, true);
+          }}
+          onKeep={() => start(email, true)}
+        />
+      )}
 
       {below && <div className="mt-4">{below}</div>}
 

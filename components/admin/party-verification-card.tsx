@@ -9,6 +9,8 @@ import { buildChecklistRows, toChecklistDocument, type ChecklistDocument } from 
 import { getRequiredClientFields } from "@/lib/utils/required-fields";
 import { cn } from "@/lib/utils";
 import { formatPhone } from "@/lib/utils/phone-format";
+import { EmailStatusChip } from "@/components/shared/email-status-chip";
+import type { EmailStatusView } from "@/lib/utils/email-status-view";
 
 /**
  * Fiche client (maquette « Client ») : carte « Identité » avec un onglet par
@@ -73,6 +75,7 @@ function FieldGrid({
   defs,
   required,
   missing,
+  emailStatuses,
 }: {
   entity: "person" | "entreprise";
   id: string;
@@ -80,6 +83,8 @@ function FieldGrid({
   defs: FieldDef[];
   required: Set<string>;
   missing: Set<string>;
+  /** Pastille de chaque adresse e-mail (clé : adresse en minuscules). */
+  emailStatuses?: Record<string, EmailStatusView>;
 }) {
   return (
     <dl className="grid grid-cols-1 gap-x-6 sm:grid-cols-2">
@@ -108,6 +113,11 @@ function FieldGrid({
               >
                 {display || (isMissing ? (def.field === "matrimonialRegime" ? "Manquant (obligatoire si marié)" : "Manquant") : "Non renseigné")}
               </dd>
+              {def.field === "email" && display && emailStatuses?.[display.trim().toLowerCase()] && (
+                <dd className="mt-1">
+                  <EmailStatusChip view={emailStatuses[display.trim().toLowerCase()]} />
+                </dd>
+              )}
             </div>
             {!def.readOnly && (
               <InlineFieldEditor entity={entity} id={id} field={def.field} label={def.label} kind={def.kind} value={editValue} />
@@ -137,7 +147,15 @@ function requirements(party: any) {
 }
 
 /** Carte « Identité » (ou « Société ») de la fiche client. */
-export function ClientIdentityCard({ party, missing }: { party: any; missing: PartyMissing | null }) {
+export function ClientIdentityCard({
+  party,
+  missing,
+  emailStatuses,
+}: {
+  party: any;
+  missing: PartyMissing | null;
+  emailStatuses?: Record<string, EmailStatusView>;
+}) {
   const isCompany = party.type === ClientType.PERSONNE_MORALE;
   const { persons, primary, requiredFields } = requirements(party);
   const missingByPerson = new Map<string, Set<string>>();
@@ -151,6 +169,7 @@ export function ClientIdentityCard({ party, missing }: { party: any; missing: Pa
       defs={PERSON_FIELDS.filter((def) => def.field !== "matrimonialRegime" || person.familyStatus === "MARIE" || person.matrimonialRegime)}
       required={new Set(person.id === primary?.id ? requiredFields : BASE_PERSON_REQUIRED)}
       missing={missingByPerson.get(person.id) || new Set()}
+      emailStatuses={emailStatuses}
     />
   );
   const personLabel = (person: any) =>
@@ -178,6 +197,7 @@ export function ClientIdentityCard({ party, missing }: { party: any; missing: Pa
               defs={ENTREPRISE_FIELDS}
               required={new Set(requiredFields)}
               missing={new Set(missing?.entreprise?.missingFields || [])}
+              emailStatuses={emailStatuses}
             />
             {/* Recherche au registre (SIREN) : vérification, société fermée, écarts avec la saisie */}
             {registryNotes(party.entreprise).length > 0 && (

@@ -21,6 +21,7 @@ import { LocalDateTime } from "@/components/shared/local-date-time";
 import { OwnerStartRemind } from "@/components/clients/owner-start-remind";
 import { getOwnerStartReminder } from "@/lib/actions/owner-start-reminders";
 import { getCurrentUser } from "@/lib/auth-helpers";
+import { getEmailStatusViews } from "@/lib/email-status";
 
 const PROFIL_LABELS: Record<string, string> = { PROPRIETAIRE: "Propriétaire", LOCATAIRE: "Locataire", LEAD: "Prospect" };
 const BAIL_TYPE_LABELS: Record<string, string> = {
@@ -119,6 +120,11 @@ export default async function ClientDetailPage({ params }: { params: Promise<{ i
   const clientName = partyName(client) || "Client";
   const clientEmail = isCompany ? client.entreprise?.email : primaryPerson?.email;
   const clientPhone = isCompany ? client.entreprise?.phone : primaryPerson?.phone;
+  // Pastille de chaque adresse : retour de Resend, code saisi, ou lien du formulaire (envoyé par e-mail) ouvert.
+  const linkOpened = intakeLinks.some((l) => l.firstOpenedAt && (l.formEmailSentAt || l.lastFormEmailSentAt));
+  const emailStatuses = await getEmailStatusViews([...persons.map((p) => p.email), client.entreprise?.email], {
+    linkOpenedEmail: linkOpened ? clientEmail : null,
+  });
 
   const properties: any[] = client.ownedProperties || [];
   const activeBails = bails.filter((b) => isActiveStage(getStage(b.status).key));
@@ -251,7 +257,7 @@ export default async function ClientDetailPage({ params }: { params: Promise<{ i
 
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-[18px]">
-          <ClientIdentityCard party={client} missing={missingData} />
+          <ClientIdentityCard party={client} missing={missingData} emailStatuses={emailStatuses} />
           <ClientDocumentsCard party={client} clientDocuments={(client.documents || []).filter((doc: any) => !doc.personId && !doc.entrepriseId)} />
         </div>
 

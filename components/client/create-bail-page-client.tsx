@@ -51,6 +51,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { PAYMENT_DAY_INVALID, paymentDayInvalid, todayInFrance } from "@/lib/bail/dates";
+import { EmailCheckHint } from "@/components/shared/email-check-hint";
 // ─── Schema ──────────────────────────────────────────────────────────────────
 
 const schema = z.object({
@@ -1114,6 +1115,7 @@ export function CreateBailPageClient({
               autoComplete="email"
               className="h-11"
             />
+            <EmailCheckHint value={newTenantEmail} onFix={(v: string) => setNewTenantEmail(v)} />
             <p className="text-xs text-muted-foreground">
               Un lien d'invitation sera envoyé une fois le bail créé.
             </p>

@@ -66,6 +66,7 @@ export const ALERT_KINDS: AlertKind[] = [
 
   { key: "signup", family: "clients", label: "Inscription sur le site", on: true },
   { key: "intake-submitted", family: "clients", label: "Formulaire reçu", on: true },
+  { key: "email-bounced", family: "clients", label: "Adresse e-mail rejetée", on: true },
   { key: "dossier-complete", family: "clients", label: "Dossier complet : à vérifier", on: true, urgent: true },
   { key: "complement-submitted", family: "clients", label: "Réponse du client à contrôler", on: true },
   { key: "diagnostics", family: "clients", label: "Diagnostics à contrôler", on: true },
@@ -103,6 +104,7 @@ const SIMPLE_KINDS: Record<string, string> = {
   PAYMENT_FAILED: "payment-failed",
   CLIENT_CREATED_FROM_LANDING_PAGE: "signup",
   INTAKE_SUBMITTED: "intake-submitted",
+  EMAIL_BOUNCED: "email-bounced",
   DIAGNOSTICS_TO_REVIEW: "diagnostics",
   COMPLEMENT_REQUESTED_BY_NOTAIRE: "notary-requests",
   CONTACT_REQUEST: "contact-request",
@@ -434,18 +436,40 @@ export function describeNotification(input: NotificationInput): NotificationView
         actionLabel: "Voir ce qui a été envoyé",
       });
     }
-    case "INTAKE_NOT_OPENED":
+    case "INTAKE_NOT_OPENED": {
+      const sent = plural(days(meta.days) ?? 2, "jour", "jours");
+      const address = clean(meta.email) ? ` (${clean(meta.email)})` : "";
+      // Retour de Resend : l'e-mail est bien arrivé, c'est le client qui ne réagit pas ; sinon on ne sait pas.
+      const delivered = meta.emailStatus === "DELIVERED" || meta.emailStatus === "COMPLAINED";
       return view({
         title: "Formulaire jamais ouvert",
         body: join(
-          `${capitalize(who(meta))} n'a pas ouvert le lien envoyé il y a ${plural(days(meta.days) ?? 2, "jour", "jours")}. L'adresse e-mail est peut-être fausse${clean(meta.email) ? ` (${clean(meta.email)})` : ""}`,
+          delivered
+            ? `${capitalize(who(meta))} a bien reçu le lien il y a ${sent}${address}, sans l'ouvrir. Il est peut-être dans ses indésirables`
+            : meta.emailStatus === "SOFT_BOUNCED"
+              ? `${capitalize(who(meta))} n'a pas reçu le lien envoyé il y a ${sent} : sa messagerie l'a refusé pour le moment (boîte pleine ou indisponible)${address}`
+              : `${capitalize(who(meta))} n'a pas ouvert le lien envoyé il y a ${sent}. L'adresse e-mail est peut-être fausse${address}`,
           where,
         ),
         level: "TODO",
         family: "clients",
         icon: "form-alert",
         href,
-        actionLabel: "Vérifier l'adresse e-mail",
+        actionLabel: delivered ? "Appeler ou relancer" : "Vérifier l'adresse e-mail",
+      });
+    }
+    case "EMAIL_BOUNCED":
+      return view({
+        title: roleWord(meta) === "locataire" ? "Adresse du locataire rejetée" : roleWord(meta) === "propriétaire" ? "Adresse du propriétaire rejetée" : "Adresse e-mail rejetée",
+        body: join(
+          `L'e-mail envoyé à ${who(meta)}${clean(meta.email) ? ` (${clean(meta.email)})` : ""} n'a pas pu être remis : ${clean(meta.reason) ?? "l'adresse n'existe pas"}. Corrigez l'adresse sur sa fiche, puis renvoyez le lien`,
+          where,
+        ),
+        level: "TODO",
+        family: "clients",
+        icon: "form-alert",
+        href,
+        actionLabel: "Corriger l'adresse",
       });
     case "INTAKE_STARTED_NOT_SUBMITTED":
       return view({

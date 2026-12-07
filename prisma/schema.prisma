@@ -180,6 +180,8 @@ enum NotificationType {
   CHAT_UNANSWERED
   CONTACT_REQUEST
   BLOG_COMMENT
+  // Adresse e-mail d'un client rejetée par sa messagerie (retour de Resend)
+  EMAIL_BOUNCED
 }
 
 enum DocumentKind {
@@ -1701,4 +1703,29 @@ model BailTenantAgreementHistory {
   invalidatedByName String
 
   @@index([bailId, invalidatedAt])
+}
+
+enum EmailDeliveryStatus {
+  DELIVERED // remis à la messagerie du destinataire
+  BOUNCED // rejeté pour de bon : l'adresse n'existe pas
+  SOFT_BOUNCED // rejet passager : boîte pleine, serveur indisponible
+  COMPLAINED // le destinataire l'a signalé comme indésirable
+}
+
+/// Dernier retour de Resend pour une adresse e-mail (remis, rejeté…), reçu par webhook après chaque envoi.
+model EmailAddressStatus {
+  /// Adresse en minuscules.
+  email         String              @id
+  status        EmailDeliveryStatus
+  /// Moment de l'événement chez Resend : un retour plus ancien, arrivé en retard, est ignoré.
+  eventAt       DateTime
+  /// Raison donnée par la messagerie du destinataire en cas de rejet.
+  detail        String?
+  /// Objet de l'e-mail concerné.
+  subject       String?
+  resendEmailId String?
+  deliveredAt   DateTime?
+  bouncedAt     DateTime?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
 }

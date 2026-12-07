@@ -161,6 +161,7 @@ import { PaymentStep } from "./payment-step";
 import { todayInFrance } from "@/lib/bail/dates";
 import { FAMILY_STATUS_LABELS } from "@/lib/utils/person-labels";
 import { surfaceWarning } from "@/lib/utils/surface";
+import { EmailCheckHint } from "@/components/shared/email-check-hint";
 // Utiliser z.input pour obtenir le type d'entrée (avant transformation) au lieu de z.infer (après transformation)
 // Cela permet d'avoir propertyLatitude et propertyLongitude comme string dans le formulaire
 type OwnerFormData = z.input<typeof ownerFormSchema>;
@@ -4864,6 +4865,7 @@ const TenantStep = ({
           placeholder="locataire@email.com"
           {...form.register("tenantEmail")}
         />
+        <EmailCheckHint value={String(form.watch("tenantEmail") ?? "")} onFix={(v: string) => form.setValue("tenantEmail", v, { shouldDirty: true, shouldValidate: true })} />
         {form.formState.errors.tenantEmail && (
           <p className="text-sm text-destructive">
             {form.formState.errors.tenantEmail.message as string}

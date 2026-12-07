@@ -88,6 +88,7 @@ import { isDiagnosticAnalysisConfigured } from "@/lib/diagnostics/openai";
 import { loadDiagnosticState } from "@/lib/diagnostics/state";
 import { LocalDateTime } from "@/components/shared/local-date-time";
 import { formatDateTime } from "@/lib/utils/formatters";
+import { getEmailStatusViews } from "@/lib/email-status";
 
 export const dynamic = "force-dynamic";
 // « Analyser les diagnostics » lit les fichiers après la réponse : jusqu'à 2 minutes pour un gros dossier.
@@ -1007,6 +1008,8 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   };
   const ownerContact = contactOf(owner);
   const tenantContact = contactOf(tenant);
+  const contactEmailStatuses = await getEmailStatusViews([ownerContact.email, tenantContact.email]);
+  const emailStatusOf = (email: string | null) => (email ? contactEmailStatuses[email.trim().toLowerCase()] ?? null : null);
 
   // « Le bail » réunit le bail et ses contrôles légaux (pièces obligatoires : dans « À faire »).
   const bailAndRules = summarize([...notAsked(bailStates), ...rulesStates.filter((st) => !movedRuleKeys.has(st.key))]);
@@ -1934,6 +1937,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
             name={ownerName || null}
             phone={ownerContact.phone}
             email={ownerContact.email}
+            emailStatus={emailStatusOf(ownerContact.email)}
             href={owner ? `/interface/clients/${owner.id}` : null}
             bailId={lease.id}
             target="OWNER"
@@ -1944,6 +1948,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
             name={tenantName || null}
             phone={tenantContact.phone}
             email={tenantContact.email}
+            emailStatus={emailStatusOf(tenantContact.email)}
             href={tenant ? `/interface/clients/${tenant.id}` : null}
             bailId={lease.id}
             target="TENANT"

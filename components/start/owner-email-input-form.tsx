@@ -12,6 +12,7 @@ import { startAsOwner } from "@/lib/actions/start";
 import { toast } from "sonner";
 import { AlreadyClientState } from "@/components/start/already-client-state";
 import { authClient } from "@/lib/auth-client";
+import { EmailSuggestionPrompt, type EmailSuggestionState } from "@/components/start/email-suggestion-prompt";
 
 const ownerEmailSchema = z.object({
   email: z.string().email("Email invalide"),
@@ -34,6 +35,7 @@ export function OwnerEmailInputForm({ onOtpSent, initialEmail = "", bailFamily }
     redirectTo?: string;
     redirectLabel?: string;
   } | null>(null);
+  const [suggestionState, setSuggestionState] = useState<EmailSuggestionState | null>(null);
 
   const form = useForm<OwnerEmailInputFormData>({
     resolver: zodResolver(ownerEmailSchema),
@@ -42,21 +44,31 @@ export function OwnerEmailInputForm({ onOtpSent, initialEmail = "", bailFamily }
     },
   });
 
-  const handleSubmit = async (data: OwnerEmailInputFormData) => {
+  const handleSubmit = (data: OwnerEmailInputFormData) => submitEmail(data.email);
+
+  /** confirmed : la correction proposée a été vue, l'adresse est gardée telle quelle. */
+  const submitEmail = async (email: string, confirmed = false) => {
     setIsLoading(true);
     setErrorState(null);
+    setSuggestionState(null);
     try {
-      const emailNormalized = data.email.toLowerCase().trim();
+      const emailNormalized = email.toLowerCase().trim();
 
       // Étape 1 : Créer/retrouver le Client + User via startAsOwner
       const result = await startAsOwner({
         role: "PROPRIETAIRE",
         email: emailNormalized,
         ...(bailFamily ? { bailFamily } : {}),
+        ...(confirmed ? { confirmed: true } : {}),
       });
 
       if (!result || !result.success) {
         setIsLoading(false);
+        // Adresse probablement mal tapée : on le dit avant d'envoyer le code.
+        if (result && (result.suggestion || result.invalidEmail)) {
+          setSuggestionState({ suggestion: result.suggestion, invalid: !!result.invalidEmail, message: result.message || "" });
+          return;
+        }
         if (result && (result.alreadyExists || result.isTenant)) {
           setErrorState({
             message: result.message || "Veuillez nous contacter pour plus d'informations.",
@@ -124,7 +136,7 @@ export function OwnerEmailInputForm({ onOtpSent, initialEmail = "", bailFamily }
               autoComplete="email"
               placeholder="vous@exemple.fr"
               className="h-14 rounded-2xl border-slate-200 bg-white pl-12 text-[16px] shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-shadow placeholder:text-slate-400 focus-visible:border-[#4373f5] focus-visible:ring-4 focus-visible:ring-[#4373f5]/15"
-              {...form.register("email")}
+              {...form.register("email", { onChange: () => setSuggestionState(null) })}
               disabled={isLoading}
               autoFocus
             />
@@ -133,6 +145,17 @@ export function OwnerEmailInputForm({ onOtpSent, initialEmail = "", bailFamily }
             <p className="text-[13px] font-medium text-red-600">
               {form.formState.errors.email.message}
             </p>
+          )}
+          {suggestionState && (
+            <EmailSuggestionPrompt
+              state={suggestionState}
+              disabled={isLoading}
+              onUse={(corrected) => {
+                form.setValue("email", corrected);
+                submitEmail(corrected, true);
+              }}
+              onKeep={() => submitEmail(form.getValues("email"), true)}
+            />
           )}
           <p className="flex items-center gap-1.5 text-[13px] text-slate-500">
             <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" />
