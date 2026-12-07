@@ -23,11 +23,19 @@ type Result = { success: true; state: ComparutionState } | { success: false; err
 
 const id = z.string().min(1).max(64);
 
+const LOAD_FAILED = "La comparution n'a pas pu être chargée. Rechargez la page ; si cela continue, prévenez l'équipe.";
+
 async function stateFor(assignmentId: string): Promise<Result> {
-  const access = await comparutionAccess(assignmentId);
-  if (!access) return { success: false, error: "Accès refusé" };
-  const state = await loadComparutionState(access.assignmentId, access.bailId);
-  return state ? { success: true, state } : { success: false, error: "Dossier introuvable" };
+  try {
+    const access = await comparutionAccess(assignmentId);
+    if (!access) return { success: false, error: "Accès refusé" };
+    const state = await loadComparutionState(access.assignmentId, access.bailId);
+    return state ? { success: true, state } : { success: false, error: "Dossier introuvable" };
+  } catch (error) {
+    // Une erreur ne doit jamais laisser la vérification tourner sans fin : on la dit au notaire.
+    console.error("[comparution] chargement impossible", error);
+    return { success: false, error: LOAD_FAILED };
+  }
 }
 
 /** État de la comparution (relu pendant une lecture en cours). */
@@ -43,13 +51,18 @@ const readSchema = z.object({ assignmentId: id, clientId: id, force: z.boolean()
 export async function startComparutionReading(data: unknown): Promise<Result> {
   const parsed = readSchema.safeParse(data);
   if (!parsed.success) return { success: false, error: "Données invalides" };
-  const access = await comparutionAccess(parsed.data.assignmentId);
-  if (!access) return { success: false, error: "Accès refusé" };
-  const result = await requestComparutionReading(access.bailId, parsed.data.clientId, {
-    force: parsed.data.force,
-    actor: { id: access.user.id, name: getActorName(access.user) },
-  });
-  if ("error" in result) return { success: false, error: result.error };
+  try {
+    const access = await comparutionAccess(parsed.data.assignmentId);
+    if (!access) return { success: false, error: "Accès refusé" };
+    const result = await requestComparutionReading(access.bailId, parsed.data.clientId, {
+      force: parsed.data.force,
+      actor: { id: access.user.id, name: getActorName(access.user) },
+    });
+    if ("error" in result) return { success: false, error: result.error };
+  } catch (error) {
+    console.error("[comparution] lecture des pièces impossible", error);
+    return { success: false, error: "La lecture des pièces n'a pas pu démarrer. Réessayez dans un instant." };
+  }
   return stateFor(parsed.data.assignmentId);
 }
 

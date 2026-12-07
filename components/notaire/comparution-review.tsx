@@ -62,9 +62,12 @@ export function ComparutionProvider({ assignmentId, children }: { assignmentId: 
     } else setError(result.error);
   }, []);
 
+  // Le serveur ne répond pas (réseau, déploiement en cours) : on le dit au lieu de tourner sans fin.
+  const failed = React.useCallback(() => setError("La comparution n'a pas pu être chargée. Rechargez la page."), []);
+
   React.useEffect(() => {
-    getComparution(assignmentId).then(accept);
-  }, [assignmentId, accept]);
+    getComparution(assignmentId).then(accept, failed);
+  }, [assignmentId, accept, failed]);
 
   const read = React.useCallback(
     (clientId: string, force: boolean) =>
@@ -72,8 +75,8 @@ export function ComparutionProvider({ assignmentId, children }: { assignmentId: 
         if (!result.success && force) toast.error(result.error);
         accept(result);
         if (result.success && !result.state.foyers.some((f) => f.reading.status === "RUNNING")) router.refresh();
-      }),
-    [assignmentId, accept, router],
+      }, failed),
+    [assignmentId, accept, router, failed],
   );
 
   React.useEffect(() => {
@@ -94,15 +97,17 @@ export function ComparutionProvider({ assignmentId, children }: { assignmentId: 
   }, [running, router]);
   React.useEffect(() => {
     if (!running) return;
-    const timer = window.setTimeout(() => getComparution(assignmentId).then(accept), 3000);
+    const timer = window.setTimeout(() => getComparution(assignmentId).then(accept, failed), 3000);
     return () => window.clearTimeout(timer);
-  }, [running, state, assignmentId, accept]);
+  }, [running, state, assignmentId, accept, failed]);
 
   const save = React.useCallback(
     async (ref: FieldRef, value: string | null) => {
       const key = refKey(ref);
       setSaving((s) => new Set(s).add(key));
-      const result = await saveComparutionField({ assignmentId, clientId: ref.clientId, personId: ref.personId, scope: ref.scope, key: ref.key, value });
+      const result = await saveComparutionField({ assignmentId, clientId: ref.clientId, personId: ref.personId, scope: ref.scope, key: ref.key, value }).catch(
+        () => ({ success: false as const, error: "Enregistrement impossible. Réessayez dans un instant." }),
+      );
       setSaving((s) => {
         const next = new Set(s);
         next.delete(key);
