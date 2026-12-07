@@ -46,6 +46,7 @@ import { cn } from "@/lib/utils";
 import { OPEN_PIECE_EVENT, PiecesSection } from "@/components/admin/fiche/pieces-section";
 import { NotaireStatusActions } from "@/components/notaire/notaire-status-actions";
 import { DossierDownloadMenu } from "@/components/notaire/dossier-download-menu";
+import { ComparutionButton } from "@/components/notaire/comparution-workspace";
 
 type Target = "OWNER" | "TENANT";
 
@@ -149,6 +150,7 @@ export function NotaireDossierPanel({
 
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
           <DossierDownloadMenu assignmentId={view.assignmentId} documentCount={view.documentCount} />
+          {view.bailId && <ComparutionButton assignmentId={view.assignmentId} />}
           {view.bailId && (
             <PartyMenu
               label="Discuter"

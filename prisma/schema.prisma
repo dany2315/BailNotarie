@@ -335,6 +335,10 @@ model Client {
   // Messages reçus (pour les messages privés du notaire)
   receivedMessages BailMessage[] @relation("BailMessageRecipient")
 
+  // Comparution de l'acte : mariage, PACS ou société saisis par le notaire, et lectures des pièces par l'IA
+  comparutionFacts    ComparutionFacts?
+  comparutionAnalyses ComparutionAnalysis[]
+
   @@index([type])
 }
 
@@ -360,6 +364,9 @@ model Person {
   isPrimary Boolean @default(false)
 
   documents Document[]
+
+  // Comparution de l'acte : valeurs saisies par le notaire (civilité, prénoms complets…)
+  comparution ComparutionFacts?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1011,6 +1018,50 @@ model DiagnosticAnalysis {
   completedAt   DateTime?
 
   @@index([propertyId, createdAt])
+}
+
+/// Comparution de l'acte : valeurs saisies à la main par le notaire, qui passent avant celles lues dans les
+/// pièces et celles du formulaire. Une ligne par personne (état civil) ou par client (mariage, PACS, société).
+/// Ne modifie jamais la fiche du client. Clés et formats : lib/comparution/model.ts.
+model ComparutionFacts {
+  id            String   @id @default(cuid())
+  personId      String?  @unique
+  person        Person?  @relation(fields: [personId], references: [id], onDelete: Cascade)
+  clientId      String?  @unique
+  client        Client?  @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  /// { clé: valeur texte } ; une clé absente = on reprend la pièce ou le formulaire
+  values        Json     @default("{}")
+  updatedByName String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+/// Lecture par l'IA des pièces d'une partie (pièces d'identité, contrat de mariage, convention de PACS, Kbis)
+/// pour la comparution. Lancée seulement quand toutes les pièces nécessaires sont là.
+model ComparutionAnalysis {
+  id            String    @id @default(cuid())
+  clientId      String
+  client        Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  /// Dossier depuis lequel la lecture a été lancée
+  bailId        String?
+  /// Pièces lues (pour savoir si elles ont changé depuis)
+  documentIds   String[]
+  /// RUNNING, SUCCEEDED ou FAILED
+  status        String
+  model         String
+  /// Données lues (schéma de lib/comparution/reading.ts)
+  extracted     Json?
+  error         String?
+  inputTokens   Int?
+  outputTokens  Int?
+  costUsd       Float?
+  durationMs    Int?
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime  @default(now())
+  completedAt   DateTime?
+
+  @@index([clientId, createdAt])
 }
 
 enum DiagnosticDecisionKind {
