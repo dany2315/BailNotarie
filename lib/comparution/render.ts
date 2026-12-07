@@ -17,7 +17,8 @@ import {
   type PersonFieldKey,
 } from "./model";
 
-export type Run = { text: string } | { blank: string; ref?: FieldRef };
+/** Texte de l'acte ; une valeur tirée de la fiche garde son champ (cliquable dans le parcours du notaire). */
+export type Run = { text: string; ref?: FieldRef } | { blank: string; ref?: FieldRef };
 
 export interface Line {
   runs: Run[];
@@ -83,12 +84,12 @@ function helpers(foyer: ComparutionFoyer) {
   const p = (person: ComparutionPerson, key: PersonFieldKey, format: (v: string) => string = (v) => v): Run => {
     const value = pv(person, key);
     const formatted = value ? format(value) : null;
-    return formatted ? t(formatted) : pBlank(person, key);
+    return formatted ? { text: formatted, ref: { clientId: foyer.clientId, personId: person.id, scope: "person", key } } : pBlank(person, key);
   };
   const h = (key: HouseholdFieldKey, format: (v: string) => string = (v) => v, label?: string): Run => {
     const value = hv(key);
     const formatted = value ? format(value) : null;
-    return formatted ? t(formatted) : hBlank(key, label);
+    return formatted ? { text: formatted, ref: { clientId: foyer.clientId, scope: "household", key } } : hBlank(key, label);
   };
   const civ = (person: ComparutionPerson) => pv(person, "civility");
 
@@ -96,7 +97,7 @@ function helpers(foyer: ComparutionFoyer) {
   const name = (person: ComparutionPerson): Run[] => {
     const c = civ(person);
     const runs: Run[] = [
-      c ? t(c === "M" ? "Monsieur" : "Madame") : pBlank(person, "civility"),
+      c ? { text: c === "M" ? "Monsieur" : "Madame", ref: { clientId: foyer.clientId, personId: person.id, scope: "person", key: "civility" } } : pBlank(person, "civility"),
       t(" "),
       p(person, "firstNames"),
       t(" "),
@@ -104,7 +105,8 @@ function helpers(foyer: ComparutionFoyer) {
     ];
     const birthName = pv(person, "birthName");
     const lastName = pv(person, "lastName");
-    if (birthName && !sameText(birthName, lastName)) runs.push(t(`, ${g(c, "né", "née")} ${upperName(birthName)}`));
+    if (birthName && !sameText(birthName, lastName))
+      runs.push(t(`, ${g(c, "né", "née")} `), { text: upperName(birthName), ref: { clientId: foyer.clientId, personId: person.id, scope: "person", key: "birthName" } });
     return runs;
   };
 
@@ -142,9 +144,8 @@ function marriageRegime(foyer: ComparutionFoyer): Run[] {
   if (regime === "COMMUNAUTE_REDUITE" && !hv("contractDate")) {
     runs.push(t(" à défaut de contrat de mariage préalable"));
   } else if (needsContract(regime) || hv("contractDate")) {
-    const notary = hv("contractNotary");
-    if (notary) runs.push(t(` aux termes du contrat de mariage reçu par ${notary}, le `));
-    else runs.push(t(", le "));
+    // Notaire du contrat pas encore connu : le blanc reste dans la phrase, à compléter.
+    runs.push(t(" aux termes du contrat de mariage reçu par "), h("contractNotary", (v) => v, "notaire du contrat"), t(", le "));
     runs.push(h("contractDate", (v) => longDate(v) ?? v));
   }
   return runs;
@@ -296,7 +297,8 @@ function writeCompany(w: Writer, foyer: ComparutionFoyer) {
   const cv = (key: keyof typeof c) => c[key]?.value?.trim() || null;
   const f = (key: keyof typeof c, format: (v: string) => string = (v) => v): Run => {
     const value = cv(key);
-    return value ? t(format(value)) : { blank: BLANK_LABELS[key] ?? key, ref: { clientId: foyer.clientId, scope: "company", key } };
+    const ref: FieldRef = { clientId: foyer.clientId, scope: "company", key };
+    return value ? { text: format(value), ref } : { blank: BLANK_LABELS[key] ?? key, ref };
   };
   const first: Run[] = [t("La société "), f("legalName", upperName), t(", "), f("legalForm")];
   if (foyer.companyPending) {
@@ -345,7 +347,7 @@ function writeFoyer(foyer: ComparutionFoyer): Line[] {
   else {
     foyer.persons.forEach((person, index) => {
       if (index > 0) w.gap();
-      writePerson(w, foyer, person, person.fields.familyStatus.value);
+      writePerson(w, foyer, person, person.fields.familyStatus.value, index > 0 ? "Et " : "");
     });
   }
   // Pas de ligne vide en fin de paragraphe.

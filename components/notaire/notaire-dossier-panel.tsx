@@ -12,6 +12,7 @@ import {
   FileUp,
   Loader2,
   MessageSquare,
+  ScrollText,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -46,7 +47,9 @@ import { cn } from "@/lib/utils";
 import { OPEN_PIECE_EVENT, PiecesSection } from "@/components/admin/fiche/pieces-section";
 import { NotaireStatusActions } from "@/components/notaire/notaire-status-actions";
 import { DossierDownloadMenu } from "@/components/notaire/dossier-download-menu";
-import { ComparutionButton } from "@/components/notaire/comparution-workspace";
+import { ActeStep, ComparutionEndSheet, ComparutionProvider } from "@/components/notaire/comparution-review";
+import { NotaireLegalList, legalDone } from "@/components/notaire/notaire-legal";
+import type { GuidedItem } from "@/components/admin/fiche/guided-review";
 
 type Target = "OWNER" | "TENANT";
 
@@ -125,6 +128,7 @@ export function NotaireDossierPanel({
   return (
     // Panier des demandes du notaire : ce qu'il met de côté (réponse à refaire, pièce manquante), envoyé en une fois.
     <ComplementBasketProvider bailId={view.bailId ?? ""}>
+    <ComparutionProvider assignmentId={view.assignmentId}>
     <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-5 px-4 py-5 sm:px-6 lg:py-7">
       {/* En-tête */}
       <header className="flex flex-col gap-4 rounded-2xl border bg-background p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-6">
@@ -150,7 +154,15 @@ export function NotaireDossierPanel({
 
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
           <DossierDownloadMenu assignmentId={view.assignmentId} documentCount={view.documentCount} />
-          {view.bailId && <ComparutionButton assignmentId={view.assignmentId} />}
+          {view.bailId && (
+            // Le Word de la comparution, tout de suite : rien à ouvrir avant.
+            <Button asChild variant="outline" className="h-10 gap-2">
+              <a href={`/api/notaire/dossiers/${view.assignmentId}/comparution`}>
+                <ScrollText className="size-4" />
+                Comparution
+              </a>
+            </Button>
+          )}
           {view.bailId && (
             <PartyMenu
               label="Discuter"
@@ -220,10 +232,24 @@ export function NotaireDossierPanel({
               bailId={view.bailId}
               diagnostics={view.diagnostics ? <NotaireDiagnosticsCard diagnostics={view.diagnostics} /> : undefined}
               guided={{
-                legalPending: 0,
+                legalChecks: view.legal.length > 0 ? <NotaireLegalList bailId={view.bailId} checks={view.legal} /> : undefined,
+                // Toujours montrés au notaire, même ce qui est calculé : il les relit avant l'acte.
+                legalPending: view.legal.length,
                 answers: [],
                 relances: [],
                 audience: "notaire",
+                pieceAside: (item) => pieceAside(item, view),
+                endSheet: (end) => (
+                  <ComparutionEndSheet
+                    pieces={[end.verified, end.total]}
+                    legal={[view.legal.filter(legalDone).length, view.legal.length]}
+                    requests={end.requests}
+                    index={end.index}
+                    steps={end.steps}
+                    onClose={end.onClose}
+                    onPrev={end.onPrev}
+                  />
+                ),
                 // Déjà commencée : une pièce validée par le notaire, ou une demande envoyée par lui.
                 started: view.review.started || requests.some((r) => r.origin === "NOTAIRE"),
               }}
@@ -396,7 +422,90 @@ export function NotaireDossierPanel({
         />
       )}
     </div>
+    </ComparutionProvider>
     </ComplementBasketProvider>
+  );
+}
+
+const UNION_PIECES = new Set(["CONTRAT_DE_MARIAGE", "CONTRAT_DE_PACS", "LIVRET_DE_FAMILLE"]);
+
+/** Valeur d'une ligne de la fiche (« Le bien », « Mentions du loyer »…), pour la comparer avec une pièce. */
+function fact(sections: FactSection[], label: string) {
+  for (const section of sections) {
+    const row = section.rows.find((r) => r.label === label);
+    if (row) return row.value;
+  }
+  return null;
+}
+
+/**
+ * Ce que le notaire compare avec chaque pièce : pour l'état civil et la société, le passage de la comparution
+ * qu'elle prouve ; pour le titre et les justificatifs du loyer, les données du dossier. Ailleurs, rien de plus.
+ */
+function pieceAside(item: GuidedItem, view: NotaireDossierView): React.ReactNode | undefined {
+  const { row } = item.info;
+  const party = view.parties.find((p) => item.group.id === `notaire-${p.id}`);
+  // Sans fichier, il n'y a rien à contrôler sur la pièce elle-même : seul le passage de l'acte est montré.
+  const has = row.documents.length > 0;
+  if (party) {
+    if (row.kind === "ID_IDENTITY" && row.compareSpec?.entity === "person") {
+      return (
+        <ActeStep
+          clientId={party.id}
+          focus={{ scope: "person", personId: row.compareSpec.id }}
+          checks={has ? ["Pièce lisible et en cours de validité"] : undefined}
+        />
+      );
+    }
+    if (UNION_PIECES.has(row.kind)) return <ActeStep clientId={party.id} focus={{ scope: "household" }} />;
+    if (row.kind === "KBIS" || row.kind === "STATUTES") {
+      return <ActeStep clientId={party.id} focus={{ scope: "company" }} checks={!has ? undefined : row.kind === "KBIS" ? ["Extrait de moins de 3 mois"] : ["Statuts signés et à jour"]} />;
+    }
+    return undefined;
+  }
+  if (item.group.id === "notaire-logement" && row.kind === "TITLE_DEED") {
+    const owners = view.parties.filter((p) => p.role === "OWNER").map((p) => p.name);
+    return (
+      compareList("À comparer avec le titre", [
+          { label: owners.length > 1 ? "Les propriétaires sont les bailleurs" : "Le propriétaire est le bailleur", value: owners.join(" et ") || null },
+          { label: "L'adresse du logement", value: view.address },
+          {
+            label: "Le logement",
+            value: [fact(view.property, "Type"), fact(view.property, "Surface"), fact(view.property, "Pièces principales")].filter(Boolean).join(" · ") || null,
+          },
+          { label: "Les dépendances", value: fact(view.property, "Dépendances") },
+          { label: "Le régime de l'immeuble", value: fact(view.property, "Régime juridique") },
+        ])
+    );
+  }
+  if (item.group.id === "notaire-bail") {
+    const previous = fact(view.bail, "Dernier loyer du locataire précédent");
+    if (row.kind === "PREVIOUS_RENT_PROOF" || row.kind === "PREVIOUS_LEASE") {
+      return compareList("À comparer avec la pièce", [{ label: "Loyer du locataire précédent", value: previous }]);
+    }
+    if (row.kind === "PREVIOUS_TENANT_EXIT_PROOF" || row.kind === "LEASE_TERMINATION") {
+      return compareList("À comparer avec la pièce", [{ label: "Départ du locataire précédent", value: previous ?? fact(view.bail, "Relocation") }]);
+    }
+  }
+  return undefined;
+}
+
+/** Données du dossier à retrouver sur la pièce, une par ligne. */
+function compareList(title: string, items: Array<{ label: string; value: string | null }>) {
+  const shown = items.filter((item) => item.value);
+  if (shown.length === 0) return undefined;
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-[12px] font-bold uppercase tracking-[0.07em] text-muted-foreground">{title}</p>
+      <ul className="flex flex-col divide-y overflow-hidden rounded-xl border bg-white">
+        {shown.map((item) => (
+          <li key={item.label} className="flex flex-col gap-0.5 px-3.5 py-2.5">
+            <span className="text-[14px] font-semibold">{item.label}</span>
+            <span className="text-[13.5px] text-muted-foreground">Dans le dossier : {item.value}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

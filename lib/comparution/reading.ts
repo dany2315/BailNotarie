@@ -5,7 +5,30 @@ import { after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { PRICES, diagnosticModel, isDiagnosticAnalysisConfigured } from "@/lib/diagnostics/openai";
 import { documentReadUrl } from "@/lib/notaire/dossier-files";
-import { MAX_READING_BYTES, READING_STALE_MS, loadBailForComparution, readingPlan, type ComparutionExtraction, type ReadingPlan } from "./state";
+import { ClientType, DocumentKind } from "@prisma/client";
+import {
+  MAX_READING_BYTES,
+  READING_STALE_MS,
+  companyCurrent,
+  extractionValues,
+  householdCurrent,
+  loadBailForComparution,
+  readingPlan,
+  type ComparutionExtraction,
+  type ReadingPlan,
+} from "./state";
+import {
+  COMPANY_DOC_FIRST,
+  HOUSEHOLD_DOC_FIRST,
+  PERSON_DOC_FIRST,
+  PERSON_NOT_READ,
+  applyReadingWrites,
+  fromColumn,
+  manuallySetFields,
+  readingWrites,
+  type FieldTarget,
+} from "./fiche";
+import { COMPANY_FIELDS, HOUSEHOLD_FIELDS, PERSON_FIELDS } from "./model";
 
 /** Erreur lisible par le notaire (affichée telle quelle). */
 class ReadingError extends Error {}
@@ -176,8 +199,75 @@ const mimeFor = (name: string, mimeType: string | null) => {
   return `image/${ext === "jpg" ? "jpeg" : ext}`;
 };
 
+/**
+ * Écrit dans la fiche ce que la lecture a trouvé : les champs vides, et les champs où la pièce fait foi (prénoms,
+ * naissance, mariage…) quand ils diffèrent, sauf ceux que le notaire ou l'équipe a fixés à la main.
+ */
+async function applyReading(bailId: string, clientId: string, extraction: ComparutionExtraction) {
+  const bail = await loadBailForComparution(bailId);
+  const party = bail?.parties.find((p) => p.id === clientId);
+  if (!party) return;
+  const plan = readingPlan(party);
+  const read = extractionValues(party, extraction);
+  const locked = await manuallySetFields(clientId);
+  const pieceOf = (kinds: DocumentKind[], personId?: string) =>
+    plan.pieces.find((piece) => kinds.includes(piece.kind as DocumentKind) && (!personId || party.persons.find((p) => p.id === personId)?.documents.some((d) => d.id === piece.id)))?.id ?? null;
+  const candidates: Parameters<typeof readingWrites>[0] = [];
+
+  if (party.type === ClientType.PERSONNE_MORALE && party.entreprise) {
+    const current = companyCurrent(party.entreprise);
+    const documentId = pieceOf([DocumentKind.KBIS]);
+    for (const key of COMPANY_FIELDS) {
+      candidates.push({
+        target: { clientId, entrepriseId: party.entreprise.id, scope: "company", key },
+        value: read.company[key] ?? null,
+        current: current[key],
+        docFirst: COMPANY_DOC_FIRST.includes(key),
+        documentId,
+      });
+    }
+  } else {
+    for (const person of party.persons) {
+      const values = read.persons.get(person.id) ?? {};
+      const documentId = pieceOf([DocumentKind.ID_IDENTITY], person.id);
+      const current: Record<string, string | null> = {
+        civility: fromColumn(person.civility),
+        firstNames: fromColumn(person.firstName),
+        lastName: fromColumn(person.lastName),
+        birthName: fromColumn(person.birthName),
+        birthDate: fromColumn(person.birthDate),
+        // Lieu tel qu'enregistré (« Lyon (France) ») : réécrit en ville seule quand la pièce donne le pays à part.
+        birthCity: fromColumn(person.birthPlace),
+        birthCountry: fromColumn(person.birthCountry),
+        nationality: fromColumn(person.nationality),
+      };
+      for (const key of PERSON_FIELDS) {
+        if (PERSON_NOT_READ.includes(key)) continue;
+        candidates.push({
+          target: { clientId, personId: person.id, scope: "person", key },
+          value: values[key] ?? null,
+          current: current[key] ?? null,
+          docFirst: PERSON_DOC_FIRST.includes(key),
+          documentId,
+        });
+      }
+    }
+    const status = party.persons[0]?.familyStatus ?? null;
+    const current = householdCurrent(party);
+    const documentId = pieceOf([DocumentKind.CONTRAT_DE_MARIAGE, DocumentKind.CONTRAT_DE_PACS, DocumentKind.LIVRET_DE_FAMILLE]);
+    for (const key of HOUSEHOLD_FIELDS) {
+      const target: FieldTarget =
+        key === "regime"
+          ? { clientId, personId: party.persons[0]?.id ?? null, scope: "household", key, pacs: status === "PACS" }
+          : { clientId, scope: "household", key };
+      candidates.push({ target, value: read.household[key] ?? null, current: current[key], docFirst: HOUSEHOLD_DOC_FIRST.includes(key), documentId });
+    }
+  }
+  await applyReadingWrites(readingWrites(candidates, locked));
+}
+
 /** Lit les pièces et enregistre le résultat (ou l'échec). Ne lève jamais d'erreur. */
-async function runReading(analysisId: string, plan: ReadingPlan) {
+async function runReading(analysisId: string, plan: ReadingPlan, bailId: string, clientId: string) {
   const started = Date.now();
   try {
     const files: ReadFile[] = [];
@@ -190,6 +280,8 @@ async function runReading(analysisId: string, plan: ReadingPlan) {
     // Rattache chaque personne lue à sa fiche (le modèle ne connaît que P1, P2…).
     const extraction = result.extraction;
     extraction.persons = (extraction.persons ?? []).map((p) => ({ ...p, personId: plan.persons.find((x) => x.ref === p.ref)?.personId ?? null }));
+    // La fiche d'abord : quand l'écran voit la lecture terminée, la fiche est déjà complétée.
+    await applyReading(bailId, clientId, extraction).catch((error) => console.error("[comparution] fiche non complétée", analysisId, error));
     await prisma.comparutionAnalysis.update({
       where: { id: analysisId },
       data: {
@@ -255,6 +347,6 @@ export async function requestComparutionReading(
     },
     select: { id: true },
   });
-  after(() => runReading(analysis.id, plan));
+  after(() => runReading(analysis.id, plan, bailId, clientId));
   return { started: true };
 }

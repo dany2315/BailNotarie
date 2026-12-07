@@ -337,9 +337,21 @@ model Client {
   // Messages reçus (pour les messages privés du notaire)
   receivedMessages BailMessage[] @relation("BailMessageRecipient")
 
-  // Comparution de l'acte : mariage, PACS ou société saisis par le notaire, et lectures des pièces par l'IA
-  comparutionFacts    ComparutionFacts?
+  // État civil du foyer, pour la comparution de l'acte (lu dans le contrat de mariage ou la convention de PACS,
+  // ou saisi par le notaire) : mariage ou PACS, contrat, divorce, veuvage.
+  unionPlace             String? // mairie du mariage, ou lieu d'enregistrement du PACS
+  unionDate              DateTime? // date du mariage ou du PACS
+  pacsRegime             PacsRegime?
+  marriageContractDate   DateTime?
+  marriageContractNotary String? // « Maître Paul Durand, notaire à Paris »
+  regimeModified         Boolean?
+  partnerName            String? // conjoint absent de l'acte, ex-conjoint ou conjoint décédé
+  divorceCourt           String?
+  divorceDate            DateTime?
+
+  // Lectures des pièces par l'IA pour la comparution, et journal de toutes les modifications de la fiche
   comparutionAnalyses ComparutionAnalysis[]
+  dataChanges         ClientDataChange[]
 
   @@index([type])
 }
@@ -367,8 +379,11 @@ model Person {
 
   documents Document[]
 
-  // Comparution de l'acte : valeurs saisies par le notaire (civilité, prénoms complets…)
-  comparution ComparutionFacts?
+  // Comparution de l'acte (lus dans la pièce d'identité ou saisis par le notaire)
+  civility       Civility?
+  birthName      String? // nom de naissance, s'il diffère du nom
+  birthCountry   String? // le lieu de naissance (birthPlace) garde la ville
+  fiscalResident Boolean? // null : résident fiscal en France (cas courant)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -395,6 +410,9 @@ model Entreprise {
   representativeName String?
   representativeRole String?
   isRegistered       Boolean?
+  // Comparution de l'acte (lus dans le Kbis)
+  capital            String?
+  rcsCity            String?
 
   // Registre des entreprises (recherche par SIREN/SIRET) : null = saisie antérieure ou manuelle
   siren                     String?
@@ -1025,21 +1043,50 @@ model DiagnosticAnalysis {
 /// Comparution de l'acte : valeurs saisies à la main par le notaire, qui passent avant celles lues dans les
 /// pièces et celles du formulaire. Une ligne par personne (état civil) ou par client (mariage, PACS, société).
 /// Ne modifie jamais la fiche du client. Clés et formats : lib/comparution/model.ts.
-model ComparutionFacts {
-  id            String   @id @default(cuid())
-  personId      String?  @unique
-  person        Person?  @relation(fields: [personId], references: [id], onDelete: Cascade)
-  clientId      String?  @unique
-  client        Client?  @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  /// { clé: valeur texte } ; une clé absente = on reprend la pièce ou le formulaire
-  values        Json     @default("{}")
-  updatedByName String?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-}
 
 /// Lecture par l'IA des pièces d'une partie (pièces d'identité, contrat de mariage, convention de PACS, Kbis)
 /// pour la comparution. Lancée seulement quand toutes les pièces nécessaires sont là.
+enum Civility {
+  M
+  MME
+}
+
+enum PacsRegime {
+  SEPARATION // séparation des patrimoines (régime légal)
+  INDIVISION
+}
+
+enum DataChangeSource {
+  CLIENT_FORM // le client, dans son formulaire
+  CLIENT_COMPLEMENT // le client, en réponse à une demande
+  TEAM // l'équipe
+  NOTAIRE // le notaire
+  AI // lu par l'IA dans une pièce
+  SYSTEM // traitement automatique
+}
+
+/// Journal des modifications de la fiche client (personne, société, foyer) : écrit à chaque mise à jour.
+model ClientDataChange {
+  id           String           @id @default(cuid())
+  clientId     String
+  client       Client           @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  personId     String?
+  entrepriseId String?
+  /// « person.firstName », « client.unionDate », « entreprise.capital »
+  field        String
+  oldValue     String?
+  newValue     String?
+  source       DataChangeSource
+  /// Pièce lue par l'IA
+  documentId   String?
+  actorId      String?
+  actorName    String?
+  createdAt    DateTime         @default(now())
+
+  @@index([clientId, createdAt])
+  @@index([personId])
+}
+
 model ComparutionAnalysis {
   id            String    @id @default(cuid())
   clientId      String

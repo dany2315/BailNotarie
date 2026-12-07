@@ -54,6 +54,7 @@ import { formatPhone } from "@/lib/utils/phone-format";
 import { format } from "date-fns";
 import type { BailTermInput } from "@/components/admin/bail-terms-editor";
 import { assessDpe } from "@/lib/utils/dpe";
+import { rentRulePointKeys } from "@/lib/utils/legal-points";
 import { PropertyFurnitureEditor } from "@/components/admin/property-editors";
 import { commercialComplianceRules, commercialDepositWarning, type RuleTone, type RuleView } from "@/lib/utils/commercial-compliance";
 import { asksBoughtDuringMarriage, commercialPaymentText, commercialTermsToForm, commercialVatText, complexTypeValue } from "@/lib/utils/commercial-terms";
@@ -716,38 +717,10 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   const relocMissing =
     !!relocation &&
     (relocation.status === "over" || (relocation.status === "missing" && !relocation.undeclared) || missingProofs.length > 0);
+  const rulePointKeys = rentRulePointKeys({ lease, property, surface, zoneCode: rentCap?.zone?.code || null, proofIds });
   const rulesPoints = [
-    {
-      key: pointKey("rules:plafond", [
-        lease.rentAmount,
-        surface,
-        property?.inseeCode || null,
-        rentCap?.zone?.code || null,
-        property?.mainRooms ?? null,
-        property?.constructionPeriod || null,
-        lease.bailType,
-        lease.rentSupplementReason || null,
-        lease.rentCapExemption || null,
-        lease.effectiveDate ? new Date(lease.effectiveDate).toISOString().slice(0, 10) : null,
-      ]),
-      label: "Plafond de loyer",
-    },
-    {
-      key: pointKey("rules:relocation", [
-        lease.rentAmount,
-        property?.inseeCode || null,
-        property?.dpeClass || null,
-        lease.relocationLetBefore ?? null,
-        lease.previousTenantLeftAt ? new Date(lease.previousTenantLeftAt).toISOString().slice(0, 10) : null,
-        lease.previousRentAmount ?? null,
-        lease.previousRentRevisedRecently ?? null,
-        lease.rentIncreaseReason || null,
-        lease.worksAmount ?? null,
-        lease.neighborhoodRent ?? null,
-        ...proofIds,
-      ]),
-      label: "Évolution du loyer",
-    },
+    { key: rulePointKeys.cap, label: "Plafond de loyer" },
+    { key: rulePointKeys.relocation, label: "Évolution du loyer" },
   ];
   // DPE saisi à la main : à saisir, expiré ou classe interdite à la location = bloquant.
   // Bail commercial : DPE à annexer, sans interdiction de louer selon la classe (propre au logement).

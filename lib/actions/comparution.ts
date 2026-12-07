@@ -1,7 +1,11 @@
 "use server";
 
 import { z } from "zod";
+import { revalidatePath } from "next/cache";
+import { DataChangeSource, Role } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { withDataChanges } from "@/lib/fiche/journal";
+import { writeField } from "@/lib/comparution/fiche";
 import { getActorName } from "@/lib/actions/bail-audit-log";
 import { comparutionAccess, loadComparutionState } from "@/lib/comparution/state";
 import { requestComparutionReading } from "@/lib/comparution/reading";
@@ -69,7 +73,7 @@ const saveSchema = z
     personId: id.optional(),
     scope: z.enum(["person", "household", "company"]),
     key: z.string().min(1).max(40),
-    /** null : on efface la saisie et on revient à la pièce ou au formulaire. */
+    /** null : on vide le champ. */
     value: z.string().trim().max(400).nullable(),
   })
   .refine(
@@ -82,8 +86,8 @@ const saveSchema = z
   .refine((d) => !d.value || !VALUE_RULES[d.key] || VALUE_RULES[d.key](d.value), { message: "Valeur invalide" });
 
 /**
- * Saisie du notaire pour la comparution. Elle passe avant la pièce et le formulaire, et ne modifie
- * jamais la fiche du client.
+ * Le notaire complète ou corrige la fiche du client depuis la vérification : la valeur est écrite dans la fiche
+ * (une seule source), et le journal garde l'ancienne valeur, l'auteur et la date.
  */
 export async function saveComparutionField(data: unknown): Promise<Result> {
   const parsed = saveSchema.safeParse(data);
@@ -95,19 +99,42 @@ export async function saveComparutionField(data: unknown): Promise<Result> {
   // La partie et la personne doivent appartenir au dossier.
   const party = await prisma.client.findFirst({
     where: { id: clientId, bails: { some: { id: access.bailId } } },
-    select: { id: true, persons: { select: { id: true } } },
+    select: {
+      id: true,
+      persons: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], select: { id: true, familyStatus: true } },
+      entreprise: { select: { id: true } },
+    },
   });
   if (!party) return { success: false, error: "Partie introuvable dans ce dossier" };
   if (scope === "person" && !party.persons.some((p) => p.id === personId)) return { success: false, error: "Personne introuvable" };
+  if (scope === "company" && !party.entreprise) return { success: false, error: "Société introuvable" };
+  const primary = party.persons[0];
+  const pacs = primary?.familyStatus === "PACS";
 
-  const where = scope === "person" ? { personId: personId! } : { clientId };
-  const existing = await prisma.comparutionFacts.findUnique({ where, select: { id: true, values: true } });
-  const values = { ...((existing?.values as Record<string, string> | null) ?? {}) };
-  if (value) values[key] = value;
-  else delete values[key];
-  const updatedByName = getActorName(access.user);
-  if (existing) await prisma.comparutionFacts.update({ where: { id: existing.id }, data: { values, updatedByName } });
-  else await prisma.comparutionFacts.create({ data: { ...where, values, updatedByName } });
-
+  try {
+    await withDataChanges(
+      {
+        source: access.user.role === Role.NOTAIRE ? DataChangeSource.NOTAIRE : DataChangeSource.TEAM,
+        actorId: access.user.id,
+        actorName: getActorName(access.user),
+      },
+      () =>
+        writeField(
+          {
+            clientId,
+            personId: scope === "person" ? personId : key === "regime" ? primary?.id ?? null : null,
+            entrepriseId: party.entreprise?.id ?? null,
+            scope,
+            key,
+            pacs,
+          },
+          value,
+        ),
+    );
+  } catch (error) {
+    console.error("[comparution] enregistrement", error);
+    return { success: false, error: "Enregistrement impossible : réessayez." };
+  }
+  revalidatePath("/notaire/dossiers");
   return stateFor(assignmentId);
 }

@@ -1,5 +1,7 @@
 "use server";
 
+import { withDataChanges } from "@/lib/fiche/journal";
+
 import { actionErrorMessage } from "@/lib/utils/action-error";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -10,6 +12,7 @@ import {
   ComplementOrigin,
   ComplementReason,
   ComplementRequestStatus,
+  DataChangeSource,
   DocumentKind,
   NotificationType,
   Prisma,
@@ -1247,7 +1250,8 @@ async function acceptItem(
   if (!checked.ok) return { ok: false, error: `La réponse ne peut plus être appliquée : ${checked.error}` };
   const after = pickQuestionValues(ref, checked.merged, state.ctx);
 
-  await prisma.$transaction(async (tx) => {
+  // Valeur écrite par le client en réponse à une demande, acceptée par l'équipe : journalisée comme telle.
+  await withDataChanges({ source: DataChangeSource.CLIENT_COMPLEMENT, actorId: actor.id, actorName: actor.name }, () => prisma.$transaction(async (tx) => {
     const agreement = await readAgreementSnapshot(tx, request.bailId);
     await writeAnswer(tx, state, ref, checked.merged);
     // Une condition confirmée par le locataire change : son accord est archivé et redemandé.
@@ -1263,7 +1267,7 @@ async function acceptItem(
         appliedByName: actor.name,
       },
     });
-  });
+  }));
   await afterAnswerWritten(state, ref);
   return { ok: true };
 }
@@ -1839,7 +1843,8 @@ const proposalsOf = (items: Array<{ kind: ComplementItemKind; status: Complement
 async function missingDocumentsIfAccepted(bailId: string, target: ReminderTarget, proposals: Proposal[]) {
   let rows = new Map<string, ComposerRow>();
   try {
-    await prisma.$transaction(async (tx) => {
+    // Écritures d'essai, toujours annulées : rien à mettre dans le journal de la fiche.
+    await withDataChanges({ source: DataChangeSource.SYSTEM, skip: true }, () => prisma.$transaction(async (tx) => {
       for (const proposal of proposals) {
         const state = await loadDossierState(bailId, target, tx);
         if (!state) continue;
@@ -1850,7 +1855,7 @@ async function missingDocumentsIfAccepted(bailId: string, target: ReminderTarget
       }
       rows = await missingBlockingDocuments(bailId, target, tx);
       throw new SimulationRollback();
-    }, { timeout: 20000, maxWait: 10000 }); // simulation : plusieurs lectures, base parfois lente
+    }, { timeout: 20000, maxWait: 10000 })); // simulation : plusieurs lectures, base parfois lente
   } catch (error) {
     if (!(error instanceof SimulationRollback)) throw error;
   }

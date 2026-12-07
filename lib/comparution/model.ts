@@ -1,16 +1,25 @@
 // Comparution de l'acte : types et libellés partagés par le serveur et l'écran du notaire (aucun accès à la base).
 
-/** D'où vient une valeur : saisie par le notaire, lue dans une pièce, reprise du formulaire, ou valeur par défaut. */
+/** D'où vient une valeur : le notaire (ou l'équipe), une pièce lue, le client, ou une valeur par défaut. */
 export type ValueSource = "MANUAL" | "AI" | "FORM" | "DEFAULT";
 
+/** Une modification du champ, pour son historique (« 2 déc. · écrit par le client : « Jean » »). */
+export interface FieldHistory {
+  at: string;
+  /** « Lu dans la pièce d'identité », « Écrit par le client », « Modifié par Me Durand ». */
+  who: string;
+  value: string | null;
+}
+
 export interface FieldValue {
-  /** Valeur retenue (texte ; dates AAAA-MM-JJ, oui/non « true »/« false »). */
+  /** Valeur de la fiche (texte ; dates AAAA-MM-JJ, oui/non « true »/« false »). */
   value: string | null;
   source: ValueSource | null;
-  /** Lue dans la pièce mais différente de la valeur retenue (à signaler au notaire). */
+  /** Lue dans la pièce mais différente de la fiche (à signaler au notaire). */
   aiValue?: string | null;
-  /** Valeur reprise sans saisie (pièce ou formulaire), pour « revenir » après une saisie. */
-  fallback?: string | null;
+  /** Valeur du client remplacée par la lecture de la pièce (« Garder « Jean » »). */
+  previous?: string | null;
+  history?: FieldHistory[];
 }
 
 export const PERSON_FIELDS = [
@@ -182,6 +191,8 @@ export interface ComparutionPerson {
 
 export interface ComparutionFoyer {
   clientId: string;
+  /** Société (partie personne morale). */
+  entrepriseId: string | null;
   role: "OWNER" | "TENANT";
   kind: "PERSONS" | "COMPANY";
   /** « Jean et Claire Dupont », « SCI Les Tilleuls ». */

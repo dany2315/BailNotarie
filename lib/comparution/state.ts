@@ -1,17 +1,17 @@
-// Côté serveur uniquement : état de la comparution d'un dossier du notaire (pièces, lectures de l'IA,
-// saisies du notaire, formulaire du client) et contrôle d'accès.
+// Côté serveur uniquement : état de la comparution d'un dossier du notaire, lu dans la fiche client (remplie par
+// le client, complétée par la lecture des pièces et par le notaire) et son journal, et contrôle d'accès.
 
-import { ClientType, DocumentKind, ProfilType, Role } from "@prisma/client";
+import { ClientType, DataChangeSource, DocumentKind, ProfilType, Role } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth-helpers";
 import { SENT_DOCUMENTS } from "@/lib/complements/sent";
 import { getMaritalDocumentKind } from "@/lib/rules/dossier-rules";
 import { isDiagnosticAnalysisConfigured } from "@/lib/diagnostics/openai";
+import { PACS_FROM_COLUMN, fromColumn, journalField, niceName } from "./fiche";
 import {
   COMPANY_FIELDS,
   HOUSEHOLD_FIELDS,
   PERSON_FIELDS,
-  isoDate,
   sameText,
   upperName,
   type CompanyFieldKey,
@@ -65,11 +65,10 @@ export async function loadBailForComparution(bailId: string) {
         include: {
           persons: {
             orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
-            include: { documents: { where: SENT_DOCUMENTS, select: docSelect }, comparution: true },
+            include: { documents: { where: SENT_DOCUMENTS, select: docSelect } },
           },
           entreprise: { include: { documents: { where: SENT_DOCUMENTS, select: docSelect } } },
           documents: { where: { personId: null, entrepriseId: null, propertyId: null, bailId: null, ...SENT_DOCUMENTS }, select: docSelect },
-          comparutionFacts: true,
           comparutionAnalyses: { orderBy: { createdAt: "desc" }, take: 10 },
         },
       },
@@ -220,28 +219,98 @@ function readingStatus(party: LoadedParty, plan: ReadingPlan): ComparutionFoyer[
 }
 
 /* -------------------------------------------------------------------------- */
-/*                         Choix de la valeur retenue                         */
+/*                     Valeur de la fiche, origine et historique              */
 /* -------------------------------------------------------------------------- */
 
 const clean = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : typeof v === "boolean" ? String(v) : null);
 
+interface JournalEntry {
+  at: Date;
+  source: DataChangeSource;
+  actorName: string | null;
+  oldValue: string | null;
+  newValue: string | null;
+  documentId: string | null;
+}
+/** Journal du dossier, par champ : « personId|person.firstName » → modifications, de la plus ancienne à la plus récente. */
+export type JournalIndex = Map<string, JournalEntry[]>;
+
+export async function loadJournal(clientIds: string[]): Promise<JournalIndex> {
+  const rows = await prisma.clientDataChange.findMany({
+    where: { clientId: { in: clientIds } },
+    orderBy: { createdAt: "asc" },
+    select: { personId: true, entrepriseId: true, clientId: true, field: true, source: true, actorName: true, oldValue: true, newValue: true, documentId: true, createdAt: true },
+  });
+  const index: JournalIndex = new Map();
+  for (const row of rows) {
+    const key = `${row.personId ?? row.entrepriseId ?? row.clientId}|${row.field}`;
+    const list = index.get(key) ?? [];
+    list.push({ at: row.createdAt, source: row.source, actorName: row.actorName, oldValue: row.oldValue, newValue: row.newValue, documentId: row.documentId });
+    index.set(key, list);
+  }
+  return index;
+}
+
+const normalizeJournal = (field: string, value: string | null) =>
+  value && field === "client.pacsRegime" ? PACS_FROM_COLUMN[value] ?? value : value && /Date$/.test(field) ? value.slice(0, 10) : value;
+
 /**
- * Saisie du notaire, sinon la pièce ou le formulaire (selon ce qui fait foi pour ce champ), sinon la
- * valeur par défaut. Une lecture différente de la valeur retenue est signalée.
+ * Valeur de la fiche pour un champ de la comparution, avec son origine (dernière modification du journal),
+ * la valeur du client remplacée par la pièce, ce que la pièce indique si elle diffère, et l'historique.
  */
-function resolve(manual: unknown, ai: unknown, form: unknown, options: { docFirst: boolean; fallback?: string | null; exact?: boolean }): FieldValue {
-  const m = clean(manual);
-  const a = clean(ai);
-  const f = clean(form);
-  const ordered: Array<[ValueSource, string | null]> = options.docFirst ? [["AI", a], ["FORM", f]] : [["FORM", f], ["AI", a]];
-  const [source, value] = ordered.find(([, v]) => v) ?? [options.fallback ? "DEFAULT" : null, options.fallback ?? null];
-  const differs = (x: string | null) => !!a && !!x && (options.exact ? a !== x : !sameText(a, x));
-  if (m) return { value: m, source: "MANUAL", fallback: value, aiValue: differs(m) ? a : null };
-  return { value, source: source as ValueSource | null, aiValue: source !== "AI" && differs(value) ? a : null };
+function fieldValue(options: {
+  current: string | null;
+  fallback?: string | null;
+  ai: string | null;
+  entries: JournalEntry[] | undefined;
+  field: string;
+  docLabels: Map<string, string>;
+  exact?: boolean;
+}): FieldValue {
+  const entries = options.entries ?? [];
+  const last = entries[entries.length - 1];
+  const value = options.current ?? options.fallback ?? null;
+  const source: ValueSource | null = !options.current
+    ? options.fallback
+      ? "DEFAULT"
+      : null
+    : last?.source === DataChangeSource.AI
+      ? "AI"
+      : last?.source === DataChangeSource.NOTAIRE || last?.source === DataChangeSource.TEAM
+        ? "MANUAL"
+        : "FORM";
+  const differs = !!options.ai && !!value && (options.exact ? options.ai !== value : !sameText(options.ai, value));
+  const who = (entry: JournalEntry) => {
+    switch (entry.source) {
+      case DataChangeSource.AI:
+        return `Lu dans ${(entry.documentId && options.docLabels.get(entry.documentId)?.toLocaleLowerCase("fr-FR").replace(/ · .*$/, "")) || "la pièce"}`;
+      case DataChangeSource.CLIENT_FORM:
+        return "Écrit par le client";
+      case DataChangeSource.CLIENT_COMPLEMENT:
+        return "Écrit par le client, en réponse à une demande";
+      case DataChangeSource.NOTAIRE:
+        return `Modifié par ${entry.actorName ?? "le notaire"}`;
+      case DataChangeSource.TEAM:
+        return `Modifié par ${entry.actorName ?? "l'équipe"}`;
+      default:
+        return "Mis à jour automatiquement";
+    }
+  };
+  const previous = last?.source === DataChangeSource.AI ? normalizeJournal(options.field, last.oldValue) : null;
+  return {
+    value,
+    source,
+    aiValue: differs ? options.ai : null,
+    previous: previous && previous !== value ? previous : null,
+    history: entries
+      .slice(-6)
+      .reverse()
+      .map((entry) => ({ at: entry.at.toISOString(), who: who(entry), value: normalizeJournal(options.field, entry.newValue) })),
+  };
 }
 
 /** « Lyon », « Casablanca (Maroc) », « Tunis, Tunisie » → ville et pays. */
-function splitBirthPlace(raw: string | null | undefined): { city: string | null; country: string | null } {
+export function splitBirthPlace(raw: string | null | undefined): { city: string | null; country: string | null } {
   const value = raw?.trim();
   if (!value) return { city: null, country: null };
   const paren = value.match(/^(.+?)\s*\(([^)]+)\)\s*$/);
@@ -252,42 +321,118 @@ function splitBirthPlace(raw: string | null | undefined): { city: string | null;
   return { city: value, country: null };
 }
 
-const PERSON_DOC_FIRST: PersonFieldKey[] = ["civility", "firstNames", "birthName", "birthCity", "birthCountry"];
-const HOUSEHOLD_DOC_FIRST: HouseholdFieldKey[] = ["unionPlace", "unionDate", "contractDate", "contractNotary", "partnerName"];
-const COMPANY_DOC_FIRST: CompanyFieldKey[] = ["capital", "rcsCity"];
+/** Valeurs actuelles de la fiche d'une personne, au format de la comparution. */
+export function personCurrent(person: LoadedParty["persons"][number]): Record<PersonFieldKey, string | null> {
+  const split = person.birthCountry ? { city: person.birthPlace, country: person.birthCountry } : splitBirthPlace(person.birthPlace);
+  return {
+    civility: fromColumn(person.civility),
+    firstNames: fromColumn(person.firstName),
+    lastName: fromColumn(person.lastName),
+    birthName: fromColumn(person.birthName),
+    birthDate: fromColumn(person.birthDate),
+    birthCity: fromColumn(split.city),
+    birthCountry: fromColumn(split.country),
+    nationality: fromColumn(person.nationality),
+    profession: fromColumn(person.profession),
+    address: fromColumn(person.fullAddress),
+    familyStatus: fromColumn(person.familyStatus),
+    fiscalResident: fromColumn(person.fiscalResident),
+  };
+}
 
-const manualValues = (facts: { values: unknown } | null | undefined): Record<string, unknown> =>
-  facts && facts.values && typeof facts.values === "object" && !Array.isArray(facts.values) ? (facts.values as Record<string, unknown>) : {};
+/** Valeurs actuelles du foyer (le régime du mariage est celui de la personne principale). */
+export function householdCurrent(party: LoadedParty): Record<HouseholdFieldKey, string | null> {
+  const status = party.persons[0]?.familyStatus ?? null;
+  return {
+    unionPlace: fromColumn(party.unionPlace),
+    unionDate: fromColumn(party.unionDate),
+    regime: status === "PACS" ? (party.pacsRegime ? PACS_FROM_COLUMN[party.pacsRegime] : null) : fromColumn(party.persons[0]?.matrimonialRegime),
+    contractDate: fromColumn(party.marriageContractDate),
+    contractNotary: fromColumn(party.marriageContractNotary),
+    regimeModified: fromColumn(party.regimeModified),
+    partnerName: fromColumn(party.partnerName),
+    divorceCourt: fromColumn(party.divorceCourt),
+    divorceDate: fromColumn(party.divorceDate),
+  };
+}
 
-function foyerOf(party: LoadedParty, role: "OWNER" | "TENANT"): ComparutionFoyer {
+export function companyCurrent(e: NonNullable<LoadedParty["entreprise"]>): Record<CompanyFieldKey, string | null> {
+  const registration = e.registration?.replace(/\D/g, "") ?? "";
+  return {
+    legalName: fromColumn(e.legalName || e.name),
+    legalForm: fromColumn(e.legalFormLabel),
+    capital: fromColumn(e.capital),
+    address: fromColumn(e.fullAddress),
+    siren: fromColumn(e.siren || (registration.length >= 9 ? registration.slice(0, 9) : null)),
+    rcsCity: fromColumn(e.rcsCity),
+    representative: fromColumn(e.representativeName),
+    representativeRole: fromColumn(e.representativeRole),
+  };
+}
+
+/** Ce que la dernière lecture a trouvé pour une partie, au format de la comparution. */
+export function extractionValues(party: LoadedParty, extraction: ComparutionExtraction | null) {
+  const status = party.persons[0]?.familyStatus ?? null;
+  const union = extraction?.union ?? null;
+  const unionMatches = !!union && ((status === "MARIE" && union.kind === "MARIAGE") || (status === "PACS" && union.kind === "PACS"));
+  const ownNames = party.persons.map((p) => p.lastName ?? "");
+  const partner = unionMatches
+    ? union!.partyNames.find((n) => !ownNames.some((own) => own && n.toLocaleLowerCase("fr-FR").includes(own.toLocaleLowerCase("fr-FR")))) ?? null
+    : null;
+  const regime = unionMatches && union!.regime && (status === "PACS") === union!.regime.startsWith("PACS_") ? union!.regime : null;
+  const persons = new Map(
+    party.persons.map((person, index) => {
+      const ai = extraction?.persons.find((p) => p.personId === person.id) ?? extraction?.persons.find((p) => !p.personId && p.ref === `P${index + 1}`) ?? null;
+      const values: Partial<Record<PersonFieldKey, string | null>> = ai
+        ? {
+            civility: clean(ai.civility),
+            firstNames: ai.firstNames ? niceName(ai.firstNames) : null,
+            lastName: clean(ai.lastName),
+            birthName: clean(ai.birthName),
+            birthDate: clean(ai.birthDate),
+            birthCity: ai.birthCity ? niceName(ai.birthCity) : null,
+            birthCountry: ai.birthCountry ? niceName(ai.birthCountry) : null,
+            nationality: clean(ai.nationality),
+          }
+        : {};
+      return [person.id, values] as const;
+    }),
+  );
+  const household: Partial<Record<HouseholdFieldKey, string | null>> = unionMatches
+    ? {
+        unionPlace: clean(union!.place),
+        unionDate: clean(union!.date),
+        regime,
+        contractDate: status === "MARIE" ? clean(union!.contractDate) : null,
+        contractNotary: status === "MARIE" ? clean(union!.contractNotary) : null,
+        partnerName: party.persons.length === 1 ? partner : null,
+      }
+    : {};
+  const company: Partial<Record<CompanyFieldKey, string | null>> = extraction?.company
+    ? Object.fromEntries(COMPANY_FIELDS.map((key) => [key, clean(extraction.company[key])]))
+    : {};
+  return { persons, household, company };
+}
+
+function foyerOf(party: LoadedParty, role: "OWNER" | "TENANT", journal: JournalIndex): ComparutionFoyer {
   const plan = readingPlan(party);
   const reading = readingStatus(party, plan);
   const lastDone = party.comparutionAnalyses.find((a) => a.status === "SUCCEEDED");
-  const extraction = (lastDone?.extracted ?? null) as ComparutionExtraction | null;
-  const clientManual = manualValues(party.comparutionFacts);
+  const read = extractionValues(party, (lastDone?.extracted ?? null) as ComparutionExtraction | null);
+  const docLabels = new Map(plan.pieces.map((p) => [p.id, p.label]));
 
   if (party.type === ClientType.PERSONNE_MORALE && party.entreprise) {
     const e = party.entreprise;
-    const ai = extraction?.company ?? null;
-    const registration = e.registration?.replace(/\D/g, "") ?? "";
-    const form: Record<CompanyFieldKey, string | null> = {
-      legalName: e.legalName || e.name,
-      legalForm: e.legalFormLabel,
-      capital: null,
-      address: e.fullAddress,
-      siren: e.siren || (registration.length >= 9 ? registration.slice(0, 9) : null),
-      rcsCity: null,
-      representative: e.representativeName,
-      representativeRole: e.representativeRole,
-    };
+    const current = companyCurrent(e);
     const company = Object.fromEntries(
-      COMPANY_FIELDS.map((key) => [
-        key,
-        resolve(clientManual[key], ai?.[key], form[key], { docFirst: COMPANY_DOC_FIRST.includes(key), exact: key === "siren" }),
-      ]),
+      COMPANY_FIELDS.map((key) => {
+        const field = journalField("company", key);
+        return [key, fieldValue({ current: current[key], ai: read.company[key] ?? null, entries: journal.get(`${e.id}|${field}`), field, docLabels, exact: key === "siren" })];
+      }),
     ) as Record<CompanyFieldKey, FieldValue>;
     return {
       clientId: party.id,
+      entrepriseId: e.id,
       role,
       kind: "COMPANY",
       name: e.legalName || e.name || "Société",
@@ -302,70 +447,44 @@ function foyerOf(party: LoadedParty, role: "OWNER" | "TENANT"): ComparutionFoyer
   }
 
   const persons = party.persons.map((person, index) => {
-    const ref = `P${index + 1}`;
-    const ai = extraction?.persons.find((p) => p.personId === person.id) ?? extraction?.persons.find((p) => !p.personId && p.ref === ref) ?? null;
-    const manual = manualValues(person.comparution);
-    const birth = splitBirthPlace(person.birthPlace);
-    const form: Record<PersonFieldKey, string | null> = {
-      civility: null,
-      firstNames: person.firstName,
-      lastName: person.lastName,
-      birthName: null,
-      birthDate: isoDate(person.birthDate),
-      birthCity: birth.city,
-      birthCountry: birth.country,
-      nationality: person.nationality,
-      profession: person.profession,
-      address: person.fullAddress,
-      familyStatus: person.familyStatus,
-      fiscalResident: null,
-    };
+    const current = personCurrent(person);
+    const ai = read.persons.get(person.id) ?? {};
     const fields = Object.fromEntries(
-      PERSON_FIELDS.map((key) => [
-        key,
-        resolve(manual[key], ai?.[key as keyof typeof ai], form[key], {
-          docFirst: PERSON_DOC_FIRST.includes(key),
-          fallback: key === "fiscalResident" ? "true" : null,
-          exact: key === "birthDate",
-        }),
-      ]),
+      PERSON_FIELDS.map((key) => {
+        const field = journalField("person", key);
+        return [
+          key,
+          fieldValue({
+            current: current[key],
+            fallback: key === "fiscalResident" ? "true" : null,
+            ai: ai[key] ?? null,
+            entries: journal.get(`${person.id}|${field}`),
+            field,
+            docLabels,
+            exact: key === "birthDate" || key === "civility",
+          }),
+        ];
+      }),
     ) as Record<PersonFieldKey, FieldValue>;
-    // Prénoms : le formulaire n'a souvent que le prénom usuel, la pièce les donne tous.
-    if (fields.firstNames.source === "AI" && fields.firstNames.value && person.firstName && sameText(fields.firstNames.value, person.firstName)) {
-      fields.firstNames.aiValue = null;
-    }
     return { id: person.id, name: fullName(person) || `Personne ${index + 1}`, fields };
   });
 
-  // Foyer : mariage ou PACS de la personne principale.
-  const status = persons[0]?.fields.familyStatus.value ?? null;
-  const union = extraction?.union ?? null;
-  const unionMatches = !!union && ((status === "MARIE" && union.kind === "MARIAGE") || (status === "PACS" && union.kind === "PACS"));
-  const ownNames = party.persons.map((p) => p.lastName ?? "");
-  const partner = unionMatches
-    ? union!.partyNames.find((n) => !ownNames.some((own) => own && n.toLocaleLowerCase("fr-FR").includes(own.toLocaleLowerCase("fr-FR")))) ?? null
-    : null;
-  const primary = party.persons[0];
-  const formRegime = status === "MARIE" ? primary?.matrimonialRegime ?? null : null;
-  const aiRegime = unionMatches && union!.regime && (status === "PACS") === union!.regime.startsWith("PACS_") ? union!.regime : null;
+  const status = party.persons[0]?.familyStatus ?? null;
+  const current = householdCurrent(party);
+  const primaryId = party.persons[0]?.id ?? null;
   const household = Object.fromEntries(
     HOUSEHOLD_FIELDS.map((key) => {
-      const ai: Record<HouseholdFieldKey, unknown> = {
-        unionPlace: unionMatches ? union!.place : null,
-        unionDate: unionMatches ? union!.date : null,
-        regime: aiRegime,
-        contractDate: unionMatches && status === "MARIE" ? union!.contractDate : null,
-        contractNotary: unionMatches && status === "MARIE" ? union!.contractNotary : null,
-        regimeModified: null,
-        partnerName: party.persons.length === 1 ? partner : null,
-        divorceCourt: null,
-        divorceDate: null,
-      };
+      const field = journalField("household", key, status === "PACS");
+      const owner = key === "regime" && status !== "PACS" ? primaryId : party.id;
       return [
         key,
-        resolve(clientManual[key], ai[key], key === "regime" ? formRegime : null, {
-          docFirst: HOUSEHOLD_DOC_FIRST.includes(key),
+        fieldValue({
+          current: current[key],
           fallback: key === "regimeModified" ? "false" : key === "regime" && status === "PACS" ? "PACS_SEPARATION" : null,
+          ai: read.household[key] ?? null,
+          entries: journal.get(`${owner}|${field}`),
+          field,
+          docLabels,
           exact: key === "unionDate" || key === "contractDate" || key === "regime",
         }),
       ];
@@ -374,6 +493,7 @@ function foyerOf(party: LoadedParty, role: "OWNER" | "TENANT"): ComparutionFoyer
 
   return {
     clientId: party.id,
+    entrepriseId: null,
     role,
     kind: "PERSONS",
     name: persons.map((p) => p.name).join(" et ") || (role === "OWNER" ? "Propriétaire" : "Locataire"),
@@ -407,9 +527,10 @@ function wordFileName(foyers: ComparutionFoyer[], address: string): string {
 export async function loadComparutionState(assignmentId: string, bailId: string): Promise<ComparutionState | null> {
   const bail = await loadBailForComparution(bailId);
   if (!bail) return null;
+  const journal = await loadJournal(bail.parties.map((p) => p.id));
   const ordered = [
-    ...bail.parties.filter((p) => p.profilType === ProfilType.PROPRIETAIRE).map((p) => foyerOf(p, "OWNER")),
-    ...bail.parties.filter((p) => p.profilType === ProfilType.LOCATAIRE).map((p) => foyerOf(p, "TENANT")),
+    ...bail.parties.filter((p) => p.profilType === ProfilType.PROPRIETAIRE).map((p) => foyerOf(p, "OWNER", journal)),
+    ...bail.parties.filter((p) => p.profilType === ProfilType.LOCATAIRE).map((p) => foyerOf(p, "TENANT", journal)),
   ];
   const address = bail.property?.fullAddress || "Dossier";
   return {
