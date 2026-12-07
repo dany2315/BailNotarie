@@ -3,6 +3,7 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 import { LpFamilySwitch } from "./lp-bail-types";
+import { PROCURATION_FEE, computeBailNotaryCost } from "@/components/leases/bail-cost-estimate";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -31,6 +32,8 @@ import { WithDossierCta } from "./lp-user-menu";
    ========================================================================= */
 
 const BASE_DOSSIER_FEE = 39.9;
+/** Un bail compte au moins un bailleur et un locataire. */
+const MIN_PEOPLE = 2;
 
 const INCLUDED = [
   "Constitution du dossier 100% en ligne",
@@ -71,9 +74,10 @@ export function LpPricing({ familyToggle = false }: { familyToggle?: boolean } =
   // Bail commercial : les frais notariés dépendent du bail (loyer annuel, durée…) ; le notaire assigné les communique.
   const commercialMode = familyToggle && family === "COMMERCIAL";
 
-  // Règle annoncée par les études : environ la moitié d'un loyer mensuel hors
-  // charges. Arrondi à la dizaine pour ne pas donner un faux air de devis.
-  const notaryFee = Math.round(rent / 2 / 10) * 10;
+  // Estimation commune à tout le site (moitié du loyer + frais notariés + procurations),
+  // ici pour le minimum de 2 personnes au bail : un bailleur et un locataire.
+  // Arrondi à la dizaine pour ne pas donner un faux air de devis.
+  const notaryFee = Math.round(computeBailNotaryCost(rent, MIN_PEOPLE) / 10) * 10;
   const total = notaryFee + DOSSIER_FEE;
   const fill = ((rent - 400) / (2500 - 400)) * 100;
 
@@ -183,7 +187,7 @@ export function LpPricing({ familyToggle = false }: { familyToggle?: boolean } =
                       ) : (
                         <div className="shrink-0 text-right">
                           <div className="whitespace-nowrap text-[17px] font-bold">≈ {euro(notaryFee)} €</div>
-                          <div className="text-[11px] text-blue-100/50">½ loyer HC</div>
+                          <div className="text-[11px] text-blue-100/50">estimation</div>
                         </div>
                       )}
                     </div>
@@ -216,7 +220,7 @@ export function LpPricing({ familyToggle = false }: { familyToggle?: boolean } =
                     <p>
                       {commercialMode
                         ? "Les frais notariés d'un bail commercial dépendent de ses conditions (loyer annuel, durée…) : le notaire assigné à votre dossier vous les communique avant la signature."
-                        : "Estimation indicative. Les frais notariés sont fixés par décret et calculés par l'étude selon votre situation ; une procuration authentique à distance peut s'ajouter (~40 €)."}
+                        : `Estimation indicative. Les frais notariés sont fixés par décret et calculés par l'étude selon votre situation ; procurations comprises pour 2 personnes ; ${PROCURATION_FEE} € par personne en plus.`}
                     </p>
                   </div>
 

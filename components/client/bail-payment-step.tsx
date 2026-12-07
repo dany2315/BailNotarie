@@ -312,7 +312,7 @@ export function BailPaymentStep({
                   Honoraires du notaire
                 </p>
                 <p className="text-[11px] text-gray-500 mt-1 leading-relaxed">
-                  <span className="font-semibold">*</span> {BAIL_COST_FORMULA_HINT} · estimation indicative
+                  <span className="font-semibold">*</span> {BAIL_COST_FORMULA_HINT}
                 </p>
               </div>
               <div className="text-right shrink-0">

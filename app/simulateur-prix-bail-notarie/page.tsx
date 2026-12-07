@@ -5,7 +5,7 @@ import { BreadcrumbSchema } from "@/components/seo/breadcrumb-schema";
 
 const pageTitle = "Simulateur prix bail notarié : coût et tarif estimés";
 const pageDescription =
-  "Estimez le prix d'un bail notarié d'habitation selon le loyer hors charges, les procurations et la TVA. Simulation claire du coût TTC avant de constituer votre dossier.";
+  "Estimez le prix d'un bail notarié d'habitation selon le loyer hors charges et le nombre de personnes au bail, procurations comprises. Estimation immédiate avant de constituer votre dossier.";
 const pageUrl = "https://www.bailnotarie.fr/simulateur-prix-bail-notarie";
 
 export const metadata: Metadata = {
