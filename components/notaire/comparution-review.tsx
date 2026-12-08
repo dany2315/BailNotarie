@@ -9,9 +9,9 @@ import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { StepRail } from "@/components/admin/fiche/piece-sheet";
 import { cn } from "@/lib/utils";
-import { copyToClipboard } from "@/lib/utils/copy";
+import { copyRich } from "@/lib/utils/copy";
 import { getComparution, saveComparutionField, startComparutionReading } from "@/lib/actions/comparution";
-import { buildComparution, comparutionText, type ComparutionDocument, type Line, type Run } from "@/lib/comparution/render";
+import { buildComparution, comparutionHtml, comparutionText, type ComparutionDocument, type Line, type Run } from "@/lib/comparution/render";
 import {
   FAMILY_STATUS_OPTIONS,
   FIELD_LABELS,
@@ -325,7 +325,7 @@ function ActeRun({
   onEdit?: (ref: FieldRef) => void;
 }) {
   if (!run.ref || !foyer || !onEdit || run.ref.clientId !== foyer.clientId) {
-    return "text" in run ? <>{run.text}</> : <span className="rounded bg-amber-100 px-1 font-sans text-[0.8em] font-medium text-amber-900">{run.blank}</span>;
+    return "text" in run ? run.bold ? <b>{run.text}</b> : <>{run.text}</> : <span className="rounded bg-amber-100 px-1 font-sans text-[0.8em] font-medium text-amber-900">{run.blank}</span>;
   }
   const ref = run.ref;
   if ("blank" in run) {
@@ -364,6 +364,7 @@ function ActeRun({
         focused && read && "bg-emerald-50 decoration-emerald-600/60",
         focused && changed && "bg-amber-100 decoration-amber-600/70",
         active && "bg-primary/10 ring-1 ring-primary/40",
+        run.bold && "font-bold",
       )}
     >
       {run.text}
@@ -372,7 +373,7 @@ function ActeRun({
 }
 
 function Paper({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div className={cn("font-serif text-[14.5px] leading-[1.75] text-slate-900", className)}>{children}</div>;
+  return <div className={cn("font-[Arial,Helvetica,sans-serif] text-[14px] leading-[1.75] text-slate-900", className)}>{children}</div>;
 }
 
 export type ActeFocus = { scope: "person"; personId: string } | { scope: "household" } | { scope: "company" };
@@ -614,6 +615,8 @@ export function ComparutionPreview({ onBlank }: { onBlank?: (ref: FieldRef) => v
               {line.runs.map((run, i) =>
                 "blank" in run ? (
                   <ActeRun key={i} run={run} foyer={run.ref ? foyers.get(run.ref.clientId) ?? null : null} focused active={false} onEdit={onBlank} />
+                ) : run.bold ? (
+                  <b key={i}>{run.text}</b>
                 ) : (
                   <React.Fragment key={i}>{run.text}</React.Fragment>
                 ),
@@ -647,7 +650,7 @@ export function ComparutionEndPanel({ pieces, legal, editing, onEdit }: { pieces
 
   const copyText = async () => {
     if (!doc) return;
-    const ok = await copyToClipboard(comparutionText(doc));
+    const ok = await copyRich(comparutionHtml(doc), comparutionText(doc));
     if (ok) toast.success("Comparution copiée", { duration: 1800 });
     else toast.error("Copie impossible");
   };

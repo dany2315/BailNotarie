@@ -1,5 +1,6 @@
 // Côté serveur : la comparution en document Word (.docx), sans dépendance de plus (fflate pour le zip).
-// Times New Roman 12, texte justifié, les blancs surlignés en jaune pour être repérés dans Word.
+// Mise en page des modèles de l'étude : Arial 11, justifié, un paragraphe par phrase avec l'espacement « Auto »
+// de Word, le nom en gras, marges de 2 cm ; les blancs surlignés en jaune pour être repérés dans Word.
 
 import { strToU8, zipSync } from "fflate";
 import type { ComparutionDocument, Line } from "./render";
@@ -15,9 +16,12 @@ function runXml(text: string, options: { bold?: boolean; highlight?: boolean }) 
 function paragraphXml(line: Line) {
   const align = line.align === "right" ? "right" : "both";
   const runs = line.runs
-    .map((run) => ("text" in run ? runXml(run.text, { bold: line.bold }) : runXml(`[${run.blank}]`, { bold: line.bold, highlight: true })))
+    .map((run) => {
+      const bold = line.bold || run.bold;
+      return "text" in run ? runXml(run.text, { bold }) : runXml(`[${run.blank}]`, { bold, highlight: true });
+    })
     .join("");
-  return `<w:p><w:pPr><w:jc w:val="${align}"/></w:pPr>${runs}</w:p>`;
+  return `<w:p><w:pPr><w:spacing w:before="100" w:beforeAutospacing="1" w:after="100" w:afterAutospacing="1"/><w:jc w:val="${align}"/></w:pPr>${runs}</w:p>`;
 }
 
 const CONTENT_TYPES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -30,7 +34,7 @@ const DOCUMENT_RELS = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`;
 
 const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="24"/><w:szCs w:val="24"/><w:lang w:val="fr-FR"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style></w:styles>`;
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="Times New Roman" w:cs="Arial"/><w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="fr-FR"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/><w:pPr><w:jc w:val="both"/></w:pPr></w:style></w:styles>`;
 
 function coreXml(title: string) {
   const now = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
@@ -38,11 +42,11 @@ function coreXml(title: string) {
 <cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${escapeXml(title)}</dc:title><dc:creator>BailNotarie</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${now}</dcterms:modified></cp:coreProperties>`;
 }
 
-/** Le fichier .docx (A4, marges de 2,5 cm). */
+/** Le fichier .docx (A4, marges de 2 cm comme le modèle de l'étude). */
 export function comparutionDocx(doc: ComparutionDocument, title: string): Uint8Array {
   const body = doc.lines.map(paragraphXml).join("");
   const document = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1418" w:right="1418" w:bottom="1418" w:left="1418" w:header="709" w:footer="709" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="720" w:footer="1418" w:gutter="0"/></w:sectPr></w:body></w:document>`;
   return zipSync(
     {
       "[Content_Types].xml": strToU8(CONTENT_TYPES),

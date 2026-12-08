@@ -1,5 +1,5 @@
 // Rédaction de la comparution à partir des valeurs retenues : modèles fournis par l'étude (célibataire,
-// mariés, pacsés) et formules usuelles pour les autres cas (marié seul, divorcé, veuf, société).
+// mariés, pacsés, veuf, divorcé) et formules usuelles pour les autres cas (marié seul, société).
 // Fonction pure, partagée par l'aperçu de l'écran, le texte copié et le Word.
 
 import {
@@ -18,7 +18,8 @@ import {
 } from "./model";
 
 /** Texte de l'acte ; une valeur tirée de la fiche garde son champ (cliquable dans le parcours du notaire). */
-export type Run = { text: string; ref?: FieldRef } | { blank: string; ref?: FieldRef };
+/** `bold` : le nom de famille, en gras comme dans les modèles de l'étude. */
+export type Run = { text: string; ref?: FieldRef; bold?: boolean } | { blank: string; ref?: FieldRef; bold?: boolean };
 
 export interface Line {
   runs: Run[];
@@ -96,7 +97,7 @@ function helpers(foyer: ComparutionFoyer) {
       t(" "),
       p(person, "firstNames"),
       t(" "),
-      p(person, "lastName", upperName),
+      { ...p(person, "lastName", upperName), bold: true },
     ];
     return runs;
   };
@@ -184,14 +185,14 @@ function writePerson(w: Writer, foyer: ComparutionFoyer, person: ComparutionPers
         partner("ex-conjoint"),
         t(" suivant jugement rendu par "),
         x.h("divorceCourt", (v) => v, "tribunal"),
-        t(" le "),
+        t(" en date du "),
         x.h("divorceDate", (v) => longDate(v) ?? v, "date du jugement"),
-        t(`, et non ${g(c, "remarié", "remariée")}.`),
+        t("."),
       ]);
       w.line([notPacsed]);
       break;
     case "VEUF":
-      w.line([t(`${g(c, "Veuf", "Veuve", "Veuf / veuve")} de `), partner("conjoint décédé"), t(` et non ${g(c, "remarié", "remariée")}.`)]);
+      w.line([t(`${g(c, "Veuf", "Veuve", "Veuf / veuve")} de `), partner("conjoint décédé"), t(".")]);
       w.line([notPacsed]);
       break;
     default:
@@ -377,4 +378,25 @@ export function buildComparution(state: Pick<ComparutionState, "foyers" | "comme
 /** Texte brut (copier-coller dans le logiciel de l'étude) : les blancs restent visibles entre crochets. */
 export function comparutionText(doc: ComparutionDocument): string {
   return doc.lines.map((line) => line.runs.map((run) => ("text" in run ? run.text : `[${run.blank}]`)).join("")).join("\n");
+}
+
+const escapeHtml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/**
+ * HTML copié avec le texte, pour que le collage dans Word garde la mise en page des modèles de l'étude :
+ * Arial 11, justifié, un paragraphe par phrase avec l'espacement « Auto » de Word, le nom en gras, les
+ * blancs surlignés en jaune.
+ */
+export function comparutionHtml(doc: ComparutionDocument): string {
+  const paragraph = (line: Line) => {
+    const align = line.align === "right" ? "right" : "justify";
+    const runs = line.runs
+      .map((run) => {
+        const text = "text" in run ? escapeHtml(run.text) : `<span style="background:yellow;mso-highlight:yellow">[${escapeHtml(run.blank)}]</span>`;
+        return run.bold || line.bold ? `<b>${text}</b>` : text;
+      })
+      .join("");
+    return `<p style="margin:0;mso-margin-top-alt:auto;mso-margin-bottom-alt:auto;text-align:${align};font-family:Arial,sans-serif;font-size:11pt">${runs || "&nbsp;"}</p>`;
+  };
+  return `<html><head><meta charset="utf-8"></head><body>${doc.lines.map(paragraph).join("")}</body></html>`;
 }
