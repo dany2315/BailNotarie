@@ -49,6 +49,11 @@ export function actAddress(raw: string): string {
   return `${upperName(city.trim())} (${postalCode}), ${street.trim().replace(/,$/, "")}`;
 }
 
+/** Lieu d'enregistrement du PACS : « à la mairie de Lyon » ou la formule déjà complète. */
+function pacsPlace(raw: string): string {
+  return /^(à|a|au|aux|auprès|aupres|par|en|devant)\b/i.test(raw.trim()) ? raw.trim() : `à la mairie de ${raw.trim()}`;
+}
+
 class Writer {
   lines: Line[] = [];
   constructor(private foyer: ComparutionFoyer | null) {}
@@ -146,12 +151,26 @@ function marriageRegime(foyer: ComparutionFoyer): Run[] {
   return runs;
 }
 
-function regimeUnchanged(foyer: ComparutionFoyer): Run[] {
+function regimeUnchanged(foyer: ComparutionFoyer, pacs: boolean): Run[] {
   const { hv, hBlank } = helpers(foyer);
   if (hv("regimeModified") === "true") {
-    return [t("Ce régime matrimonial a fait l'objet d'une modification : "), hBlank("regimeModified", "modification à préciser"), t(".")];
+    return pacs
+      ? [t("Contrat modifié depuis lors : "), hBlank("regimeModified", "modification à préciser"), t(".")]
+      : [t("Ce régime matrimonial a fait l'objet d'une modification : "), hBlank("regimeModified", "modification à préciser"), t(".")];
   }
-  return [t("Ce régime matrimonial n'a pas fait l'objet de modification.")];
+  return [t(pacs ? "Contrat non modifié depuis lors." : "Ce régime matrimonial n'a pas fait l'objet de modification.")];
+}
+
+/** « sous le régime de la séparation des patrimoines, le …, enregistré à la mairie de … ». */
+function pacsClause(foyer: ComparutionFoyer): Run[] {
+  const { hv, h, hBlank } = helpers(foyer);
+  const regime = hv("regime") ?? "PACS_SEPARATION";
+  return [
+    t(`sous le régime de ${REGIME_PHRASES[regime] ?? REGIME_PHRASES.PACS_SEPARATION}, le `),
+    h("unionDate", (v) => longDate(v) ?? v, "date du PACS"),
+    t(", enregistré "),
+    hv("unionPlace") ? t(pacsPlace(hv("unionPlace")!)) : hBlank("unionPlace", "lieu d'enregistrement"),
+  ];
 }
 
 /** Une personne seule (célibataire, marié sans son conjoint à l'acte, pacsé seul, divorcé, veuf). */
@@ -182,11 +201,12 @@ function writePerson(w: Writer, foyer: ComparutionFoyer, person: ComparutionPers
         ...marriageRegime(foyer),
         t("."),
       ]);
-      w.line(regimeUnchanged(foyer));
+      w.line(regimeUnchanged(foyer, false));
       break;
     case "PACS":
-      // Modèle « Pacsés » de l'étude : le partenaire pacsé comparaît comme célibataire, sans clause de PACS.
       w.line([t("Célibataire.")]);
+      w.line([t(`${g(c, "Lié", "Liée")} par un pacte civil de solidarité avec `), partner("partenaire"), t(" "), ...pacsClause(foyer), t(".")]);
+      w.line(regimeUnchanged(foyer, true));
       break;
     case "DIVORCE":
       w.line([
@@ -237,7 +257,7 @@ function writeMarried(w: Writer, foyer: ComparutionFoyer, a: ComparutionPerson, 
     ...marriageRegime(foyer),
     t("."),
   ]);
-  w.line(regimeUnchanged(foyer));
+  w.line(regimeUnchanged(foyer, false));
   for (const [me, other] of [
     [a, b],
     [b, a],
@@ -256,7 +276,7 @@ function writeMarried(w: Writer, foyer: ComparutionFoyer, a: ComparutionPerson, 
   }
 }
 
-/** Partenaires comparaissant ensemble : modèle « Pacsés » de l'étude, chacun célibataire, sans clause de PACS. */
+/** Partenaires comparaissant ensemble : modèle « Pacsés » de l'étude (sans « non lié par un PACS »). */
 function writePacsed(w: Writer, foyer: ComparutionFoyer, a: ComparutionPerson, b: ComparutionPerson) {
   const x = helpers(foyer);
   for (const [index, person] of [a, b].entries()) {
@@ -266,8 +286,10 @@ function writePacsed(w: Writer, foyer: ComparutionFoyer, a: ComparutionPerson, b
     w.line([t("Célibataire.")]);
     w.line([t("De nationalité "), x.nationality(person), t(".")]);
     w.line([x.fiscal(person)]);
-    if (index === 0) w.gap();
+    w.gap();
   }
+  w.line([t("Ayant conclu entre eux un pacte civil de solidarité "), ...pacsClause(foyer), t(".")]);
+  w.line(regimeUnchanged(foyer, true));
 }
 
 function writeCompany(w: Writer, foyer: ComparutionFoyer) {
