@@ -51,7 +51,7 @@ export function actAddress(raw: string): string {
 
 /** Lieu d'enregistrement du PACS : « à la mairie de Lyon » ou la formule déjà complète. */
 function pacsPlace(raw: string): string {
-  return /^(à|a|au|aux|auprès|aupres|par|en|devant)\b/i.test(raw.trim()) ? raw.trim() : `à la mairie de ${raw.trim()}`;
+  return /^(à|a|au|aux|auprès|aupres|par|en|devant)(?=\s|$)/i.test(raw.trim()) ? raw.trim() : `à la mairie de ${raw.trim()}`;
 }
 
 class Writer {
@@ -93,7 +93,7 @@ function helpers(foyer: ComparutionFoyer) {
   };
   const civ = (person: ComparutionPerson) => pv(person, "civility");
 
-  /** « Monsieur Jean Pierre DUPONT », « Madame Claire DUPONT, née MARTIN ». */
+  /** « Monsieur Jean Pierre DUPONT » : (Prénoms) (Nom) du modèle. */
   const name = (person: ComparutionPerson): Run[] => {
     const c = civ(person);
     const runs: Run[] = [
@@ -103,10 +103,6 @@ function helpers(foyer: ComparutionFoyer) {
       t(" "),
       p(person, "lastName", upperName),
     ];
-    const birthName = pv(person, "birthName");
-    const lastName = pv(person, "lastName");
-    if (birthName && !sameText(birthName, lastName))
-      runs.push(t(`, ${g(c, "né", "née")} `), { text: upperName(birthName), ref: { clientId: foyer.clientId, personId: person.id, scope: "person", key: "birthName" } });
     return runs;
   };
 
@@ -135,19 +131,13 @@ function helpers(foyer: ComparutionFoyer) {
   return { pv, hv, p, h, hBlank, civ, name, shortRef, birth, nationality, resident, fiscal };
 }
 
-/** « sous le régime de la séparation de biens aux termes du contrat de mariage reçu par …, le … ». */
+/** Modèle « Mariés » de l'étude : « sous le régime de …, le … » (date du contrat quand il y en a un). */
 function marriageRegime(foyer: ComparutionFoyer): Run[] {
   const { hv, h, hBlank } = helpers(foyer);
   const regime = hv("regime");
   if (!regime || !REGIME_PHRASES[regime]) return [t("sous le régime de "), hBlank("regime", "régime matrimonial")];
   const runs: Run[] = [t(`sous le régime de ${REGIME_PHRASES[regime]}`)];
-  if (regime === "COMMUNAUTE_REDUITE" && !hv("contractDate")) {
-    runs.push(t(" à défaut de contrat de mariage préalable"));
-  } else if (needsContract(regime) || hv("contractDate")) {
-    // Notaire du contrat pas encore connu : le blanc reste dans la phrase, à compléter.
-    runs.push(t(" aux termes du contrat de mariage reçu par "), h("contractNotary", (v) => v, "notaire du contrat"), t(", le "));
-    runs.push(h("contractDate", (v) => longDate(v) ?? v));
-  }
+  if (needsContract(regime) || hv("contractDate")) runs.push(t(", le "), h("contractDate", (v) => longDate(v) ?? v, "date du contrat"));
   return runs;
 }
 
