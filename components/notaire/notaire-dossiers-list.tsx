@@ -4,12 +4,8 @@ import * as React from "react";
 import Link, { useLinkStatus } from "next/link";
 import { ArrowDownUp, ChevronRight, FileText, Loader2, Search, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import {
-  DOSSIER_FILTER_TABS,
-  DOSSIER_TAB_STATUSES,
-  getBailStatusColor,
-  type DossierFilterTab,
-} from "@/lib/utils/bails-labels";
+import { DOSSIER_FILTER_TABS, getBailStatusColor, type DossierFilterTab } from "@/lib/utils/bails-labels";
+import { DOSSIERS_TAB_COOKIE, dossierHref, dossierStep, tabOf, type DossierStepKey } from "@/lib/notaire/dossier-links";
 import type { DossierListItem } from "@/lib/notaire/dossier-list";
 import { cn } from "@/lib/utils";
 
@@ -32,30 +28,39 @@ export const STATUS_DOT: Record<string, string> = {
 const plain = (text: string | null | undefined) =>
   (text ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
-export const tabOf = (status: string): DossierFilterTab =>
-  (Object.keys(DOSSIER_TAB_STATUSES) as DossierFilterTab[]).find((tab) => DOSSIER_TAB_STATUSES[tab].includes(status)) ??
-  "en_cours";
-
 const dayFr = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Paris" }) : "—";
 
-export const dossierHref = (id: string) => `/notaire/dossiers/${id}`;
-
 /**
  * Tous les dossiers confiés au notaire : filtre par statut, recherche (nom ou adresse, tous statuts) et tri
- * par date d'attribution. Le filtre est gardé dans l'adresse (?statut=…) pour revenir au même endroit.
+ * par date d'attribution. Le filtre est gardé dans l'adresse (?statut=…) et retenu pour la visite suivante :
+ * le retour « Dossiers » d'un dossier ramène au même filtre. Depuis le tableau de bord, une étape (?etape=…)
+ * resserre la liste sur un seul statut, jusqu'à ce qu'on la retire.
  */
-export function NotaireDossiersList({ list, initialTab }: { list: DossierListItem[]; initialTab: DossierFilterTab }) {
+export function NotaireDossiersList({
+  list,
+  initialTab,
+  initialStep = null,
+}: {
+  list: DossierListItem[];
+  initialTab: DossierFilterTab;
+  initialStep?: DossierStepKey | null;
+}) {
   const [tab, setTab] = React.useState<DossierFilterTab>(initialTab);
+  const [stepKey, setStepKey] = React.useState<DossierStepKey | null>(initialStep);
   const [search, setSearch] = React.useState("");
   const [newestFirst, setNewestFirst] = React.useState(true);
+  const step = dossierStep(stepKey);
 
   const pickTab = (value: DossierFilterTab) => {
     setTab(value);
+    setStepKey(null);
     setSearch("");
     const url = new URL(window.location.href);
     url.searchParams.set("statut", value);
+    url.searchParams.delete("etape");
     window.history.replaceState(null, "", url);
+    document.cookie = `${DOSSIERS_TAB_COOKIE}=${value}; path=/notaire; max-age=${60 * 60 * 24 * 180}; samesite=lax`;
   };
 
   const counts = Object.fromEntries(
@@ -63,7 +68,13 @@ export function NotaireDossiersList({ list, initialTab }: { list: DossierListIte
   ) as Record<DossierFilterTab, number>;
   const query = plain(search.trim());
   const shown = list
-    .filter((d) => (query ? [d.owner, d.tenant, d.address].some((text) => plain(text).includes(query)) : tabOf(d.status) === tab))
+    .filter((d) =>
+      query
+        ? [d.owner, d.tenant, d.address].some((text) => plain(text).includes(query))
+        : step
+          ? (step.statuses as readonly string[]).includes(d.status)
+          : tabOf(d.status) === tab,
+    )
     .sort((a, b) => {
       const diff = (Date.parse(b.assignedAt ?? "") || 0) - (Date.parse(a.assignedAt ?? "") || 0);
       return newestFirst ? diff : -diff;
@@ -75,7 +86,7 @@ export function NotaireDossiersList({ list, initialTab }: { list: DossierListIte
         {/* Filtre de la liste : de simples boutons à bascule. */}
         <div role="group" aria-label="Filtrer les dossiers par statut" className="grid grid-cols-3 gap-1 rounded-lg border bg-background p-1 sm:w-auto">
           {DOSSIER_FILTER_TABS.map((t) => {
-            const on = !query && tab === t.value;
+            const on = !query && !step && tab === t.value;
             return (
               <button
                 key={t.value}
@@ -133,10 +144,29 @@ export function NotaireDossiersList({ list, initialTab }: { list: DossierListIte
         </div>
       </div>
 
-      {query && (
+      {query ? (
         <p aria-live="polite" className="px-1 text-[13px] text-muted-foreground">
           {shown.length} résultat{shown.length > 1 ? "s" : ""} dans tous les statuts
         </p>
+      ) : (
+        step && (
+          <div className="flex flex-wrap items-center gap-2 px-1 text-[13px] text-muted-foreground">
+            <span aria-live="polite">
+              {shown.length} dossier{shown.length > 1 ? "s" : ""} à l&apos;étape
+            </span>
+            <span className="inline-flex h-8 items-center gap-1 rounded-full border bg-background pl-3 pr-1 font-medium text-foreground">
+              {step.label}
+              <button
+                type="button"
+                onClick={() => pickTab(tab)}
+                aria-label={`Retirer le filtre « ${step.label} »`}
+                className="flex size-6 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <X className="size-3.5" />
+              </button>
+            </span>
+          </div>
+        )
       )}
 
       <section aria-label="Dossiers" className="overflow-hidden rounded-xl border bg-card">
@@ -151,7 +181,7 @@ export function NotaireDossiersList({ list, initialTab }: { list: DossierListIte
           <Empty title="Aucun dossier pour le moment" text="Les dossiers qui vous sont confiés apparaîtront ici." />
         ) : shown.length === 0 ? (
           <Empty
-            title={query ? "Aucun résultat" : "Aucun dossier dans ce statut"}
+            title={query ? "Aucun résultat" : step ? "Aucun dossier à cette étape" : "Aucun dossier dans ce statut"}
             text={query ? "Essayez un autre nom, ou une partie de l'adresse." : "Choisissez un autre statut, ou cherchez un nom."}
           />
         ) : (

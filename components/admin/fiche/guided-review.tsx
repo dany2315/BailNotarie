@@ -13,6 +13,7 @@ import { REASON_LABELS, type ComplementReasonValue } from "@/lib/utils/complemen
 import { cn } from "@/lib/utils";
 import { RemindRequestButton, Since } from "./fiche-context";
 import { PieceSheet, StepRail } from "./piece-sheet";
+import { stepKeys } from "@/lib/utils/step-keys";
 import type { PieceInfo } from "./piece-cards";
 import type { PieceGroup } from "./pieces-section";
 
@@ -393,7 +394,12 @@ function StepSheet({
 }) {
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
-      <SheetContent side="right" className="flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(760px,100vw)]">
+      {/* Même largeur que les pièces : le panneau ne change pas de taille d'une étape à l'autre. */}
+      <SheetContent
+        side="right"
+        className="flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(1100px,100vw)]"
+        onKeyDown={stepKeys({ onPrev, onNext })}
+      >
         <div className="flex shrink-0 flex-col gap-2 border-b bg-card px-6 pb-4 pt-5 pr-12">
           <div className="flex items-center gap-2">
             <span className="rounded-md bg-slate-900 px-2 py-0.5 text-[11.5px] font-bold tabular-nums text-white">
@@ -406,13 +412,13 @@ function StepSheet({
           <SheetDescription className="sr-only">{label}</SheetDescription>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{children}</div>
-        <div className="flex shrink-0 justify-between gap-2 border-t bg-card px-6 py-3">
-          <Button type="button" variant="outline" className="h-10 gap-1.5" disabled={!onPrev} onClick={onPrev}>
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t bg-card px-6 py-3">
+          <Button type="button" variant="outline" className="h-10 gap-1.5" disabled={!onPrev} onClick={onPrev} aria-keyshortcuts="ArrowLeft">
             <ArrowLeft className="size-4" />
             Précédente
           </Button>
           {onNext ? (
-            <Button type="button" className="h-10 gap-1.5" onClick={onNext}>
+            <Button type="button" className="h-10 gap-1.5" onClick={onNext} aria-keyshortcuts="ArrowRight">
               {nextLabel}
               <ArrowRight className="size-4" />
             </Button>

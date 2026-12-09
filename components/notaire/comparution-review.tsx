@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { stepKeys } from "@/lib/utils/step-keys";
 import { ArrowLeft, Check, Copy, Download, FileText, Loader2, RotateCcw, ScanText } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -444,7 +445,7 @@ export function ActeStep({ clientId, focus, checks }: { clientId: string; focus:
               line.runs.length === 0 ? (
                 <div key={index} className="h-2.5" aria-hidden />
               ) : (
-                <p key={index} className={cn(!lineFocused(line) && "text-slate-400")}>
+                <p key={index} className={cn(!lineFocused(line) && "text-slate-500")}>
                   {line.runs.map((run, i) => (
                     <ActeRun
                       key={i}
@@ -759,7 +760,7 @@ export function ComparutionEndSheet({
   const [editing, setEditing] = React.useState<FieldRef | null>(null);
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
-      <SheetContent side="right" className="w-full gap-0 overflow-hidden p-0 sm:max-w-[min(1100px,100vw)]">
+      <SheetContent side="right" className="w-full gap-0 overflow-hidden p-0 sm:max-w-[min(1100px,100vw)]" onKeyDown={stepKeys({ onPrev })}>
         <SheetTitle className="sr-only">Comparution</SheetTitle>
         <SheetDescription className="sr-only">La comparution de l&apos;acte, prête à télécharger en Word</SheetDescription>
         <div className="flex h-full min-h-0 flex-col overflow-y-auto lg:grid lg:grid-cols-[minmax(0,1fr)_400px] lg:grid-rows-1 lg:overflow-hidden">

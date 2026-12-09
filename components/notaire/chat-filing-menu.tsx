@@ -115,7 +115,7 @@ export function ChatFilingMenu({
           groups.map((group, index) => (
             <React.Fragment key={group.title}>
               {index > 0 && <DropdownMenuSeparator />}
-              <DropdownMenuLabel className="truncate px-2 pb-1 pt-1.5 text-[12px] font-semibold uppercase tracking-[0.08em] text-slate-400">
+              <DropdownMenuLabel className="truncate px-2 pb-1 pt-1.5 text-[12px] font-semibold uppercase tracking-[0.08em] text-slate-500">
                 {group.title}
               </DropdownMenuLabel>
               {group.slots.map((slot) => {
@@ -131,7 +131,7 @@ export function ChatFilingMenu({
                     {here ? (
                       <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
                     ) : slot.required && slot.documentIds.length === 0 ? (
-                      <span className="shrink-0 text-[12px] font-medium text-amber-600">manquante</span>
+                      <span className="shrink-0 text-[12px] font-medium text-amber-700">manquante</span>
                     ) : null}
                   </DropdownMenuItem>
                 );

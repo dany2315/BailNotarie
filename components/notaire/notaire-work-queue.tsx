@@ -19,10 +19,14 @@ const fmtDay = (iso: string) => new Date(iso).toLocaleDateString("fr-FR", { day:
 const daysSince = (iso: string) => Math.max(0, Math.floor((Date.now() - +new Date(iso)) / 86_400_000));
 const WHO = { OWNER: "le propriétaire", TENANT: "le locataire" } as const;
 
+/**
+ * Tout ce qui est dans « À faire » attend le notaire : la pastille dit de quoi il s'agit, sans couleur d'alerte,
+ * sauf une pièce manquante (rouge, comme partout). L'urgence se lit à l'ancienneté, en rouge après 7 jours.
+ */
 const KIND_TONE: Record<NotaireTask["kind"], string> = {
-  answers: "bg-amber-100 text-amber-900",
-  contact: "bg-amber-100 text-amber-900",
-  remind: "bg-amber-100 text-amber-900",
+  answers: "bg-slate-100 text-slate-800",
+  contact: "bg-slate-100 text-slate-800",
+  remind: "bg-slate-100 text-slate-800",
   verify: "bg-slate-100 text-slate-800",
   missing: "bg-red-100 text-red-800",
   provision: "bg-slate-100 text-slate-800",

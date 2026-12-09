@@ -254,7 +254,7 @@ export function DossierDownloadMenu({ assignmentId, documentCount }: { assignmen
                 "flex size-11 shrink-0 items-center justify-center rounded-xl",
                 save.running && "bg-primary/10 text-primary",
                 finished && !failed && "bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400",
-                finished && failed > 0 && "bg-amber-50 text-amber-600 dark:bg-amber-950/40 dark:text-amber-400",
+                finished && failed > 0 && "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400",
               )}
             >
               {save.running ? (

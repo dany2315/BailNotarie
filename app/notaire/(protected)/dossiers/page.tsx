@@ -1,8 +1,9 @@
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth-helpers";
 import { notaireDossierList } from "@/lib/notaire/dossier-list";
-import { NotaireDossiersList, dossierHref } from "@/components/notaire/notaire-dossiers-list";
-import { DOSSIER_FILTER_TABS, type DossierFilterTab } from "@/lib/utils/bails-labels";
+import { NotaireDossiersList } from "@/components/notaire/notaire-dossiers-list";
+import { DOSSIERS_TAB_COOKIE, dossierHref, dossierStep, isDossierTab, tabOf } from "@/lib/notaire/dossier-links";
 
 export const dynamic = "force-dynamic";
 export const fetchCache = "force-no-store";
@@ -11,16 +12,25 @@ export const fetchCache = "force-no-store";
 export default async function NotaireDossiersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ dossierId?: string; statut?: string }>;
+  searchParams: Promise<{ dossierId?: string; statut?: string; etape?: string }>;
 }) {
-  const { dossierId, statut } = await searchParams;
+  const { dossierId, statut, etape } = await searchParams;
   // Anciens liens (e-mails déjà envoyés, notifications) : /notaire/dossiers?dossierId=<id>
   if (dossierId) redirect(dossierHref(dossierId));
 
   const user = await getCurrentUser();
   if (!user) return null;
   const list = await notaireDossierList(user.id);
-  const initialTab = DOSSIER_FILTER_TABS.some((t) => t.value === statut) ? (statut as DossierFilterTab) : "en_cours";
+  // Étape choisie au tableau de bord ; sinon le statut demandé, sinon le dernier filtre retenu.
+  const step = dossierStep(etape);
+  const remembered = (await cookies()).get(DOSSIERS_TAB_COOKIE)?.value;
+  const initialTab = step
+    ? tabOf(step.statuses[0])
+    : isDossierTab(statut)
+      ? statut
+      : isDossierTab(remembered)
+        ? remembered
+        : "en_cours";
 
   return (
     <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-5 px-4 py-5 pb-10 sm:px-6 lg:py-7">
@@ -32,7 +42,7 @@ export default async function NotaireDossiersPage({
             : `${list.length} dossier${list.length > 1 ? "s" : ""} qui vous ${list.length > 1 ? "sont confiés" : "est confié"}`}
         </p>
       </div>
-      <NotaireDossiersList list={list} initialTab={initialTab} />
+      <NotaireDossiersList list={list} initialTab={initialTab} initialStep={step?.key ?? null} />
     </div>
   );
 }

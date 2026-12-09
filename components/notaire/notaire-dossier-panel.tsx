@@ -12,6 +12,7 @@ import {
   FileUp,
   Loader2,
   MessageSquare,
+  Play,
   ScrollText,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -51,7 +52,7 @@ import { NotaireStatusActions } from "@/components/notaire/notaire-status-action
 import { DossierDownloadMenu } from "@/components/notaire/dossier-download-menu";
 import { ActeStep, ComparutionEndSheet, ComparutionProvider } from "@/components/notaire/comparution-review";
 import { NotaireLegalList, legalDone } from "@/components/notaire/notaire-legal";
-import type { GuidedItem } from "@/components/admin/fiche/guided-review";
+import { START_REVIEW_EVENT, reviewButtonLabel, type GuidedItem } from "@/components/admin/fiche/guided-review";
 
 type Target = "OWNER" | "TENANT";
 
@@ -122,6 +123,9 @@ export function NotaireDossierPanel({
   const askable = (target: Target) =>
     view.parties.some((p) => p.role === target && p.askable);
   const toReview = requests.filter((r) => r.status === "SUBMITTED").length;
+  // Déjà commencée : une pièce validée par le notaire, ou une demande envoyée par lui.
+  const reviewStarted = !!view.review?.started || requests.some((r) => r.origin === "NOTAIRE");
+  const reviewToDo = view.bailId && view.review && view.review.groups.length > 0 && ACTIVE.has(view.status) ? view.review.toVerify : 0;
 
   const partyLine = [
     owners.length > 0 &&
@@ -154,11 +158,29 @@ export function NotaireDossierPanel({
         </div>
 
         {view.bailId && (
-          <NotaireStatusActions bailId={view.bailId} status={view.status} signBlockedReason={view.review?.reason ?? null} />
+          <NotaireStatusActions
+            bailId={view.bailId}
+            status={view.status}
+            signBlockedReason={view.review?.reason ?? null}
+            lead={
+              reviewToDo > 0 ? (
+                // Le cœur du travail du notaire : tant que des pièces attendent sa vérification, c'est le bouton plein.
+                <div className="flex flex-col gap-1">
+                  <Button type="button" className="h-10 gap-1.5" onClick={() => window.dispatchEvent(new Event(START_REVIEW_EVENT))}>
+                    <Play className="size-4" />
+                    {reviewButtonLabel(reviewStarted)}
+                  </Button>
+                  <p className="text-[12.5px] text-muted-foreground">
+                    {reviewToDo} pièce{reviewToDo > 1 ? "s" : ""} à vérifier
+                  </p>
+                </div>
+              ) : undefined
+            }
+          />
         )}
 
         {/*
-          Une seule action principale (l'étape suivante, au-dessus) ; ici les outils, en second plan :
+          Une seule action principale au-dessus (la vérification, sinon l'étape suivante) ; ici les outils, en second plan :
           les documents, puis tout ce qui passe par les clients regroupé dans « Clients ».
         */}
         <div className="flex flex-wrap gap-2 border-t pt-4">
@@ -220,8 +242,7 @@ export function NotaireDossierPanel({
                     onPrev={end.onPrev}
                   />
                 ),
-                // Déjà commencée : une pièce validée par le notaire, ou une demande envoyée par lui.
-                started: view.review.started || requests.some((r) => r.origin === "NOTAIRE"),
+                started: reviewStarted,
               }}
             />
           )}
@@ -409,6 +430,9 @@ export function NotaireDossierPanel({
   );
 }
 
+/** Dossier en cours chez le notaire (ni en préparation, ni signé, ni arrêté). */
+const ACTIVE = new Set(["READY_FOR_NOTARY", "CLIENT_CONTACTED", "PROVISION_RECEIVED"]);
+
 const UNION_PIECES = new Set(["CONTRAT_DE_MARIAGE", "CONTRAT_DE_PACS", "LIVRET_DE_FAMILLE"]);
 
 /** Valeur d'une ligne de la fiche (« Le bien », « Mentions du loyer »…), pour la comparer avec une pièce. */
@@ -591,25 +615,25 @@ function FactGroup({
               Non renseigné
             </p>
           ) : (
-            <dl className="divide-y">
+            <ul className="divide-y">
               {section.rows.map((row, index) => {
                 const key = `${section.key}:${index}`;
                 const done = copied === key;
                 return (
+                  <li key={key}>
                   <button
-                    key={key}
                     type="button"
                     onClick={() => copy(key, row.value, row.label)}
                     title={`Copier : ${row.value}`}
                     aria-label={`Copier ${row.label} : ${row.value}`}
                     className="group relative grid w-full grid-cols-1 gap-0.5 px-4 py-2.5 pr-14 text-left transition-colors hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none sm:grid-cols-[minmax(7rem,9.5rem)_minmax(0,1fr)] sm:items-baseline sm:gap-4 sm:px-5 sm:pr-14"
                   >
-                    <dt className="text-[12.5px] text-muted-foreground sm:text-[13px]">
+                    <span className="text-[12.5px] text-muted-foreground sm:text-[13px]">
                       {row.label}
-                    </dt>
-                    <dd className="whitespace-pre-line break-words text-[14px] font-medium">
+                    </span>
+                    <span className="whitespace-pre-line break-words text-[14px] font-medium">
                       {row.value}
-                    </dd>
+                    </span>
                     {/* Icône toujours visible : chaque ligne se copie seule, d'un clic. */}
                     <span
                       aria-hidden
@@ -626,9 +650,10 @@ function FactGroup({
                       {done ? `${row.label} copié` : ""}
                     </span>
                   </button>
+                  </li>
                 );
               })}
-            </dl>
+            </ul>
           )}
         </article>
       ))}

@@ -37,7 +37,7 @@ const STOPPED: Partial<Record<Status, string>> = { DESISTE: "Le client s'est dé
 
 /**
  * Avancement du dossier chez le notaire, en actions : une étape à la fois (« J'ai contacté les clients »,
- * « La provision est reçue », « Le bail est signé »), un retour arrière discret, et « Le dossier s'arrête ».
+ * « La provision est reçue », « Le bail est signé »), un retour arrière discret, et « Arrêter le dossier ».
  * « Le bail est signé » attend la fin de la vérification du notaire (le serveur le vérifie aussi).
  */
 export function NotaireStatusActions({
@@ -45,6 +45,7 @@ export function NotaireStatusActions({
   status,
   signBlockedReason,
   compact = false,
+  lead,
 }: {
   bailId: string;
   status: string;
@@ -52,6 +53,11 @@ export function NotaireStatusActions({
   signBlockedReason: string | null;
   /** Récapitulatif de la vérification : seulement le bouton de l'étape suivante. */
   compact?: boolean;
+  /**
+   * Action placée avant l'étape suivante et plus importante qu'elle (la vérification à faire) : l'étape suivante
+   * passe alors en second plan, pour qu'un seul bouton soit plein.
+   */
+  lead?: React.ReactNode;
 }) {
   const router = useRouter();
   const [busy, setBusy] = React.useState<Status | null>(null);
@@ -90,6 +96,7 @@ export function NotaireStatusActions({
     <div className="flex flex-col gap-1">
       <Button
         type="button"
+        variant={lead ? "outline" : "default"}
         className="h-10 gap-1.5"
         disabled={!!busy || !!blocked}
         onClick={() => (next.confirm ? setConfirming({ to: next.to, ...next.confirm }) : move(next.to, STEPS.find((s) => s.status === next.to)!.label))}
@@ -123,7 +130,7 @@ export function NotaireStatusActions({
       <Dialog open={stopping} onOpenChange={(open) => !busy && setStopping(open)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Le dossier s&apos;arrête</DialogTitle>
+            <DialogTitle>Arrêter le dossier</DialogTitle>
             <DialogDescription>Pourquoi ? Vous pourrez le reprendre plus tard si besoin.</DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-2">
@@ -205,6 +212,7 @@ export function NotaireStatusActions({
             })}
           </ol>
           <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+            {lead}
             {nextButton}
             {back && (
               <button
@@ -223,7 +231,7 @@ export function NotaireStatusActions({
                 disabled={!!busy}
                 onClick={() => setStopping(true)}
               >
-                Le dossier s&apos;arrête
+                Arrêter le dossier
               </button>
             )}
           </div>

@@ -5,6 +5,7 @@ import { AlertTriangle, ArrowLeft, ArrowRight, Check, Clock3, Download, File, Ho
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { stepKeys } from "@/lib/utils/step-keys";
 import { DocumentViewer } from "@/components/leases/document-viewer";
 import { ACCEPT, useAttachDocument } from "@/components/documents/document-upload-button";
 import type { DocumentTarget } from "@/lib/actions/admin-documents";
@@ -477,7 +478,7 @@ export function PieceSheet({
 
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
-      <SheetContent side="right" className="w-full gap-0 overflow-hidden p-0 sm:max-w-[min(1100px,100vw)]">
+      <SheetContent side="right" className="w-full gap-0 overflow-hidden p-0 sm:max-w-[min(1100px,100vw)]" onKeyDown={stepKeys({ onPrev, onNext })}>
         {/* Téléphone : une seule colonne qui défile (la pièce, puis ce qu'il faut vérifier), la décision toujours
             en bas. Grand écran : la pièce à gauche, la vérification à droite. */}
         <div className="flex h-full min-h-0 flex-col overflow-y-auto lg:grid lg:grid-cols-[minmax(0,1fr)_400px] lg:grid-rows-1 lg:overflow-hidden">
@@ -674,12 +675,12 @@ export function PieceSheet({
             <div className="sticky bottom-0 z-10 flex shrink-0 flex-col gap-3 border-t bg-card px-5 pb-3 pt-4 lg:static">
               {decision}
               <div className="flex items-center justify-between gap-2">
-                <Button type="button" variant="ghost" className="h-9 gap-1.5 text-muted-foreground" disabled={!onPrev} onClick={onPrev}>
+                <Button type="button" variant="ghost" className="h-9 gap-1.5 text-muted-foreground" disabled={!onPrev} onClick={onPrev} aria-keyshortcuts="ArrowLeft" title="Pièce précédente (←)">
                   <ArrowLeft className="size-4" />
                   Précédente
                 </Button>
                 {onNext ? (
-                  <Button type="button" variant="ghost" className="h-9 gap-1.5" onClick={onNext}>
+                  <Button type="button" variant="ghost" className="h-9 gap-1.5" onClick={onNext} aria-keyshortcuts="ArrowRight" title="Pièce suivante (→)">
                     Suivante
                     <ArrowRight className="size-4" />
                   </Button>

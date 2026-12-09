@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { FileText, LayoutDashboard, Menu } from "lucide-react";
+import { FileText, LayoutDashboard, Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import {
   Sheet,
   SheetContent,
@@ -11,6 +11,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { DOSSIER_TAB_STATUSES } from "@/lib/utils/bails-labels";
 import type { DossierListItem } from "@/lib/notaire/dossier-list";
 import { NotaireAccount } from "./notaire-account";
@@ -30,6 +31,9 @@ const NOTAIRE_MENU: Array<{
   { href: "/notaire/dossiers", label: "Dossiers", icon: FileText },
 ];
 
+/** Menu replié ou déplié sur ordinateur, retenu d'une visite à l'autre (lu par le serveur : pas de saut au chargement). */
+export const NOTAIRE_SIDEBAR_COOKIE = "notaire-menu";
+
 interface SidebarProps {
   /** Dossiers confiés : le nombre en cours à côté de « Dossiers », et le titre du dossier ouvert sur téléphone. */
   list: DossierListItem[];
@@ -41,10 +45,33 @@ const isActive = (href: string, pathname: string | null) =>
 
 /**
  * Le menu de l'espace notaire : les grandes sections (tableau de bord, dossiers), et le compte en bas.
- * La liste des dossiers a sa propre page (/notaire/dossiers). Sur téléphone, le menu s'ouvre par le bouton menu.
+ * La liste des dossiers a sa propre page (/notaire/dossiers). Sur ordinateur, le menu se replie en une colonne
+ * d'icônes (bouton en haut, ou Ctrl+B / ⌘B) pour laisser la place au dossier. Sur téléphone, il s'ouvre par le
+ * bouton menu.
  */
-export function NotaireSidebar(props: SidebarProps) {
+export function NotaireSidebar({ defaultCollapsed = false, ...props }: SidebarProps & { defaultCollapsed?: boolean }) {
   const [mobileOpen, setMobileOpen] = React.useState(false);
+  const [collapsed, setCollapsed] = React.useState(defaultCollapsed);
+  const toggle = React.useCallback(() => {
+    setCollapsed((value) => {
+      const next = !value;
+      document.cookie = `${NOTAIRE_SIDEBAR_COOKIE}=${next ? "replie" : "deplie"}; path=/notaire; max-age=${60 * 60 * 24 * 365}; samesite=lax`;
+      return next;
+    });
+  }, []);
+  // Ctrl+B / ⌘B, sauf pendant une saisie (où il peut servir à autre chose).
+  React.useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== "b" || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
+      if (!window.matchMedia("(min-width: 1024px)").matches) return;
+      event.preventDefault();
+      toggle();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [toggle]);
   const pathname = usePathname();
   // Fiche d'un dossier : /notaire/dossiers/<id>
   const openId = pathname?.match(/^\/notaire\/dossiers\/([^/]+)/)?.[1] ?? null;
@@ -53,8 +80,24 @@ export function NotaireSidebar(props: SidebarProps) {
 
   return (
     <>
-      <aside className="hidden w-[248px] shrink-0 flex-col border-r bg-background lg:flex">
-        <SidebarContent {...props} headerAction={<NotificationsDropdown allHref={null} />} />
+      <aside
+        id="notaire-menu"
+        aria-label="Menu de l'espace notaire"
+        className={cn(
+          "hidden shrink-0 flex-col overflow-hidden border-r bg-background transition-[width] duration-200 ease-out motion-reduce:transition-none lg:flex",
+          collapsed ? "w-[68px]" : "w-[248px]",
+        )}
+      >
+        <SidebarContent
+          {...props}
+          collapsed={collapsed}
+          headerAction={
+            <>
+              <NotificationsDropdown allHref={null} />
+              <CollapseButton collapsed={collapsed} onToggle={toggle} />
+            </>
+          }
+        />
       </aside>
 
       {/* Téléphone : barre avec le bouton menu et la page ouverte */}
@@ -90,52 +133,106 @@ export function NotaireSidebar(props: SidebarProps) {
   );
 }
 
+/** Replier / déplier le menu (ordinateur). */
+function CollapseButton({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
+  const label = collapsed ? "Déplier le menu" : "Replier le menu";
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-label={label}
+          aria-expanded={!collapsed}
+          aria-controls="notaire-menu"
+          aria-keyshortcuts="Control+B Meta+B"
+          className="flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        >
+          {collapsed ? <PanelLeftOpen className="size-[18px]" /> : <PanelLeftClose className="size-[18px]" />}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="right" sideOffset={6}>
+        {label} <span className="opacity-70">· Ctrl+B</span>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 function SidebarContent({
   list,
   user,
   onNavigate,
   headerAction,
-}: SidebarProps & { onNavigate?: () => void; headerAction?: React.ReactNode }) {
+  collapsed = false,
+}: SidebarProps & { onNavigate?: () => void; headerAction?: React.ReactNode; collapsed?: boolean }) {
   const pathname = usePathname();
   const inProgress = list.filter((d) => DOSSIER_TAB_STATUSES.en_cours.includes(d.status)).length;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-start justify-between gap-2 px-4 pb-3 pt-4">
-        <div>
-          <p className="text-[15px] font-bold tracking-tight">BailNotarie</p>
-          <p className="text-[12px] text-muted-foreground">Espace notaire</p>
+      {collapsed ? (
+        // Replié : les actions de l'en-tête l'une sous l'autre, centrées sur la colonne d'icônes.
+        <div className="flex flex-col items-center gap-1 pb-3 pt-3">{headerAction}</div>
+      ) : (
+        <div className="flex items-start justify-between gap-2 pb-3 pl-4 pr-2 pt-4">
+          <div className="min-w-0 whitespace-nowrap">
+            <p className="text-[15px] font-bold tracking-tight">BailNotarie</p>
+            <p className="text-[12px] text-muted-foreground">Espace notaire</p>
+          </div>
+          {headerAction && <div className="flex shrink-0 items-center gap-0.5">{headerAction}</div>}
         </div>
-        {headerAction}
-      </div>
+      )}
 
-      <nav aria-label="Menu" className="flex flex-1 flex-col gap-0.5 px-2">
+      <nav aria-label="Menu" className={cn("flex flex-1 flex-col gap-0.5", collapsed ? "items-center px-2" : "px-2")}>
         {NOTAIRE_MENU.map((item) => {
           const active = isActive(item.href, pathname);
-          return (
+          const count = item.href === "/notaire/dossiers" && inProgress > 0 ? inProgress : 0;
+          const link = (
             <Link
               key={item.href}
               href={item.href}
               onClick={onNavigate}
               aria-current={active ? "page" : undefined}
+              aria-label={collapsed ? (count ? `${item.label}, ${count} en cours` : item.label) : undefined}
               className={cn(
-                "flex h-10 items-center gap-2.5 rounded-md px-3 text-[14px] font-medium transition-colors",
+                "relative flex h-10 items-center rounded-md text-[14px] font-medium transition-colors",
+                collapsed ? "w-10 justify-center" : "gap-2.5 whitespace-nowrap px-3",
                 active ? "bg-primary/[0.08] text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground",
               )}
             >
-              <item.icon className="size-4" />
-              {item.label}
-              {item.href === "/notaire/dossiers" && inProgress > 0 && (
-                <span className="ml-auto text-[12px] tabular-nums" aria-label={`${inProgress} en cours`}>
-                  {inProgress}
-                </span>
-              )}
+              <item.icon className="size-4 shrink-0" />
+              {!collapsed && item.label}
+              {count > 0 &&
+                (collapsed ? (
+                  <span
+                    aria-hidden
+                    className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-slate-200 px-1 text-[10.5px] font-semibold tabular-nums text-slate-800"
+                  >
+                    {count}
+                  </span>
+                ) : (
+                  <span className="ml-auto text-[12px] tabular-nums" aria-label={`${count} en cours`}>
+                    {count}
+                  </span>
+                ))}
             </Link>
+          );
+          // Replié : le nom de la section en info-bulle, à droite de l'icône.
+          return collapsed ? (
+            <Tooltip key={item.href}>
+              <TooltipTrigger asChild>{link}</TooltipTrigger>
+              <TooltipContent side="right" sideOffset={8}>
+                {item.label}
+                {count > 0 && <span className="opacity-70"> · {count} en cours</span>}
+              </TooltipContent>
+            </Tooltip>
+          ) : (
+            link
           );
         })}
       </nav>
 
-      <NotaireAccount userName={user.name} userEmail={user.email} />
+      <NotaireAccount userName={user.name} userEmail={user.email} compact={collapsed} />
     </div>
   );
 }
