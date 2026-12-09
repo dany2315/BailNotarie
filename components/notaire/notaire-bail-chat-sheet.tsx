@@ -1138,7 +1138,7 @@ export function NotaireBailChatSheet({ bailId, dossierId, bailParties, selectedP
                 <div className="space-y-1.5">
                   <label
                     htmlFor="title"
-                    className="text-[10px] font-semibold uppercase tracking-[0.08em] text-slate-400"
+                    className="text-[12px] font-semibold uppercase tracking-[0.08em] text-slate-400"
                   >
                     Nom du document *
                   </label>
@@ -1158,7 +1158,7 @@ export function NotaireBailChatSheet({ bailId, dossierId, bailParties, selectedP
                 <div className="space-y-1.5">
                   <label
                     htmlFor="content"
-                    className="text-[10px] font-semibold uppercase tracking-[0.08em] text-slate-400"
+                    className="text-[12px] font-semibold uppercase tracking-[0.08em] text-slate-400"
                   >
                     Contenu de la demande *
                   </label>
@@ -1177,7 +1177,7 @@ export function NotaireBailChatSheet({ bailId, dossierId, bailParties, selectedP
                 </div>
 
                 <div className="space-y-2">
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-slate-400">
+                  <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-slate-400">
                     Destinataire
                   </p>
 
@@ -1189,7 +1189,7 @@ export function NotaireBailChatSheet({ bailId, dossierId, bailParties, selectedP
                         {otherUser.partyName || otherUser.name}
                       </span>
                       {otherUser.profilType && (
-                        <span className="rounded-full bg-white px-2 py-0.5 text-[10.5px] font-semibold text-slate-500 ring-1 ring-slate-200/70">
+                        <span className="rounded-full bg-white px-2 py-0.5 text-[12px] font-semibold text-slate-500 ring-1 ring-slate-200/70">
                           {otherUser.profilType}
                         </span>
                       )}

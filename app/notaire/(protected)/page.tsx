@@ -18,9 +18,9 @@ export default async function NotaireDashboardPage() {
 
   const stages = [
     { label: "En préparation", value: data.counts.preparation, hint: "L'équipe complète le dossier", className: "bg-slate-100 text-slate-800" },
-    { label: "À contacter", value: data.counts.aContacter, hint: "Dossiers confiés", className: "bg-orange-100 text-orange-800" },
-    { label: "Clients contactés", value: data.counts.contactes, hint: "Provision attendue", className: "bg-blue-100 text-blue-800" },
-    { label: "Provision reçue", value: data.counts.provision, hint: "Vers la signature", className: "bg-indigo-100 text-indigo-800" },
+    { label: "À contacter", value: data.counts.aContacter, hint: "Dossiers confiés", className: "bg-amber-100 text-amber-900" },
+    { label: "Clients contactés", value: data.counts.contactes, hint: "Provision attendue", className: "bg-slate-100 text-slate-800" },
+    { label: "Provision reçue", value: data.counts.provision, hint: "Vers la signature", className: "bg-amber-100 text-amber-900" },
     { label: "Signés", value: data.counts.signes, hint: "Dossiers terminés", className: "bg-green-100 text-green-800" },
   ];
 
@@ -57,12 +57,12 @@ export default async function NotaireDashboardPage() {
               <ul className="flex flex-col divide-y">
                 {data.answers.map((answer) => (
                   <li key={answer.key} className="flex flex-col gap-0.5 py-2">
-                    <Link href={`/notaire/dossiers?dossierId=${answer.assignmentId}#demandes-title`} className="flex items-center justify-between gap-2 text-sm font-semibold hover:underline">
+                    <Link href={`/notaire/dossiers/${answer.assignmentId}#demandes-title`} className="flex items-center justify-between gap-2 text-sm font-semibold hover:underline">
                       <span className="truncate">{answer.recipientName || `Le ${answer.who}`}</span>
                       <span
                         className={cn(
-                          "shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-semibold",
-                          answer.toReview ? "bg-blue-100 text-blue-800" : "bg-green-100 text-green-800",
+                          "shrink-0 rounded-md px-1.5 py-0.5 text-[12px] font-semibold",
+                          answer.toReview ? "bg-amber-100 text-amber-900" : "bg-green-100 text-green-800",
                         )}
                       >
                         {answer.toReview ? "À vérifier" : "Vérifiée"}

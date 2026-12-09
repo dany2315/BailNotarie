@@ -308,7 +308,7 @@ export function DossierDownloadMenu({ assignmentId, documentCount }: { assignmen
                     <span className="truncate" title={group.folder}>
                       {group.folder}
                     </span>
-                    <span className="ml-auto shrink-0 text-[11.5px] font-normal text-muted-foreground tabular-nums">{group.rows.length}</span>
+                    <span className="ml-auto shrink-0 text-[12px] font-normal text-muted-foreground tabular-nums">{group.rows.length}</span>
                   </div>
                 )}
                 {group.rows.map((row) => (
@@ -321,7 +321,7 @@ export function DossierDownloadMenu({ assignmentId, documentCount }: { assignmen
                       {row.name}
                     </span>
                     {(row.note || row.state === "present") && (
-                      <span className={cn("shrink-0 text-[11.5px]", row.state === "error" ? "text-destructive" : "text-muted-foreground")}>
+                      <span className={cn("shrink-0 text-[12px]", row.state === "error" ? "text-destructive" : "text-muted-foreground")}>
                         {row.note ?? "déjà là"}
                       </span>
                     )}

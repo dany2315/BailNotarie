@@ -113,7 +113,7 @@ export async function loadNotaireDashboard(userId: string): Promise<NotaireDashb
       address: d.bail?.property?.fullAddress || d.property?.fullAddress || "Dossier",
       parties: tenant ? `${owner} → ${tenant}` : owner,
       status: status(d),
-      href: `/notaire/dossiers?dossierId=${d.id}`,
+      href: `/notaire/dossiers/${d.id}`,
     };
   };
 

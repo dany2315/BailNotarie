@@ -290,7 +290,7 @@ function FieldEditor({ foyer, fieldRef, onClose }: { foyer: ComparutionFoyer; fi
       )}
       {(value?.history?.length ?? 0) > 0 && (
         <div className="flex flex-col gap-1 border-t pt-2.5">
-          <p className="text-[11.5px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">Historique</p>
+          <p className="text-[12px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">Historique</p>
           <ul className="flex flex-col gap-0.5 text-[12.5px] text-muted-foreground">
             {value!.history!.map((entry, index) => (
               <li key={index}>
@@ -460,7 +460,7 @@ export function ActeStep({ clientId, focus, checks }: { clientId: string; focus:
             )}
           </Paper>
         </div>
-        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-muted-foreground">
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted-foreground">
           <span className="flex items-center gap-1">
             <i className="inline-block size-2.5 rounded-sm bg-emerald-100 ring-1 ring-emerald-300" /> lu dans la pièce
           </span>
@@ -769,7 +769,7 @@ export function ComparutionEndSheet({
           <div className="flex flex-col lg:min-h-0">
             <div className="flex shrink-0 flex-col gap-2 border-b bg-card px-5 pb-4 pt-4 lg:pr-12 lg:pt-5">
               <div className="flex items-center gap-2">
-                <span className="rounded-md bg-slate-900 px-2 py-0.5 text-[11.5px] font-bold tabular-nums text-white">
+                <span className="rounded-md bg-slate-900 px-2 py-0.5 text-[12px] font-bold tabular-nums text-white">
                   {index + 1} / {steps}
                 </span>
                 <span className="text-[12px] font-semibold uppercase tracking-[0.07em] text-muted-foreground">La comparution</span>

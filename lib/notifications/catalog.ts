@@ -297,7 +297,7 @@ export function targetHref(input: NotificationInput): string | null {
   const meta = (input.metadata ?? {}) as Meta;
   const id = input.targetId;
   // Notification d'un notaire : toujours vers son espace.
-  if (input.targetType === "NOTAIRE_DOSSIER") return id ? `/notaire/dossiers?dossierId=${id}` : "/notaire/dossiers";
+  if (input.targetType === "NOTAIRE_DOSSIER") return id ? `/notaire/dossiers/${id}` : "/notaire/dossiers";
   if (meta.bailId && typeof meta.bailId === "string") return `/interface/baux/${meta.bailId}`;
   switch (input.targetType) {
     case "BAIL":
@@ -307,7 +307,7 @@ export function targetHref(input: NotificationInput): string | null {
     case "PROPERTY":
       return id ? `/interface/properties/${id}` : null;
     case "NOTAIRE_DOSSIER":
-      return id ? `/notaire/dossiers?dossierId=${id}` : null;
+      return id ? `/notaire/dossiers/${id}` : null;
     case "INTAKE":
       if (meta.clientId && typeof meta.clientId === "string") return `/interface/clients/${meta.clientId}`;
       return "/interface/intakes";

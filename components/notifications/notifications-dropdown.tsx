@@ -62,7 +62,7 @@ function getNotificationLink(notification: Notification): string | null {
     case "INTAKE":
       return `/interface/intakes`;
     case "NOTAIRE_DOSSIER":
-      return `/notaire/dossiers?dossierId=${notification.targetId}`;
+      return `/notaire/dossiers/${notification.targetId}`;
     case "COMMENT":
       // Les commentaires sont sur la page de l'entité concernée
       return null;

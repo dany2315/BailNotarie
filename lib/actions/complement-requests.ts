@@ -2168,7 +2168,7 @@ export async function submitComplementRequest(data: unknown): Promise<{ success:
               clientName,
               itemLabels: request.items.map((item) => item.label),
               bailAddress: request.bail.property?.fullAddress || request.bail.property?.label || null,
-              dossierUrl: `${BASE_URL()}/notaire/dossiers?dossierId=${assignment.id}`,
+              dossierUrl: `${BASE_URL()}/notaire/dossiers/${assignment.id}`,
             }),
           })
             .then((result) => {

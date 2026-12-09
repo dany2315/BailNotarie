@@ -153,7 +153,7 @@ export function NotaireLoginClient() {
         
         {/* Contenu */}
         <div className="relative z-10 flex flex-col justify-center items-center p-12 text-white " >
-          <div className=" animate-fade-in self-start ">
+          <div className="animate-fade-in self-start motion-reduce:animate-none">
             <div className="bg-white backdrop-blur-md rounded-2xl p-6 mb-6 shadow-2xl border border-white/20">
               <Image
                 src="/logoLarge.png"
@@ -165,7 +165,7 @@ export function NotaireLoginClient() {
             </div>
           </div>
           
-          <div className="max-w-md space-y-6 animate-slide-in-left">
+          <div className="max-w-md space-y-6 animate-slide-in-left motion-reduce:animate-none">
             <div className="flex items-center gap-3 mb-4">
               <div className="p-3 bg-white/20 backdrop-blur-sm rounded-lg">
                 <Scale className="h-8 w-8" />
@@ -210,9 +210,9 @@ export function NotaireLoginClient() {
           <div className="absolute top-0 left-0 w-full h-full bg-gradient-to-br from-blue-600/10 via-indigo-600/5 to-purple-600/10"></div>
           
           {/* Formes géométriques décoratives */}
-          <div className="absolute top-10 right-10 w-32 h-32 bg-blue-400/20 rounded-full blur-2xl animate-pulse"></div>
-          <div className="absolute bottom-20 left-10 w-40 h-40 bg-indigo-400/20 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1s' }}></div>
-          <div className="absolute top-1/2 right-1/4 w-24 h-24 bg-purple-400/20 rounded-full blur-2xl animate-pulse" style={{ animationDelay: '2s' }}></div>
+          <div className="absolute top-10 right-10 w-32 h-32 bg-blue-400/20 rounded-full blur-2xl animate-pulse motion-reduce:animate-none"></div>
+          <div className="absolute bottom-20 left-10 w-40 h-40 bg-indigo-400/20 rounded-full blur-3xl animate-pulse motion-reduce:animate-none" style={{ animationDelay: '1s' }}></div>
+          <div className="absolute top-1/2 right-1/4 w-24 h-24 bg-purple-400/20 rounded-full blur-2xl animate-pulse motion-reduce:animate-none" style={{ animationDelay: '2s' }}></div>
           
           {/* Motifs de grille subtils */}
           <div className="absolute inset-0 opacity-[0.03] bg-[linear-gradient(to_right,#808080_1px,transparent_1px),linear-gradient(to_bottom,#808080_1px,transparent_1px)] bg-[size:20px_20px]"></div>

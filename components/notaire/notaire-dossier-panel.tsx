@@ -134,7 +134,7 @@ export function NotaireDossierPanel({
     // Panier des demandes du notaire : ce qu'il met de côté (réponse à refaire, pièce manquante), envoyé en une fois.
     <ComplementBasketProvider bailId={view.bailId ?? ""}>
     <ComparutionProvider assignmentId={view.assignmentId}>
-    <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-5 px-4 py-5 sm:px-6 lg:py-7">
+    <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-5 px-4 pb-8 pt-2 sm:px-6 lg:pb-10">
       {/* En-tête */}
       <header className="flex flex-col gap-4 rounded-2xl border bg-background p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -157,7 +157,11 @@ export function NotaireDossierPanel({
           <NotaireStatusActions bailId={view.bailId} status={view.status} signBlockedReason={view.review?.reason ?? null} />
         )}
 
-        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+        {/*
+          Une seule action principale (l'étape suivante, au-dessus) ; ici les outils, en second plan :
+          les documents, puis tout ce qui passe par les clients regroupé dans « Clients ».
+        */}
+        <div className="flex flex-wrap gap-2 border-t pt-4">
           <DossierDownloadMenu assignmentId={view.assignmentId} documentCount={view.documentCount} />
           {view.bailId && (
             // Le Word de la comparution, tout de suite : rien à ouvrir avant.
@@ -169,51 +173,12 @@ export function NotaireDossierPanel({
             </Button>
           )}
           {view.bailId && (
-            <PartyMenu
-              label="Discuter"
-              icon={<MessageSquare className="size-4" />}
+            <ClientsMenu
               parties={view.parties}
-              onPick={(party) => setChat({ open: true, partyId: party.id })}
+              askable={askable}
+              onChat={(party) => setChat({ open: true, partyId: party.id })}
+              onAsk={setAsk}
             />
-          )}
-          {view.bailId && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline" className="h-10 gap-2">
-                  <FileUp className="size-4" />
-                  Demander
-                  <ChevronDown className="size-4 text-muted-foreground" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="min-w-60">
-                <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
-                  Pièces ou informations
-                </DropdownMenuLabel>
-                {(["OWNER", "TENANT"] as const)
-                  .filter((target) =>
-                    view.parties.some((p) => p.role === target),
-                  )
-                  .map((target) => (
-                    <DropdownMenuItem
-                      key={target}
-                      disabled={!askable(target)}
-                      onSelect={() => setAsk(target)}
-                      className="flex-col items-start gap-0"
-                    >
-                      <span>
-                        {target === "OWNER"
-                          ? "Au propriétaire"
-                          : "Au locataire"}
-                      </span>
-                      {!askable(target) && (
-                        <span className="text-[11.5px] text-muted-foreground">
-                          Son formulaire n&apos;est pas encore envoyé
-                        </span>
-                      )}
-                    </DropdownMenuItem>
-                  ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
           )}
           {view.bailId && (
             <NotaireRemindButton
@@ -305,7 +270,7 @@ export function NotaireDossierPanel({
             <h3 id="demandes-title" className="flex items-center justify-between gap-2 px-1 text-[15px] font-semibold">
               Pièces demandées
               {toReview > 0 && (
-                <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[11.5px] font-semibold text-blue-800">{toReview} à vérifier</span>
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[12px] font-semibold text-amber-900">{toReview} à vérifier</span>
               )}
             </h3>
             {requests.length > 0 ? (
@@ -526,57 +491,54 @@ function compareList(title: string, items: Array<{ label: string; value: string 
   );
 }
 
-function statusDot(status: string) {
-  return (
-    (
-      {
-        READY_FOR_NOTARY: "bg-orange-500",
-        CLIENT_CONTACTED: "bg-blue-500",
-        PROVISION_RECEIVED: "bg-indigo-500",
-        SIGNED: "bg-emerald-500",
-        DESISTE: "bg-red-500",
-      } as Record<string, string>
-    )[status] ?? "bg-slate-400"
-  );
-}
-
-/** Bouton avec le choix de la personne (propriétaire ou locataire). */
-function PartyMenu({
-  label,
-  icon,
+/**
+ * « Clients » : tout ce qui passe par le propriétaire ou le locataire, dans un seul menu —
+ * discuter avec une personne, ou lui demander une pièce ou une information.
+ */
+function ClientsMenu({
   parties,
-  onPick,
+  askable,
+  onChat,
+  onAsk,
 }: {
-  label: string;
-  icon: React.ReactNode;
   parties: NotaireDossierView["parties"];
-  onPick: (party: NotaireDossierView["parties"][number]) => void;
+  askable: (target: Target) => boolean;
+  onChat: (party: NotaireDossierView["parties"][number]) => void;
+  onAsk: (target: Target) => void;
 }) {
+  const targets = (["OWNER", "TENANT"] as const).filter((target) => parties.some((p) => p.role === target));
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="outline" className="h-10 gap-2">
-          {icon}
-          {label}
+          <MessageSquare className="size-4" />
+          Clients
           <ChevronDown className="size-4 text-muted-foreground" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="min-w-56">
-        {parties.map((party, index) => (
-          <React.Fragment key={party.id}>
-            {index > 0 && parties[index - 1].role !== party.role && (
-              <DropdownMenuSeparator />
-            )}
-            <DropdownMenuItem
-              onSelect={() => onPick(party)}
-              className="flex-col items-start gap-0"
-            >
-              <span className="text-[11.5px] text-muted-foreground">
-                {party.role === "OWNER" ? "Propriétaire" : "Locataire"}
-              </span>
-              <span>{party.name}</span>
-            </DropdownMenuItem>
-          </React.Fragment>
+      <DropdownMenuContent align="start" className="min-w-64">
+        <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">Discuter avec</DropdownMenuLabel>
+        {parties.map((party) => (
+          <DropdownMenuItem key={party.id} onSelect={() => onChat(party)} className="gap-2">
+            <MessageSquare className="size-4 text-muted-foreground" />
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate">{party.name}</span>
+              <span className="text-[12px] text-muted-foreground">{party.role === "OWNER" ? "Propriétaire" : "Locataire"}</span>
+            </span>
+          </DropdownMenuItem>
+        ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">Demander une pièce ou une information</DropdownMenuLabel>
+        {targets.map((target) => (
+          <DropdownMenuItem key={target} disabled={!askable(target)} onSelect={() => onAsk(target)} className="gap-2">
+            <FileUp className="size-4 text-muted-foreground" />
+            <span className="flex min-w-0 flex-col">
+              <span>{target === "OWNER" ? "Au propriétaire" : "Au locataire"}</span>
+              {!askable(target) && (
+                <span className="text-[12px] text-muted-foreground">Son formulaire n&apos;est pas encore envoyé</span>
+              )}
+            </span>
+          </DropdownMenuItem>
         ))}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -655,7 +617,7 @@ function FactGroup({
                         "absolute right-3 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-md transition-colors sm:right-4",
                         done
                           ? "bg-emerald-50 text-emerald-600"
-                          : "text-muted-foreground/70 group-hover:bg-muted group-hover:text-foreground group-focus-visible:bg-muted group-focus-visible:text-foreground",
+                          : "text-muted-foreground group-hover:bg-muted group-hover:text-foreground group-focus-visible:bg-muted group-focus-visible:text-foreground",
                       )}
                     >
                       {done ? <Check className="size-4" /> : <Copy className="size-4" />}
