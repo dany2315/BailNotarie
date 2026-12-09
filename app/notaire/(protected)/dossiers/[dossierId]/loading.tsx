@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 
-const bar = "animate-pulse rounded bg-muted motion-reduce:animate-none";
+const bar = "animate-pulse rounded bg-slate-200 motion-reduce:animate-none";
 
 export default function NotaireDossierLoading() {
   return (

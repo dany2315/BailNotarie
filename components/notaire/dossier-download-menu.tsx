@@ -233,7 +233,7 @@ export function DossierDownloadMenu({ assignmentId, documentCount }: { assignmen
 
   return (
     <>
-      <Button className="col-span-2 h-10 gap-2 sm:col-span-1" disabled={starting || save.running} onClick={() => void start()}>
+      <Button variant="outline" className="col-span-2 h-10 gap-2 sm:col-span-1" disabled={starting || save.running} onClick={() => void start()}>
         {starting || save.running ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
         Télécharger le dossier
         <span className="font-normal opacity-80">

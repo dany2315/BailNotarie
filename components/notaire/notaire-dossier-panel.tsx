@@ -286,7 +286,7 @@ export function NotaireDossierPanel({
               />
             ) : (
               <p className="rounded-2xl border border-dashed bg-background px-4 py-4 text-[13px] text-muted-foreground">
-                Aucune demande en cours. Pour demander une pièce ou une information, utilisez « Demander » en haut, ou
+                Aucune demande en cours. Pour demander une pièce ou une information, utilisez « Clients » puis « Demander » en haut, ou
                 « À redemander » pendant la vérification.
               </p>
             )}
