@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { FileText, LayoutDashboard, Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import {
@@ -89,12 +90,8 @@ export function NotaireSidebar({ defaultCollapsed = false, ...props }: SidebarPr
         <SidebarContent
           {...props}
           collapsed={collapsed}
-          headerAction={
-            <>
-              <NotificationsDropdown allHref={null} />
-              <CollapseButton collapsed={collapsed} onToggle={toggle} />
-            </>
-          }
+          bell={<NotificationsDropdown allHref={null} />}
+          collapseButton={<CollapseButton collapsed={collapsed} onToggle={toggle} />}
         />
       </aside>
 
@@ -156,28 +153,62 @@ function CollapseButton({ collapsed, onToggle }: { collapsed: boolean; onToggle:
   );
 }
 
+/** Le logo de BailNotarie, comme dans l'interface de l'équipe : carré arrondi, lien vers le tableau de bord. */
+function Logo({ onNavigate }: { onNavigate?: () => void }) {
+  return (
+    <Link
+      href="/notaire"
+      onClick={onNavigate}
+      aria-label="BailNotarie, tableau de bord"
+      className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-primary text-primary-foreground"
+    >
+      <Image src="/logoAvec.png" alt="" width={100} height={100} className="w-full" />
+    </Link>
+  );
+}
+
 function SidebarContent({
   list,
   user,
   onNavigate,
-  headerAction,
+  bell,
+  collapseButton,
   collapsed = false,
-}: SidebarProps & { onNavigate?: () => void; headerAction?: React.ReactNode; collapsed?: boolean }) {
+}: SidebarProps & {
+  onNavigate?: () => void;
+  bell?: React.ReactNode;
+  collapseButton?: React.ReactNode;
+  collapsed?: boolean;
+}) {
   const pathname = usePathname();
   const inProgress = list.filter((d) => DOSSIER_TAB_STATUSES.en_cours.includes(d.status)).length;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       {collapsed ? (
-        // Replié : les actions de l'en-tête l'une sous l'autre, centrées sur la colonne d'icônes.
-        <div className="flex flex-col items-center gap-1 pb-3 pt-3">{headerAction}</div>
-      ) : (
-        <div className="flex items-start justify-between gap-2 pb-3 pl-4 pr-2 pt-4">
-          <div className="min-w-0 whitespace-nowrap">
-            <p className="text-[15px] font-bold tracking-tight">BailNotarie</p>
-            <p className="text-[12px] text-muted-foreground">Espace notaire</p>
+        // Replié : le logo, puis le bouton pour déplier, puis la cloche, l'un sous l'autre.
+        <div className="flex flex-col items-center gap-1 pb-3 pt-3">
+          <Logo onNavigate={onNavigate} />
+          <div className="mt-1 flex flex-col items-center gap-1">
+            {collapseButton}
+            {bell}
           </div>
-          {headerAction && <div className="flex shrink-0 items-center gap-0.5">{headerAction}</div>}
+        </div>
+      ) : (
+        <div className="flex items-center justify-between gap-2 pb-3 pl-3 pr-2 pt-3">
+          <div className="flex min-w-0 items-center gap-2.5 whitespace-nowrap">
+            <Logo onNavigate={onNavigate} />
+            <div className="min-w-0 leading-tight">
+              <p className="truncate text-[15px] font-bold tracking-tight">BailNotarie</p>
+              <p className="truncate text-[12px] text-muted-foreground">Espace notaire</p>
+            </div>
+          </div>
+          {(bell || collapseButton) && (
+            <div className="flex shrink-0 items-center gap-0.5">
+              {bell}
+              {collapseButton}
+            </div>
+          )}
         </div>
       )}
 
