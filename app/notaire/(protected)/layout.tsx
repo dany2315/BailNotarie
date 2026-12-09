@@ -2,7 +2,8 @@ import { getCurrentUser } from "@/lib/auth-helpers";
 import { redirect } from "next/navigation";
 import { Role } from "@prisma/client";
 import { cookies } from "next/headers";
-import { NOTAIRE_SIDEBAR_COOKIE, NotaireSidebar } from "@/components/notaire/notaire-sidebar";
+import { NotaireSidebar } from "@/components/notaire/notaire-sidebar";
+import { NOTAIRE_SIDEBAR_COOKIE } from "@/lib/notaire/dossier-links";
 import { notaireDossierList } from "@/lib/notaire/dossier-list";
 
 export const dynamic = "force-dynamic";

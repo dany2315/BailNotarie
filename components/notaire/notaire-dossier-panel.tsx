@@ -12,7 +12,6 @@ import {
   FileUp,
   Loader2,
   MessageSquare,
-  Play,
   ScrollText,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -52,7 +51,7 @@ import { NotaireStatusActions } from "@/components/notaire/notaire-status-action
 import { DossierDownloadMenu } from "@/components/notaire/dossier-download-menu";
 import { ActeStep, ComparutionEndSheet, ComparutionProvider } from "@/components/notaire/comparution-review";
 import { NotaireLegalList, legalDone } from "@/components/notaire/notaire-legal";
-import { START_REVIEW_EVENT, reviewButtonLabel, type GuidedItem } from "@/components/admin/fiche/guided-review";
+import type { GuidedItem } from "@/components/admin/fiche/guided-review";
 
 type Target = "OWNER" | "TENANT";
 
@@ -139,10 +138,13 @@ export function NotaireDossierPanel({
     <ComplementBasketProvider bailId={view.bailId ?? ""}>
     <ComparutionProvider assignmentId={view.assignmentId}>
     <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-5 px-4 pb-8 pt-2 sm:px-6 lg:pb-10">
-      {/* En-tête */}
-      <header className="flex flex-col gap-4 rounded-2xl border bg-background p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-6">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0">
+      {/*
+        En-tête : le dossier (adresse, parties) avec ses outils à droite, puis l'avancement — la frise des étapes et
+        « Prochaine étape », qui porte la seule action principale (la vérification, sinon l'étape suivante).
+      */}
+      <header className="flex flex-col gap-5 rounded-2xl border bg-background p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-6">
+        <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between xl:gap-6">
+          <div className="min-w-0 flex-1">
             {view.bailLabel && (
               <p className="text-[12.5px] font-medium text-muted-foreground">
                 {view.bailLabel}
@@ -155,64 +157,51 @@ export function NotaireDossierPanel({
               {partyLine.join(" · ")}
             </p>
           </div>
+
+          {/* Outils, en second plan : les documents, puis tout ce qui passe par les clients. */}
+          <div className="flex shrink-0 flex-wrap gap-2 xl:justify-end">
+            <DossierDownloadMenu assignmentId={view.assignmentId} documentCount={view.documentCount} />
+            {view.bailId && (
+              // Le Word de la comparution, tout de suite : rien à ouvrir avant.
+              <Button asChild variant="outline" className="h-10 gap-2">
+                <a href={`/api/notaire/dossiers/${view.assignmentId}/comparution`}>
+                  <ScrollText className="size-4" />
+                  Comparution
+                </a>
+              </Button>
+            )}
+            {view.bailId && (
+              <ClientsMenu
+                parties={view.parties}
+                askable={askable}
+                onChat={(party) => setChat({ open: true, partyId: party.id })}
+                onAsk={setAsk}
+              />
+            )}
+            {view.bailId && (
+              <NotaireRemindButton
+                bailId={view.bailId}
+                address={view.address}
+                requests={requests}
+                reminders={reminders}
+                formWaits={formWaits}
+                targets={(["OWNER", "TENANT"] as const).filter((target) => view.parties.some((p) => p.role === target))}
+              />
+            )}
+          </div>
         </div>
 
         {view.bailId && (
-          <NotaireStatusActions
-            bailId={view.bailId}
-            status={view.status}
-            signBlockedReason={view.review?.reason ?? null}
-            lead={
-              reviewToDo > 0 ? (
-                // Le cœur du travail du notaire : tant que des pièces attendent sa vérification, c'est le bouton plein.
-                <div className="flex flex-col gap-1">
-                  <Button type="button" className="h-10 gap-1.5" onClick={() => window.dispatchEvent(new Event(START_REVIEW_EVENT))}>
-                    <Play className="size-4" />
-                    {reviewButtonLabel(reviewStarted)}
-                  </Button>
-                  <p className="text-[12.5px] text-muted-foreground">
-                    {reviewToDo} pièce{reviewToDo > 1 ? "s" : ""} à vérifier
-                  </p>
-                </div>
-              ) : undefined
-            }
-          />
-        )}
-
-        {/*
-          Une seule action principale au-dessus (la vérification, sinon l'étape suivante) ; ici les outils, en second plan :
-          les documents, puis tout ce qui passe par les clients regroupé dans « Clients ».
-        */}
-        <div className="flex flex-wrap gap-2 border-t pt-4">
-          <DossierDownloadMenu assignmentId={view.assignmentId} documentCount={view.documentCount} />
-          {view.bailId && (
-            // Le Word de la comparution, tout de suite : rien à ouvrir avant.
-            <Button asChild variant="outline" className="h-10 gap-2">
-              <a href={`/api/notaire/dossiers/${view.assignmentId}/comparution`}>
-                <ScrollText className="size-4" />
-                Comparution
-              </a>
-            </Button>
-          )}
-          {view.bailId && (
-            <ClientsMenu
-              parties={view.parties}
-              askable={askable}
-              onChat={(party) => setChat({ open: true, partyId: party.id })}
-              onAsk={setAsk}
-            />
-          )}
-          {view.bailId && (
-            <NotaireRemindButton
+          <div className="border-t pt-5">
+            <NotaireStatusActions
               bailId={view.bailId}
-              address={view.address}
-              requests={requests}
-              reminders={reminders}
-              formWaits={formWaits}
-              targets={(["OWNER", "TENANT"] as const).filter((target) => view.parties.some((p) => p.role === target))}
+              status={view.status}
+              signBlockedReason={view.review?.reason ?? null}
+              toVerify={reviewToDo}
+              reviewStarted={reviewStarted}
             />
-          )}
-        </div>
+          </div>
+        )}
       </header>
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-5 xl:grid-cols-[minmax(0,1fr)_320px] xl:items-start">
@@ -222,6 +211,9 @@ export function NotaireDossierPanel({
             <PiecesSection
               groups={view.review.groups}
               bailId={view.bailId}
+              // Déjà le bouton plein de l'en-tête tant que des pièces attendent : pas de second bouton identique.
+              // Dossier signé, arrêté ou en préparation : plus de parcours à lancer (chaque pièce reste ouvrable).
+              startButton={reviewToDo === 0 && ACTIVE.has(view.status)}
               diagnostics={view.diagnostics ? <NotaireDiagnosticsCard diagnostics={view.diagnostics} /> : undefined}
               guided={{
                 legalChecks: view.legal.length > 0 ? <NotaireLegalList bailId={view.bailId} checks={view.legal} /> : undefined,

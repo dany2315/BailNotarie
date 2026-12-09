@@ -6,6 +6,12 @@ import { DOSSIER_FILTER_TABS, DOSSIER_TAB_STATUSES, type DossierFilterTab } from
 
 export const dossierHref = (id: string) => `/notaire/dossiers/${id}`;
 
+/**
+ * Menu latéral replié ou déplié sur ordinateur, retenu d'une visite à l'autre. Ici et pas dans le menu (fichier
+ * client) : le serveur le lit pour afficher le menu replié dès le premier rendu.
+ */
+export const NOTAIRE_SIDEBAR_COOKIE = "notaire-menu";
+
 /** Filtre par statut retenu entre deux visites de la liste (le retour « Dossiers » y ramène). */
 export const DOSSIERS_TAB_COOKIE = "notaire-dossiers-statut";
 

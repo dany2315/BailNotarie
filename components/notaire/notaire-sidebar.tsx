@@ -14,6 +14,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { DOSSIER_TAB_STATUSES } from "@/lib/utils/bails-labels";
 import type { DossierListItem } from "@/lib/notaire/dossier-list";
+import { NOTAIRE_SIDEBAR_COOKIE } from "@/lib/notaire/dossier-links";
 import { NotaireAccount } from "./notaire-account";
 import { NotificationsDropdown } from "@/components/notifications/notifications-dropdown";
 import { cn } from "@/lib/utils";
@@ -30,9 +31,6 @@ const NOTAIRE_MENU: Array<{
   { href: "/notaire", label: "Tableau de bord", icon: LayoutDashboard },
   { href: "/notaire/dossiers", label: "Dossiers", icon: FileText },
 ];
-
-/** Menu replié ou déplié sur ordinateur, retenu d'une visite à l'autre (lu par le serveur : pas de saut au chargement). */
-export const NOTAIRE_SIDEBAR_COOKIE = "notaire-menu";
 
 interface SidebarProps {
   /** Dossiers confiés : le nombre en cours à côté de « Dossiers », et le titre du dossier ouvert sur téléphone. */
