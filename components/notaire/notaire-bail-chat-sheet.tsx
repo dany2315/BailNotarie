@@ -20,20 +20,11 @@ import {
 } from "@/components/ui/sheet";
 import { Send, FileText, MessageSquare, User, Scale, Plus, Upload, X, Download, Check, Loader2, Paperclip, Trash2 } from "lucide-react";
 import { getBailMessagesAndRequests, sendBailMessage, sendBailMessageWithFile, addDocumentToNotaireRequest, updateNotaireRequestStatus, deleteBailMessage, getChatOtherUser, getChatOtherUserByParty } from "@/lib/actions/bail-messages";
-import { createNotaireRequest, deleteNotaireRequest } from "@/lib/actions/notaires";
+import { deleteNotaireRequest } from "@/lib/actions/notaires";
 import { formatDateTime } from "@/lib/utils/formatters";
 import { fetchSignedFileUrl } from "@/lib/utils/signed-file-url";
 import { Role, BailMessageType, NotaireRequestStatus } from "@prisma/client";
 import { useSession } from "@/lib/auth-client";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -73,22 +64,7 @@ const messageSchema = z.object({
   content: z.string().optional(),
 });
 
-const requestSchema = z.object({
-  title: z.string().min(1, "Le titre est requis"),
-  content: z.string().min(1, "Le contenu est requis"),
-  targetProprietaire: z.boolean(),
-  targetLocataire: z.boolean(),
-  targetPartyIds: z.array(z.string()),
-}).refine(
-  (data) => data.targetProprietaire || data.targetLocataire || (data.targetPartyIds && data.targetPartyIds.length > 0),
-  {
-    message: "Au moins un destinataire doit être sélectionné",
-    path: ["targetProprietaire"],
-  }
-);
-
 type MessageFormData = z.infer<typeof messageSchema>;
-type RequestFormData = z.infer<typeof requestSchema>;
 
 // Fonction helper pour obtenir une URL signée pour le téléchargement
 async function getSignedUrlForDownload(fileKey: string): Promise<string> {
@@ -184,8 +160,8 @@ interface NotaireBailChatSheetProps {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   trigger?: React.ReactNode;
-  /** Demande de pièces ou d'informations : ouvre la fenêtre « Demander » (remplace l'ancienne demande de document). */
-  onAsk?: (target: "OWNER" | "TENANT") => void;
+  /** Demande de pièces ou d'informations : ouvre la fenêtre « Demander ». */
+  onAsk: (target: "OWNER" | "TENANT") => void;
   /** Pièces du dossier où ranger un fichier reçu (« Ajouter » sur une pièce jointe). */
   filingSlots?: FilingSlot[];
   /** Ouvre une pièce dans la vérification, pour la valider une fois rangée. */
@@ -207,7 +183,6 @@ export function NotaireBailChatSheet({ bailId, dossierId, bailParties, selectedP
   const [sending, setSending] = useState(false);
   const sendLock = useSendLock();
   const [uploading, setUploading] = useState(false);
-  const [isRequestDialogOpen, setIsRequestDialogOpen] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [messageToDelete, setMessageToDelete] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -261,28 +236,6 @@ export function NotaireBailChatSheet({ bailId, dossierId, bailParties, selectedP
   } = useForm<MessageFormData>({
     resolver: zodResolver(messageSchema),
   });
-
-  const {
-    register: registerRequest,
-    handleSubmit: handleSubmitRequest,
-    reset: resetRequest,
-    watch,
-    setValue,
-    formState: { errors: requestErrors },
-  } = useForm<RequestFormData>({
-    resolver: zodResolver(requestSchema),
-    defaultValues: {
-      title: "",
-      content: "",
-      targetProprietaire: false,
-      targetLocataire: false,
-      targetPartyIds: [],
-    },
-  });
-
-  const targetProprietaire = watch("targetProprietaire");
-  const targetLocataire = watch("targetLocataire");
-  const targetPartyIds = watch("targetPartyIds") || [];
 
   const loadMessages = useCallback(async (isInitial = false) => {
     if (!open) return;
@@ -801,84 +754,6 @@ export function NotaireBailChatSheet({ bailId, dossierId, bailParties, selectedP
     }
   };
 
-  const onSubmitRequest = async (data: RequestFormData) => {
-    if (!selectedPartyId) {
-      toast.error("Erreur", {
-        description: "Veuillez sélectionner un destinataire",
-      });
-      return;
-    }
-    
-    const tempId = `temp-request-${Date.now()}-${Math.random()}`;
-    
-    // Créer une demande optimiste immédiatement
-    const optimisticRequest: any = {
-      id: tempId,
-      dossierId,
-      title: data.title,
-      content: data.content,
-      targetProprietaire: data.targetProprietaire,
-      targetLocataire: data.targetLocataire,
-      targetPartyIds: data.targetPartyIds || [],
-      status: "PENDING",
-      createdAt: new Date(),
-      createdById: session?.user?.id,
-      createdBy: {
-        id: session?.user?.id,
-        name: session?.user?.name,
-        email: session?.user?.email,
-      },
-      documents: [],
-    };
-
-    // Ajouter la demande optimiste immédiatement
-    setRequests(prev => [optimisticRequest, ...prev].sort((a, b) => 
-      new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-    ));
-    setOptimisticRequests(prev => {
-      const newMap = new Map(prev);
-      newMap.set(tempId, { tempId, status: 'sending' });
-      return newMap;
-    });
-
-    try {
-      setSending(true);
-      
-      const newRequest = await createNotaireRequest({
-        dossierId,
-        ...data,
-      });
-      
-      // Mettre à jour la demande optimiste avec le vrai ID
-      setOptimisticRequests(prev => {
-        const newMap = new Map(prev);
-        const entry = newMap.get(tempId);
-        if (entry) {
-          newMap.set(tempId, { ...entry, realId: newRequest.id, status: 'sent' });
-        }
-        return newMap;
-      });
-      
-      resetRequest();
-      setIsRequestDialogOpen(false);
-      // La demande sera remplacée par la vraie demande via Pusher
-    } catch (error: any) {
-      // Retirer la demande optimiste en cas d'erreur
-      setRequests(prev => prev.filter(r => r.id !== tempId));
-      setOptimisticRequests(prev => {
-        const newMap = new Map(prev);
-        newMap.delete(tempId);
-        return newMap;
-      });
-      
-      toast.error("Erreur", {
-        description: error.message || "Impossible de créer la demande",
-      });
-    } finally {
-      setSending(false);
-    }
-  };
-
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     if (files.length > 0) {
@@ -892,16 +767,6 @@ export function NotaireBailChatSheet({ bailId, dossierId, bailParties, selectedP
 
   const currentUserId = session?.user?.id;
   const isNotaire = userRole === Role.NOTAIRE;
-
-  // Mémoriser les propriétaires et locataires
-  const proprietaires = useMemo(() => 
-    bailParties.filter((p) => p.profilType === "PROPRIETAIRE"), 
-    [bailParties]
-  );
-  const locataires = useMemo(() => 
-    bailParties.filter((p) => p.profilType === "LOCATAIRE"), 
-    [bailParties]
-  );
 
   // Mémoriser la combinaison des messages et demandes triés par date
   const allItems = useMemo(() => {
@@ -926,31 +791,6 @@ export function NotaireBailChatSheet({ bailId, dossierId, bailParties, selectedP
     ];
     return items.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
   }, [messages, requests]);
-
-  // Trouver la partie sélectionnée pour pré-remplir le formulaire de demande
-  const selectedParty = selectedPartyId ? bailParties.find((p) => p.id === selectedPartyId) : null;
-  const isProprietaireSelected = selectedParty?.profilType === "PROPRIETAIRE";
-  const isLocataireSelected = selectedParty?.profilType === "LOCATAIRE";
-
-  // Pré-remplir le formulaire de demande quand le dialog s'ouvre avec une partie sélectionnée
-  useEffect(() => {
-    if (isRequestDialogOpen && selectedPartyId && selectedParty) {
-      setValue("targetProprietaire", isProprietaireSelected);
-      setValue("targetLocataire", isLocataireSelected);
-      setValue("targetPartyIds", [selectedPartyId]);
-    }
-  }, [isRequestDialogOpen, selectedPartyId, selectedParty, isProprietaireSelected, isLocataireSelected, setValue]);
-
-  const getPartyName = (party: typeof bailParties[0]) => {
-    if (party.entreprise) {
-      return party.entreprise.legalName || party.entreprise.name;
-    }
-    const primaryPerson = party.persons?.find((p) => p) || party.persons?.[0];
-    if (primaryPerson) {
-      return `${primaryPerson.firstName || ""} ${primaryPerson.lastName || ""}`.trim() || "Client";
-    }
-    return "Client";
-  };
 
   const defaultTrigger = (
     <Button variant="outline" size="sm">
@@ -996,7 +836,7 @@ export function NotaireBailChatSheet({ bailId, dossierId, bailParties, selectedP
           loading={initialLoading}
           refreshing={refreshing && messages.length > 0}
           emptyTitle="Aucun message pour le moment"
-          emptyHint="Commencez la conversation !"
+          emptyHint="Votre message arrive aussi par e-mail si la personne n'est pas connectée."
           composer={{
             value: watchMessage("content") || "",
             onChange: (value) => setValueMessage("content", value),
@@ -1010,22 +850,15 @@ export function NotaireBailChatSheet({ bailId, dossierId, bailParties, selectedP
             actions: [
               {
                 id: "request",
-                label: onAsk ? "Demander des pièces ou informations" : "Demande de document",
+                label: "Demander des pièces ou informations",
                 icon: FileText,
                 onSelect: () => {
-                  if (onAsk && selectedPartyId && selectedPartyId !== "all") {
-                    const party = bailParties.find((p) => p.id === selectedPartyId);
-                    onAsk(party?.profilType === "LOCATAIRE" ? "TENANT" : "OWNER");
+                  const party = selectedPartyId && selectedPartyId !== "all" ? bailParties.find((p) => p.id === selectedPartyId) : null;
+                  if (!party) {
+                    toast.error("Choisissez d'abord le propriétaire ou le locataire");
                     return;
                   }
-                  if (!selectedPartyId || selectedPartyId === "all") {
-                    toast.error("Destinataire requis", {
-                      description:
-                        "Veuillez sélectionner un propriétaire ou locataire pour créer une demande",
-                    });
-                    return;
-                  }
-                  setIsRequestDialogOpen(true);
+                  onAsk(party.profilType === "LOCATAIRE" ? "TENANT" : "OWNER");
                 },
               },
               {
@@ -1038,7 +871,7 @@ export function NotaireBailChatSheet({ bailId, dossierId, bailParties, selectedP
             files: selectedFiles.map((file) => ({ name: file.name, size: file.size })),
             onRemoveFile: removeFile,
             sending: sending || uploading,
-            placeholder: "Tapez votre message...",
+            placeholder: "Votre message",
             error: messageErrors.content?.message,
             onTyping: () => {
               if (pusherChannelRef.current && session?.user?.id) {
@@ -1118,176 +951,6 @@ export function NotaireBailChatSheet({ bailId, dossierId, bailParties, selectedP
           className="hidden"
           multiple
         />
-
-        {/* Dialog pour créer une demande (ouvert depuis la barre d'écriture) */}
-        {isNotaire && (
-          <Dialog open={isRequestDialogOpen} onOpenChange={setIsRequestDialogOpen}>
-            <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto rounded-2xl">
-              <DialogHeader>
-                <DialogTitle className="text-[17px] font-semibold tracking-tight">
-                  Créer une demande de document
-                </DialogTitle>
-                <DialogDescription className="text-[12.5px]">
-                  {selectedParty && otherUser?.partyName
-                    ? `Demander un document à ${otherUser.partyName} (${otherUser.profilType})`
-                    : "Demander des documents aux parties du dossier"}
-                </DialogDescription>
-              </DialogHeader>
-
-              <form onSubmit={handleSubmitRequest((data) => sendLock(() => onSubmitRequest(data)))} className="space-y-4">
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="title"
-                    className="text-[10px] font-semibold uppercase tracking-[0.08em] text-slate-400"
-                  >
-                    Nom du document *
-                  </label>
-                  <input
-                    id="title"
-                    placeholder="Ex. Pièce d'identité"
-                    {...registerRequest("title")}
-                    className="w-full rounded-xl bg-slate-50 px-3.5 py-2.5 text-base text-slate-800 outline-none ring-1 ring-slate-200/80 transition-shadow placeholder:text-slate-400 focus:ring-2 focus:ring-[#4373f5]/40"
-                  />
-                  {requestErrors.title && (
-                    <p className="text-[12px] font-medium text-red-600">
-                      {requestErrors.title.message}
-                    </p>
-                  )}
-                </div>
-
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="content"
-                    className="text-[10px] font-semibold uppercase tracking-[0.08em] text-slate-400"
-                  >
-                    Contenu de la demande *
-                  </label>
-                  <textarea
-                    id="content"
-                    rows={5}
-                    placeholder="Décrivez en détail ce que vous demandez..."
-                    {...registerRequest("content")}
-                    className="w-full resize-none rounded-xl bg-slate-50 px-3.5 py-2.5 text-base leading-relaxed text-slate-800 outline-none ring-1 ring-slate-200/80 transition-shadow placeholder:text-slate-400 focus:ring-2 focus:ring-[#4373f5]/40"
-                  />
-                  {requestErrors.content && (
-                    <p className="text-[12px] font-medium text-red-600">
-                      {requestErrors.content.message}
-                    </p>
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-slate-400">
-                    Destinataire
-                  </p>
-
-                  {/* Si une partie précise est sélectionnée, elle s'impose */}
-                  {selectedParty && otherUser ? (
-                    <div className="flex items-center gap-2 rounded-xl bg-slate-50 px-3.5 py-2.5 ring-1 ring-slate-200/80">
-                      <User className="h-4 w-4 shrink-0 text-slate-400" />
-                      <span className="text-[13px] font-semibold text-slate-800">
-                        {otherUser.partyName || otherUser.name}
-                      </span>
-                      {otherUser.profilType && (
-                        <span className="rounded-full bg-white px-2 py-0.5 text-[10.5px] font-semibold text-slate-500 ring-1 ring-slate-200/70">
-                          {otherUser.profilType}
-                        </span>
-                      )}
-                    </div>
-                  ) : (
-                    <>
-                      {proprietaires.length > 0 && (
-                        <div className="space-y-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setValue("targetProprietaire", !targetProprietaire)}
-                            className={cn(
-                              "w-full rounded-xl px-3.5 py-2.5 text-left text-[12.5px] font-semibold transition-colors",
-                              targetProprietaire
-                                ? "bg-[#4373f5]/10 text-[#3563e9] ring-1 ring-[#4373f5]/30"
-                                : "bg-slate-50 text-slate-500 ring-1 ring-slate-200/80 hover:text-slate-800",
-                            )}
-                          >
-                            Propriétaire{proprietaires.length > 1 ? "s" : ""}
-                          </button>
-                          {targetProprietaire && (
-                            <ul className="space-y-0.5 pl-3.5">
-                              {proprietaires.map((prop) => (
-                                <li key={prop.id} className="text-[12px] text-slate-500">
-                                  • {getPartyName(prop)}
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                        </div>
-                      )}
-
-                      {locataires.length > 0 && (
-                        <div className="space-y-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setValue("targetLocataire", !targetLocataire)}
-                            className={cn(
-                              "w-full rounded-xl px-3.5 py-2.5 text-left text-[12.5px] font-semibold transition-colors",
-                              targetLocataire
-                                ? "bg-[#4373f5]/10 text-[#3563e9] ring-1 ring-[#4373f5]/30"
-                                : "bg-slate-50 text-slate-500 ring-1 ring-slate-200/80 hover:text-slate-800",
-                            )}
-                          >
-                            Locataire{locataires.length > 1 ? "s" : ""}
-                          </button>
-                          {targetLocataire && (
-                            <ul className="space-y-0.5 pl-3.5">
-                              {locataires.map((loc) => (
-                                <li key={loc.id} className="text-[12px] text-slate-500">
-                                  • {getPartyName(loc)}
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                        </div>
-                      )}
-
-                      {proprietaires.length === 0 && locataires.length === 0 && (
-                        <p className="text-[12.5px] text-slate-500">
-                          Aucune partie disponible dans ce dossier
-                        </p>
-                      )}
-                    </>
-                  )}
-
-                  {requestErrors.targetProprietaire && !selectedParty && (
-                    <p className="text-[12px] font-medium text-red-600">
-                      {requestErrors.targetProprietaire.message}
-                    </p>
-                  )}
-                </div>
-
-                <DialogFooter className="gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsRequestDialogOpen(false);
-                      resetRequest();
-                    }}
-                    disabled={sending}
-                    className="rounded-xl px-4 py-2.5 text-[12.5px] font-semibold text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 disabled:opacity-50"
-                  >
-                    Annuler
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={sending}
-                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-[#5b85f7] to-[#3563e9] px-4 py-2.5 text-[12.5px] font-semibold text-white shadow-[0_10px_22px_-12px_rgba(53,99,233,0.9)] transition-opacity disabled:opacity-50"
-                  >
-                    {sending && <Loader2 className="h-4 w-4 animate-spin" />}
-                    Créer la demande
-                  </button>
-                </DialogFooter>
-              </form>
-            </DialogContent>
-          </Dialog>
-        )}
 
         {/* Dialog de confirmation de suppression */}
         <ConfirmDialog

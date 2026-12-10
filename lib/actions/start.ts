@@ -8,12 +8,15 @@ import { triggerOwnerFormEmail } from "@/lib/inngest/helpers";
 import { createNotificationForAllUsers } from "@/lib/utils/notifications";
 import { createUserForClient } from "@/lib/utils/user-creation";
 import { z } from "zod";
+import { checkEmailInput } from "@/lib/email-check";
 
 const startOwnerSchema = z.object({
   role: z.literal("PROPRIETAIRE"),
   email: z.string().email("Email invalide"),
   /** Bail choisi sur l'accueil (« Votre bail notarié commercial commence ici ») : prérempli dans le formulaire. */
   bailFamily: z.nativeEnum(BailFamille).optional(),
+  /** La personne a vu la correction proposée (« Vouliez-vous dire … ? ») et garde son adresse. */
+  confirmed: z.boolean().optional(),
 });
 
 const startTenantSchema = z.object({
@@ -134,6 +137,21 @@ export async function startAsOwner(data: StartOwnerInput) {
   // Seul le compte de connexion existe (invisible dans l'interface), pour que le code puisse partir ;
   // la fiche, le formulaire et la notification à l'équipe viennent après le code (openOwnerFileAfterOtp).
   if (!isExistingClient) {
+    // Adresse inconnue : une faute de frappe ou un domaine sans messagerie se voit avant l'envoi du code, sinon la
+    // personne attend un code qui n'arrivera jamais et repart sans que personne le sache.
+    const check = await checkEmailInput(email);
+    if (check.domain === "no-mail-server") {
+      return {
+        success: false,
+        invalidEmail: true,
+        suggestion: check.suggestion,
+        message: `Cette adresse ne peut pas recevoir d'e-mails : « ${email.split("@")[1]} » n'a pas de messagerie. Vérifiez-la.`,
+      };
+    }
+    if (check.suggestion && !validated.confirmed) {
+      return { success: false, suggestion: check.suggestion, message: `Vouliez-vous dire ${check.suggestion} ?` };
+    }
+
     const existingUser = await prisma.user.findUnique({ where: { email }, select: { id: true } });
     if (!existingUser) {
       try {

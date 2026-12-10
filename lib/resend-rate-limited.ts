@@ -1,5 +1,5 @@
 import { resend } from "@/lib/resend";
-import { markEmailIfNotProduction } from "@/lib/email-test-marker";
+import { emailEnvironmentTag, markEmailIfNotProduction } from "@/lib/email-test-marker";
 
 function readPositiveNumber(envValue: string | undefined, fallback: number): number {
   if (!envValue) return fallback;
@@ -311,6 +311,12 @@ class RateLimiter {
 // Instance singleton du rate limiter
 const rateLimiter = new RateLimiter();
 
+/** Ajoute l'étiquette d'environnement (voir emailEnvironmentTag) : le webhook Resend trie les retours avec. */
+function withEnvironmentTag(options: Parameters<typeof resend.emails.send>[0]): Parameters<typeof resend.emails.send>[0] {
+  const tags = (options.tags ?? []).filter((tag) => tag.name !== "env");
+  return { ...options, tags: [...tags, { name: "env", value: emailEnvironmentTag() }] };
+}
+
 /**
  * Wrapper pour resend.emails.send avec rate limiting et retry automatique
  * Respecte une limite locale conservatrice pour réduire les 429
@@ -328,7 +334,7 @@ export async function sendEmailWithRateLimit<T>(
  * Hors production, l'email est marqué comme envoi de test ([TEST] + bandeau)
  */
 export async function resendSendEmail(options: Parameters<typeof resend.emails.send>[0]) {
-  const preparedOptions = await markEmailIfNotProduction(options);
+  const preparedOptions = withEnvironmentTag(await markEmailIfNotProduction(options));
   return sendEmailWithRateLimit(() => resend.emails.send(preparedOptions));
 }
 

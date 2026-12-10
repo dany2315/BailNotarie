@@ -69,6 +69,9 @@ export function PiecesSection({
     diagnosticsProgress?: DiagnosticsProgress;
     /** Personnes qui remplissent encore leur formulaire : relancées, rien ne leur est demandé à part. */
     formPending?: Array<"OWNER" | "TENANT">;
+    /** Parcours du notaire : ce qu'il compare avec chaque pièce, et sa fin (la comparution). */
+    pieceAside?: React.ComponentProps<typeof GuidedReview>["pieceAside"];
+    endSheet?: React.ComponentProps<typeof GuidedReview>["endSheet"];
   };
   /** Lecture des diagnostics (décisions par diagnostic, envoi au propriétaire) : dans le panneau de la pièce. */
   diagnostics?: React.ReactNode;
@@ -285,6 +288,8 @@ export function PiecesSection({
           bailId={bailId}
           asksOnly={asksOnly}
           formPending={guided.formPending ?? []}
+          pieceAside={guided.pieceAside}
+          endSheet={guided.endSheet}
           onExit={() => setReview(null)}
         />
       )}

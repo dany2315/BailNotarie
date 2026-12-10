@@ -24,7 +24,7 @@ export function waitingRequests(requests: StaffComplementRequest[], target: Targ
   return requests.filter((r) => r.target === target && r.status === "OPEN");
 }
 
-const TEAM_BADGE = "rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700";
+const TEAM_BADGE = "rounded-md bg-slate-100 px-1.5 py-0.5 text-[12px] font-semibold text-slate-700";
 
 /** Les relances du notaire lui-même (jamais celles de l'équipe). */
 export function remindHistory(summary: NotaireReminderSummary | undefined) {
@@ -86,7 +86,7 @@ export function NotaireRemindButton({
                     <span>
                       {who} · {lower(w.label)}
                     </span>
-                    <span className="text-[11.5px] text-muted-foreground">
+                    <span className="text-[12px] text-muted-foreground">
                       Attendu depuis le {fmtDay(w.since)}
                       {w.mine > 0 ? ` · relancé ${w.mine} fois` : ""}
                     </span>
@@ -98,7 +98,7 @@ export function NotaireRemindButton({
                       {who} · pièces demandées
                       {waiting.some((r) => r.origin === "TEAM") && <span className={TEAM_BADGE}>Par l&apos;équipe BailNotarie</span>}
                     </span>
-                    <span className="text-[11.5px] text-muted-foreground">
+                    <span className="text-[12px] text-muted-foreground">
                       {pending} élément{pending > 1 ? "s" : ""} attendu{pending > 1 ? "s" : ""}
                       {reminders[t].count > 0 ? ` · relancé ${reminders[t].count} fois` : ""}
                     </span>

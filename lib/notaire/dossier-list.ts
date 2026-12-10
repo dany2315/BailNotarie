@@ -2,7 +2,6 @@
 
 import { cache } from "react";
 import { getDossiersByNotaire } from "@/lib/actions/notaires";
-import { DOSSIER_TAB_STATUSES } from "@/lib/utils/bails-labels";
 
 export interface DossierListItem {
   id: string;
@@ -42,9 +41,4 @@ export async function notaireDossierList(userId: string): Promise<DossierListIte
       assignedAt: d.assignedAt ? new Date(d.assignedAt).toISOString() : null,
     };
   });
-}
-
-/** Dossier ouvert par défaut : le premier en cours, sinon le premier. */
-export function defaultDossierId(list: DossierListItem[]): string | null {
-  return (list.find((d) => DOSSIER_TAB_STATUSES.en_cours.includes(d.status)) ?? list[0])?.id ?? null;
 }

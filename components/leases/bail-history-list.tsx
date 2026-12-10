@@ -7,16 +7,23 @@ import {
   Ban,
   BellRing,
   CheckCheck,
+  CircleCheck,
   CircleDot,
+  CircleSlash,
   CreditCard,
   FileCheck2,
+  FileMinus2,
   FilePlus2,
   FileQuestion,
+  FileUp,
+  Gavel,
   Inbox,
   Landmark,
   Mail,
   PenLine,
+  Pencil,
   Phone,
+  Sparkles,
   Undo2,
   UserPlus,
   XCircle,
@@ -43,6 +50,13 @@ const ICONS: Record<HistoryIcon, LucideIcon> = {
   email: Mail,
   call: Phone,
   snooze: AlarmClockOff,
+  edit: Pencil,
+  ai: Sparkles,
+  document: FileUp,
+  documentRemoved: FileMinus2,
+  check: CircleCheck,
+  uncheck: CircleSlash,
+  decision: Gavel,
 };
 
 const TONES: Record<HistoryTone, string> = {
@@ -58,14 +72,17 @@ const TONES: Record<HistoryTone, string> = {
 const FILTERS: Array<{ value: "tout" | HistoryCategory; label: string }> = [
   { value: "tout", label: "Tout" },
   { value: "etapes", label: "Étapes" },
+  { value: "modifications", label: "Modifications" },
+  { value: "pieces", label: "Pièces" },
   { value: "demandes", label: "Demandes" },
   { value: "relances", label: "Relances" },
 ];
 
 /** Événements montrés d'abord ; le reste derrière « Voir plus ancien ». */
 const FIRST_PAGE = 12;
-/** Pièces listées sous une demande avant « + N autres ». */
+/** Pièces listées sous une demande, ou données modifiées, avant « + N autres ». */
 const FIRST_ITEMS = 3;
+const FIRST_CHANGES = 4;
 
 /** Fuseau du premier rendu, le même sur le serveur et dans le navigateur ; celui de l'appareil ensuite. */
 const FIRST_ZONE = "Europe/Paris";
@@ -100,7 +117,7 @@ function zoneLabel(timeZone: string) {
  * Historique du dossier, lisible sur téléphone : regroupé par jour, une ligne par événement (quoi, qui, à quelle
  * heure), les changements de statut en pastilles, et un filtre Étapes / Demandes / Relances.
  */
-export function BailHistoryList({ events }: { events: HistoryEvent[] }) {
+export function BailHistoryList({ events, emptyText }: { events: HistoryEvent[]; emptyText?: string }) {
   const [filter, setFilter] = React.useState<"tout" | HistoryCategory>("tout");
   const [showAll, setShowAll] = React.useState(false);
   const [timeZone, setTimeZone] = React.useState(FIRST_ZONE);
@@ -116,7 +133,7 @@ export function BailHistoryList({ events }: { events: HistoryEvent[] }) {
   }, [events]);
 
   if (events.length === 0) {
-    return <p className="text-[14px] text-muted-foreground">Rien n&apos;est encore enregistré pour ce dossier.</p>;
+    return <p className="text-[14px] text-muted-foreground">{emptyText ?? "Rien n'est encore enregistré pour ce dossier."}</p>;
   }
 
   const filtered = filter === "tout" ? events : events.filter((event) => event.category === filter);
@@ -194,9 +211,12 @@ export function BailHistoryList({ events }: { events: HistoryEvent[] }) {
 
 function HistoryRow({ event, time, last }: { event: HistoryEvent; time: string; last: boolean }) {
   const [open, setOpen] = React.useState(false);
+  const [openChanges, setOpenChanges] = React.useState(false);
   const Icon = ICONS[event.icon];
   const items = event.items ?? [];
   const shown = open ? items : items.slice(0, FIRST_ITEMS);
+  const changes = event.changes ?? [];
+  const shownChanges = openChanges ? changes : changes.slice(0, FIRST_CHANGES);
 
   return (
     <li className="relative flex gap-3">
@@ -210,6 +230,7 @@ function HistoryRow({ event, time, last }: { event: HistoryEvent; time: string; 
         <p className="text-[12.5px] leading-snug text-muted-foreground" suppressHydrationWarning>
           {time}
           {event.actor ? ` · ${event.actor}` : ""}
+          {event.source && <span className="ml-1.5 rounded-full bg-muted px-1.5 py-px text-[11.5px] font-medium text-muted-foreground">{event.source}</span>}
         </p>
         {event.statusChange && (
           <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[12.5px]">
@@ -223,6 +244,31 @@ function HistoryRow({ event, time, last }: { event: HistoryEvent; time: string; 
           </p>
         )}
         {event.detail && <p className="text-[13.5px] leading-snug text-foreground/80">{event.detail}</p>}
+        {changes.length > 0 && (
+          <dl className="mt-0.5 flex flex-col gap-1 text-[13.5px] leading-snug">
+            {shownChanges.map((change, index) => (
+              <div key={`${change.label}-${index}`} className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+                <dt className="text-muted-foreground">{change.label} :</dt>
+                <dd className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 break-words">
+                  {change.from !== null && (
+                    <>
+                      <span className="text-muted-foreground line-through decoration-muted-foreground/60">{change.from}</span>
+                      <ArrowRight className="size-3 shrink-0 self-center text-muted-foreground" aria-label="devient" />
+                    </>
+                  )}
+                  {change.to !== null ? <span className="font-medium text-foreground">{change.to}</span> : <span className="italic text-muted-foreground">effacé</span>}
+                </dd>
+              </div>
+            ))}
+            {changes.length > FIRST_CHANGES && (
+              <div>
+                <button type="button" onClick={() => setOpenChanges((value) => !value)} className="text-[13px] font-medium text-primary hover:underline">
+                  {openChanges ? "Voir moins" : `+ ${changes.length - FIRST_CHANGES} autre${changes.length - FIRST_CHANGES > 1 ? "s" : ""}`}
+                </button>
+              </div>
+            )}
+          </dl>
+        )}
         {items.length > 0 && (
           <ul className="mt-0.5 flex flex-col gap-0.5 text-[13.5px] leading-snug text-foreground/80">
             {shown.map((item, index) => (

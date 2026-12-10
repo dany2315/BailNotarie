@@ -93,7 +93,7 @@ export function ChatFilingMenu({
           disabled={busy}
           title={current ? `Rangée : ${current.group} · ${current.label}` : "Ranger dans une pièce du dossier"}
           className={cn(
-            "inline-flex h-8 min-w-0 max-w-[9.5rem] shrink-0 items-center gap-1 rounded-lg px-2 text-[11.5px] font-semibold transition-colors disabled:opacity-60",
+            "inline-flex h-8 min-w-0 max-w-[9.5rem] shrink-0 items-center gap-1 rounded-lg px-2 text-[12px] font-semibold transition-colors disabled:opacity-60",
             mine ? "text-white/80 hover:bg-white/20 hover:text-white" : "text-[#3563e9] hover:bg-[#4373f5]/10",
             current && !mine && "text-emerald-700 hover:bg-emerald-50",
           )}
@@ -115,7 +115,7 @@ export function ChatFilingMenu({
           groups.map((group, index) => (
             <React.Fragment key={group.title}>
               {index > 0 && <DropdownMenuSeparator />}
-              <DropdownMenuLabel className="truncate px-2 pb-1 pt-1.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-400">
+              <DropdownMenuLabel className="truncate px-2 pb-1 pt-1.5 text-[12px] font-semibold uppercase tracking-[0.08em] text-slate-500">
                 {group.title}
               </DropdownMenuLabel>
               {group.slots.map((slot) => {
@@ -131,7 +131,7 @@ export function ChatFilingMenu({
                     {here ? (
                       <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
                     ) : slot.required && slot.documentIds.length === 0 ? (
-                      <span className="shrink-0 text-[11px] font-medium text-amber-600">manquante</span>
+                      <span className="shrink-0 text-[12px] font-medium text-amber-700">manquante</span>
                     ) : null}
                   </DropdownMenuItem>
                 );

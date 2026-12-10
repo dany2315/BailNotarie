@@ -54,6 +54,7 @@ import { formatPhone } from "@/lib/utils/phone-format";
 import { format } from "date-fns";
 import type { BailTermInput } from "@/components/admin/bail-terms-editor";
 import { assessDpe } from "@/lib/utils/dpe";
+import { rentRulePointKeys } from "@/lib/utils/legal-points";
 import { PropertyFurnitureEditor } from "@/components/admin/property-editors";
 import { commercialComplianceRules, commercialDepositWarning, type RuleTone, type RuleView } from "@/lib/utils/commercial-compliance";
 import { asksBoughtDuringMarriage, commercialPaymentText, commercialTermsToForm, commercialVatText, complexTypeValue } from "@/lib/utils/commercial-terms";
@@ -88,6 +89,7 @@ import { isDiagnosticAnalysisConfigured } from "@/lib/diagnostics/openai";
 import { loadDiagnosticState } from "@/lib/diagnostics/state";
 import { LocalDateTime } from "@/components/shared/local-date-time";
 import { formatDateTime } from "@/lib/utils/formatters";
+import { getEmailStatusViews } from "@/lib/email-status";
 
 export const dynamic = "force-dynamic";
 // « Analyser les diagnostics » lit les fichiers après la réponse : jusqu'à 2 minutes pour un gros dossier.
@@ -715,38 +717,10 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   const relocMissing =
     !!relocation &&
     (relocation.status === "over" || (relocation.status === "missing" && !relocation.undeclared) || missingProofs.length > 0);
+  const rulePointKeys = rentRulePointKeys({ lease, property, surface, zoneCode: rentCap?.zone?.code || null, proofIds });
   const rulesPoints = [
-    {
-      key: pointKey("rules:plafond", [
-        lease.rentAmount,
-        surface,
-        property?.inseeCode || null,
-        rentCap?.zone?.code || null,
-        property?.mainRooms ?? null,
-        property?.constructionPeriod || null,
-        lease.bailType,
-        lease.rentSupplementReason || null,
-        lease.rentCapExemption || null,
-        lease.effectiveDate ? new Date(lease.effectiveDate).toISOString().slice(0, 10) : null,
-      ]),
-      label: "Plafond de loyer",
-    },
-    {
-      key: pointKey("rules:relocation", [
-        lease.rentAmount,
-        property?.inseeCode || null,
-        property?.dpeClass || null,
-        lease.relocationLetBefore ?? null,
-        lease.previousTenantLeftAt ? new Date(lease.previousTenantLeftAt).toISOString().slice(0, 10) : null,
-        lease.previousRentAmount ?? null,
-        lease.previousRentRevisedRecently ?? null,
-        lease.rentIncreaseReason || null,
-        lease.worksAmount ?? null,
-        lease.neighborhoodRent ?? null,
-        ...proofIds,
-      ]),
-      label: "Évolution du loyer",
-    },
+    { key: rulePointKeys.cap, label: "Plafond de loyer" },
+    { key: rulePointKeys.relocation, label: "Évolution du loyer" },
   ];
   // DPE saisi à la main : à saisir, expiré ou classe interdite à la location = bloquant.
   // Bail commercial : DPE à annexer, sans interdiction de louer selon la classe (propre au logement).
@@ -1007,6 +981,8 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   };
   const ownerContact = contactOf(owner);
   const tenantContact = contactOf(tenant);
+  const contactEmailStatuses = await getEmailStatusViews([ownerContact.email, tenantContact.email]);
+  const emailStatusOf = (email: string | null) => (email ? contactEmailStatuses[email.trim().toLowerCase()] ?? null : null);
 
   // « Le bail » réunit le bail et ses contrôles légaux (pièces obligatoires : dans « À faire »).
   const bailAndRules = summarize([...notAsked(bailStates), ...rulesStates.filter((st) => !movedRuleKeys.has(st.key))]);
@@ -1934,6 +1910,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
             name={ownerName || null}
             phone={ownerContact.phone}
             email={ownerContact.email}
+            emailStatus={emailStatusOf(ownerContact.email)}
             href={owner ? `/interface/clients/${owner.id}` : null}
             bailId={lease.id}
             target="OWNER"
@@ -1944,6 +1921,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
             name={tenantName || null}
             phone={tenantContact.phone}
             email={tenantContact.email}
+            emailStatus={emailStatusOf(tenantContact.email)}
             href={tenant ? `/interface/clients/${tenant.id}` : null}
             bailId={lease.id}
             target="TENANT"
@@ -2345,7 +2323,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
                 {(bailAndRules.missing > 0 || bailAndRules.pendingKeys.length > 0) && (
                   <StateChip tone={summaryChip(bailAndRules).tone}>{summaryChip(bailAndRules).label}</StateChip>
                 )}
-                {!bailLocked && <ValidateAllButton bailId={lease.id} pointKeys={bailAndRules.pendingKeys} />}
+                {!bailLocked && <ValidateAllButton bailId={lease.id} pointKeys={bailAndRules.pendingKeys} label="Bail et conditions : tout le bloc" />}
                 {owner && !teamFrozen && (
                   <ComplementRequestButton bailId={lease.id} target="OWNER" label="Demander" icon={<MessageSquarePlus className="size-4" />} />
                 )}

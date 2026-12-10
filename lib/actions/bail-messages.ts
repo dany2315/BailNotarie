@@ -450,6 +450,8 @@ async function notifyOfflineRecipients(
 
     // Trouver les destinataires potentiels selon le rôle de l'expéditeur
     let recipientUsers: { id: string; email: string; name: string | null }[] = [];
+    // Dossier du notaire : le lien de l'e-mail l'ouvre directement.
+    let notaireDossierId: string | null = null;
 
     if (sender.role === Role.UTILISATEUR) {
       // Si l'expéditeur est un client, notifier le notaire assigné
@@ -468,6 +470,7 @@ async function notifyOfflineRecipients(
       
       if (assignment?.notaire) {
         recipientUsers = [assignment.notaire];
+        notaireDossierId = assignment.id;
       }
     } else if (sender.role === Role.NOTAIRE && recipientPartyId) {
       // Si l'expéditeur est un notaire, notifier uniquement les utilisateurs de la partie destinataire
@@ -497,7 +500,7 @@ async function notifyOfflineRecipients(
         // Déterminer l'URL du chat selon le type de destinataire
         const baseUrl = process.env.NEXT_PUBLIC_URL || "https://www.bailnotarie.fr";
         const chatUrl = sender.role === Role.UTILISATEUR
-          ? `${baseUrl}/notaire/dossiers` // Le notaire accède au chat depuis ses dossiers
+          ? `${baseUrl}/notaire/dossiers${notaireDossierId ? `/${notaireDossierId}` : ""}` // Le notaire : le dossier concerné
           : `${baseUrl}/client/proprietaire/baux/${bailId}`; // Le client accède au chat depuis son bail
 
         // Envoyer la notification via Inngest (throttled pour éviter le spam)
@@ -1311,7 +1314,7 @@ export async function addDocumentToNotaireRequestWithS3Urls(
           requestTitle: request.title,
           documentNames,
           bailAddress: dossierWithNotaire.bail?.property?.fullAddress || null,
-          chatUrl: `${baseUrl}/notaire/dossiers`,
+          chatUrl: `${baseUrl}/notaire/dossiers/${dossierWithNotaire.id}`,
         });
         
         console.log("[addDocumentToNotaireRequestWithS3Urls] Email envoyé avec succès via Inngest");
@@ -1536,7 +1539,7 @@ export async function addDocumentToNotaireRequest(
           requestTitle: request.title,
           documentNames,
           bailAddress: dossierWithNotaire.bail?.property?.fullAddress || null,
-          chatUrl: `${baseUrl}/notaire/dossiers`,
+          chatUrl: `${baseUrl}/notaire/dossiers/${dossierWithNotaire.id}`,
         });
         
         console.log("[addDocumentToNotaireRequest] Email envoyé avec succès via Inngest");

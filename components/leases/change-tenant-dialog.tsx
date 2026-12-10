@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { CompletionChip } from "@/components/shared/completion-chip";
 import { changeBailTenantAdmin, searchTenantsAdmin, type TenantOption } from "@/lib/actions/admin-bail-edit";
 import { cn } from "@/lib/utils";
+import { EmailCheckHint } from "@/components/shared/email-check-hint";
 
 type Mode = "existing" | "email";
 
@@ -198,6 +199,7 @@ export function ChangeTenantDialog({
               value={email}
               onChange={(event) => setEmail(event.target.value)}
             />
+            <EmailCheckHint value={email} onFix={(v: string) => setEmail(v)} />
             <span className="text-xs text-muted-foreground">Si cet e-mail correspond déjà à un locataire, sa fiche est reprise.</span>
           </div>
         )}

@@ -34,6 +34,7 @@ import { getPropertyTypeLabel } from "@/lib/utils/property-labels";
 import { getPropertyLegalStatusLabel } from "@/lib/utils/legaleStatus-label";
 import { getBailTypeLabel } from "@/lib/utils/bails-labels";
 import { surfaceWarning } from "@/lib/utils/surface";
+import { EmailCheckHint } from "@/components/shared/email-check-hint";
 // Composant séparé pour la validation du dépôt de garantie (évite les re-renders)
 const BailSecurityDepositValidation = ({ control }: { control: any }) => {
   const bailType = useWatch({ control, name: "bailType" });
@@ -433,6 +434,7 @@ export function FullClientForm({ onSubmit }: FullClientFormProps) {
                   <div className="space-y-2">
                     <Label htmlFor="email">Email *</Label>
                     <Input id="email" type="email" {...form.register("email")} disabled={isLoading} />
+                    <EmailCheckHint value={form.watch("email")} onFix={(v: string) => form.setValue("email", v, { shouldDirty: true, shouldValidate: true })} />
                     {form.formState.errors.email && (
                       <p className="text-sm text-destructive">{(form.formState.errors.email as any)?.message}</p>
                     )}
@@ -503,6 +505,7 @@ export function FullClientForm({ onSubmit }: FullClientFormProps) {
                     <div className="space-y-2">
                       <Label htmlFor="email">Email *</Label>
                       <Input id="email" type="email" {...form.register("email")} disabled={isLoading} />
+                      <EmailCheckHint value={form.watch("email")} onFix={(v: string) => form.setValue("email", v, { shouldDirty: true, shouldValidate: true })} />
                       {form.formState.errors.email && (
                         <p className="text-sm text-destructive">{(form.formState.errors.email as any)?.message}</p>
                       )}
@@ -918,6 +921,7 @@ export function FullClientForm({ onSubmit }: FullClientFormProps) {
             <div className="space-y-2">
               <Label htmlFor="tenantEmail">Email du locataire</Label>
               <Input id="tenantEmail" type="email" {...form.register("tenantEmail")} disabled={isLoading} />
+              <EmailCheckHint value={form.watch("tenantEmail")} onFix={(v: string) => form.setValue("tenantEmail", v, { shouldDirty: true, shouldValidate: true })} />
               {form.formState.errors.tenantEmail && (
                 <p className="text-sm text-destructive">{(form.formState.errors.tenantEmail as any)?.message}</p>
               )}

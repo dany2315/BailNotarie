@@ -72,7 +72,7 @@ export function CheckPoint({
     // Sans rond, la colonne du rond n'existe que sur grand écran (alignement) : sur téléphone, le texte prend toute la largeur.
     const hasBullet = state === "missing" || !!verify;
     const bullet =
-      state === "missing" ? <PointIcon state="missing" /> : verify ? <VerifyBullet {...verify} /> : <span aria-hidden className="hidden size-[22px] @2xl:block" />;
+      state === "missing" ? <PointIcon state="missing" /> : verify ? <VerifyBullet {...verify} label={typeof label === "string" ? label : undefined} /> : <span aria-hidden className="hidden size-[22px] @2xl:block" />;
     const col = hasBullet ? "col-start-2" : "col-start-1";
     const showBody = !foldable || open;
     // Rien à faire sur la ligne : les boutons (Modifier…) n'apparaissent qu'au survol, sur ordinateur.
@@ -130,7 +130,7 @@ export function CheckPoint({
         !actionsBelow && "@xl:grid-cols-[22px_minmax(0,1fr)_auto]",
       )}
     >
-      {verify && state !== "missing" ? <VerifyBullet {...verify} /> : <PointIcon state={state} />}
+      {verify && state !== "missing" ? <VerifyBullet {...verify} label={typeof label === "string" ? label : undefined} /> : <PointIcon state={state} />}
       <div className="flex min-w-0 flex-col gap-1">
         <span className="text-[14.5px] font-semibold leading-snug">{label}</span>
         {children && <div className="whitespace-pre-line break-words text-sm leading-relaxed text-foreground/80">{children}</div>}

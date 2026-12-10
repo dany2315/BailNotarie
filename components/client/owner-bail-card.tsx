@@ -38,6 +38,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { BailChatSheet } from "@/components/client/bail-chat-sheet";
+import { EmailCheckHint } from "@/components/shared/email-check-hint";
 
 export type OwnerBailCardData = {
   id: string;
@@ -489,6 +490,7 @@ export function OwnerBailCard({
                 if (event.key === "Enter") handleAddTenant();
               }}
             />
+            <EmailCheckHint value={tenantEmail} onFix={(v: string) => setTenantEmail(v)} />
           </div>
           <DialogFooter className="flex-col gap-2 sm:flex-col">
             <Button

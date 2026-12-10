@@ -1,5 +1,7 @@
 "use server";
 
+import { withIntakeChanges } from "@/lib/fiche/intake-actor";
+
 import { guardAction } from "@/lib/utils/action-error";
 import { prisma  } from "@/lib/prisma";
 import { verifyFeePayment } from "@/lib/payments/dossier-payment";
@@ -217,6 +219,11 @@ export async function getIntakeLinkByToken(token: string) {
 }
 
 export async function submitIntake(data: unknown) {
+  // Le client remplit son formulaire (lien sans connexion) : ses réponses vont dans le journal de la fiche.
+  return withIntakeChanges((data as { token?: unknown } | null)?.token, () => submitIntakeInner(data));
+}
+
+async function submitIntakeInner(data: unknown) {
   const validated = submitIntakeSchema.parse(data);
   const { token, payload, paymentIntentId } = validated;
 
@@ -401,7 +408,7 @@ export async function getIntakeLinks(params: {
 // Sauvegarder partiellement les données du formulaire (sans validation complète)
 // Sauvegarde directement en base de données pour optimiser les performances
 export async function savePartialIntake(data: unknown) {
-  return guardAction(() => savePartialIntakeUnguarded(data));
+  return guardAction(() => withIntakeChanges((data as { token?: unknown } | null)?.token, () => savePartialIntakeUnguarded(data)));
 }
 
 async function savePartialIntakeUnguarded(data: unknown) {

@@ -69,6 +69,8 @@ export function notaireReview(
   a: ReviewAssignment,
   checkedKeys: Iterable<string>,
   askable: (role: "OWNER" | "TENANT") => boolean,
+  /** Validations de l'équipe et leur date : « Vérifiée par l'équipe le … » sur la pièce. */
+  teamDates?: Map<string, Date>,
 ): NotaireReview {
   const bail = a.bail;
   const property = bail?.property ?? a.property ?? null;
@@ -83,6 +85,7 @@ export function notaireReview(
       .filter((row) => row.documents.length > 0 || row.required)
       .map((row) => ({
         ...row,
+        teamCheckedAt: teamDates?.get(docKey(row))?.toISOString(),
         upload: undefined,
         linkedPoints: row.linkedPoints?.map((linked) => ({ ...linked, key: own(linked.key) })),
       }));

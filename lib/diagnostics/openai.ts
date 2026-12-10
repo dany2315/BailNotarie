@@ -7,7 +7,7 @@ import { DIAGNOSTIC_JSON_SCHEMA, DIAGNOSTIC_SYSTEM_PROMPT, type DiagnosticExtrac
  */
 
 /** Prix publics en dollars par million de jetons (entrée, sortie), relevés le 10/11/2026. */
-const PRICES: Record<string, { input: number; output: number }> = {
+export const PRICES: Record<string, { input: number; output: number }> = {
   "gpt-6.1-sol": { input: 2, output: 10 },
   "gpt-6-luna": { input: 0.1, output: 0.5 },
   "gpt-5.6-luna": { input: 0.2, output: 1.2 },

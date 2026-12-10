@@ -39,3 +39,23 @@ export async function copyToClipboard(text: string): Promise<boolean> {
     }
   }
   
+/**
+ * Copie mise en forme (HTML) avec le texte brut en secours : collé dans Word, le texte garde sa mise en page.
+ * Sans l'API ClipboardItem, copie le texte brut.
+ */
+export async function copyRich(html: string, text: string): Promise<boolean> {
+  try {
+    if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          "text/html": new Blob([html], { type: "text/html" }),
+          "text/plain": new Blob([text], { type: "text/plain" }),
+        }),
+      ]);
+      return true;
+    }
+  } catch (error) {
+    console.error("Copie mise en forme impossible, copie du texte brut:", error);
+  }
+  return copyToClipboard(text);
+}

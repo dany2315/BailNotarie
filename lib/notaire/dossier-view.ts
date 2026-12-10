@@ -16,6 +16,8 @@ import { registryNotes } from "@/lib/utils/company-registry";
 import { FURNITURE_KEYS, isFurnishedBail } from "@/lib/rules/dossier-rules";
 import { formatPhone } from "@/lib/utils/phone-format";
 import { notaireReview, type NotaireReview } from "@/lib/notaire/review";
+import { notaireLegalChecks, type NotaireLegalCheck } from "@/lib/notaire/legal";
+import { NOTAIRE_KEY_PREFIX, REVOKED_KEY_PREFIX } from "@/lib/utils/verification";
 import { SENT_DOCUMENTS } from "@/lib/complements/sent";
 
 /* -------------------------------------------------------------------------- */
@@ -92,6 +94,8 @@ export interface NotaireDossierView {
   legacyRequests: Array<{ id: string; title: string; content: string; status: string; createdAt: string }>;
   /** Vérification du notaire : pièces avec ce qu'elles prouvent, et ce qui reste avant « signé ». */
   review: NotaireReview | null;
+  /** Contrôles légaux du loyer et du bail, repris dans le parcours du notaire. */
+  legal: NotaireLegalCheck[];
   /** Toute la fiche en texte, à coller dans le logiciel de l'étude. */
   text: string;
 }
@@ -329,10 +333,18 @@ async function buildView(a: Assignment): Promise<NotaireDossierView> {
 
   const ownerName = partyViews.find((p) => p.role === "OWNER")?.name;
   const tenantName = partyViews.find((p) => p.role === "TENANT")?.name;
-  const checks = bail ? await prisma.bailVerificationCheck.findMany({ where: { bailId: bail.id }, select: { pointKey: true } }) : [];
+  const checks = bail ? await prisma.bailVerificationCheck.findMany({ where: { bailId: bail.id }, select: { pointKey: true, createdAt: true } }) : [];
+  const checkDates = new Map(checks.map((c) => [c.pointKey, c.createdAt]));
+  // Validations de l'équipe encore en place (ni celles du notaire, ni celles qu'elle a retirées).
+  const teamDates = new Map(
+    checks
+      .filter((c) => !c.pointKey.startsWith(NOTAIRE_KEY_PREFIX) && !c.pointKey.startsWith(REVOKED_KEY_PREFIX) && !checkDates.has(`${REVOKED_KEY_PREFIX}${c.pointKey}`))
+      .map((c) => [c.pointKey, c.createdAt]),
+  );
   const review = bail
-    ? notaireReview(a as any, checks.map((c) => c.pointKey), (role) => partyViews.some((p) => p.role === role && p.askable))
+    ? notaireReview(a as any, checks.map((c) => c.pointKey), (role) => partyViews.some((p) => p.role === role && p.askable), teamDates)
     : null;
+  const legal = bail ? await notaireLegalChecks(bail, new Map([...teamDates, ...[...checkDates].filter(([key]) => key.startsWith(NOTAIRE_KEY_PREFIX))])).catch(() => []) : [];
   const view: NotaireDossierView = {
     assignmentId: a.id,
     bailId: bail?.id ?? null,
@@ -357,6 +369,7 @@ async function buildView(a: Assignment): Promise<NotaireDossierView> {
     legacyRequests: a.requests.map((r) => ({ id: r.id, title: r.title, content: r.content, status: r.status, createdAt: r.createdAt.toISOString() })),
     text: "",
     review,
+    legal,
   };
   view.text = dossierText(view, ownerName, tenantName);
   return view;

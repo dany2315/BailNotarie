@@ -29,6 +29,16 @@ export function isProductionEmailEnvironment(): boolean {
   return host !== null && PRODUCTION_HOSTS.has(host);
 }
 
+/**
+ * Étiquette « env » posée sur chaque e-mail envoyé. Staging et production partagent le même compte Resend, et chaque
+ * webhook reçoit les retours de tous les envois : chacun ne garde que ceux de son environnement. Le dev local écrit
+ * dans la même base que le staging, d'où une seule valeur « test » pour les deux.
+ */
+export type EmailEnvironmentTag = "production" | "test";
+export function emailEnvironmentTag(): EmailEnvironmentTag {
+  return isProductionEmailEnvironment() ? "production" : "test";
+}
+
 const TEST_SUBJECT_PREFIX = "[TEST]";
 
 function getEnvironmentLabel(): string {

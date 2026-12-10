@@ -3,14 +3,16 @@ import { requireRole } from "@/lib/auth-helpers";
 import { Role } from "@prisma/client";
 import { getClientDisplayName } from "@/lib/actions/bail-audit-log";
 import { STATUS_LABELS, type BailStatusValue } from "@/lib/utils/bail-stage";
+import { buildJournalEvents } from "@/lib/bail/journal-history";
 
 /**
  * Historique d'un dossier, pour l'équipe : tout ce qui s'est passé, du plus récent au plus ancien, rassemblé
- * depuis ce qui est déjà enregistré (journal du bail, relances, demandes, notaire prévenu). Rien n'est écrit :
- * les dossiers existants ont donc aussi leurs relances et leurs demandes dans l'historique.
+ * depuis ce qui est déjà enregistré (journal du bail, relances, demandes, notaire prévenu, journal des
+ * modifications des données et des pièces). Rien n'est écrit ici : les dossiers existants ont donc aussi leurs
+ * relances et leurs demandes dans l'historique ; le journal des modifications commence à sa mise en place.
  */
 
-export type HistoryCategory = "etapes" | "demandes" | "relances";
+export type HistoryCategory = "etapes" | "modifications" | "pieces" | "demandes" | "relances";
 export type HistoryTone = "primary" | "green" | "amber" | "sky" | "violet" | "slate" | "red";
 export type HistoryIcon =
   | "created"
@@ -29,7 +31,14 @@ export type HistoryIcon =
   | "cancelled"
   | "email"
   | "call"
-  | "snooze";
+  | "snooze"
+  | "edit"
+  | "ai"
+  | "document"
+  | "documentRemoved"
+  | "check"
+  | "uncheck"
+  | "decision";
 
 export interface HistoryEvent {
   id: string;
@@ -46,6 +55,10 @@ export interface HistoryEvent {
   detail?: string | null;
   /** Ce qui était demandé ou relancé (pièces, informations). */
   items?: string[];
+  /** Journal : chaque donnée modifiée, avec l'ancienne et la nouvelle valeur. */
+  changes?: Array<{ label: string; from: string | null; to: string | null }>;
+  /** Journal : d'où vient la modification (Client, Équipe, Notaire, IA…). */
+  source?: string;
 }
 
 const ORDER: BailStatusValue[] = ["DRAFT", "AWAITING_TENANT", "AWAITING_TENANT_FORM", "PENDING_VALIDATION", "READY_FOR_NOTARY", "CLIENT_CONTACTED", "PROVISION_RECEIVED", "SIGNED"];
@@ -115,6 +128,18 @@ function statusEvent(log: { id: string; createdAt: Date; actorName: string; from
 export async function loadBailHistory(bailId: string): Promise<HistoryEvent[]> {
   await requireRole([Role.ADMINISTRATEUR, Role.OPERATEUR, Role.REVIEWER]);
   return buildBailHistory(prisma, bailId);
+}
+
+/**
+ * Journal du dossier pour son notaire, en lecture seule : les modifications des données et les pièces (dépôts,
+ * retraits, validations). Les étapes internes, relances et demandes de l'équipe n'y sont pas.
+ */
+export async function loadNotaireJournal(bailId: string): Promise<HistoryEvent[]> {
+  const user = await requireRole([Role.NOTAIRE]);
+  const assignment = await prisma.dossierNotaireAssignment.findFirst({ where: { bailId, notaireId: user.id }, select: { id: true } });
+  if (!assignment) return [];
+  const events = await buildJournalEvents(prisma, bailId);
+  return events.sort((a, b) => +new Date(b.at) - +new Date(a.at));
 }
 
 /** Le calcul seul, sans contrôle d'accès : `loadBailHistory` vérifie le rôle avant de l'appeler. */
@@ -314,6 +339,9 @@ export async function buildBailHistory(db: typeof prisma, bailId: string): Promi
       detail: request.title,
     });
   }
+
+  // Journal des modifications : données du dossier et pièces.
+  events.push(...(await buildJournalEvents(db, bailId)));
 
   return events.sort((a, b) => +new Date(b.at) - +new Date(a.at));
 }

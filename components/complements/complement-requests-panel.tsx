@@ -250,8 +250,9 @@ function RequestCard({
   return (
     <>
       <section id={`demande-${request.id}`} className="scroll-mt-64 overflow-hidden rounded-xl border bg-card">
-        <header className="flex flex-wrap items-center gap-3 px-4 py-3">
-          <span className="flex min-w-0 flex-1 flex-col">
+        <header className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
+          {/* Au moins 12rem pour le nom : dans une colonne étroite, ce sont les étiquettes qui passent à la ligne. */}
+          <span className="flex min-w-0 flex-1 basis-48 flex-col">
             <span className="flex flex-wrap items-center gap-x-2 text-[15px] font-semibold leading-snug">
               {WHO_LABEL[target]} · {request.recipientName}
             </span>

@@ -4,7 +4,9 @@
  * La cloche, le toast, l'alerte du téléphone et le récap du matin affichent tous ce texte. Règles :
  * - jamais de code technique (READY_FOR_NOTARY…) ni de mot anglais (lead, intake, landing page) ;
  * - toujours qui, quoi, quel logement, et pour ce qui demande une action, quoi faire ensuite ;
- * - un titre court (il doit tenir sur un écran verrouillé), le détail dans la phrase.
+ * - un titre court (il doit tenir sur un écran verrouillé), le détail dans la phrase ;
+ * - le dossier est cité dans la phrase, par son propriétaire puis l'adresse : « la rédaction du bail de Marie Dubois
+ *   (12 rue des Lilas) commence », jamais collé en fin de phrase après un « · » (demande du 08/12/2026).
  *
  * Aucun import serveur : ce fichier est aussi chargé par les composants du navigateur. Les anciennes
  * notifications, sans nom ni adresse dans leurs données, ont toujours une phrase de repli lisible.
@@ -66,6 +68,7 @@ export const ALERT_KINDS: AlertKind[] = [
 
   { key: "signup", family: "clients", label: "Inscription sur le site", on: true },
   { key: "intake-submitted", family: "clients", label: "Formulaire reçu", on: true },
+  { key: "email-bounced", family: "clients", label: "Adresse e-mail rejetée", on: true },
   { key: "dossier-complete", family: "clients", label: "Dossier complet : à vérifier", on: true, urgent: true },
   { key: "complement-submitted", family: "clients", label: "Réponse du client à contrôler", on: true },
   { key: "diagnostics", family: "clients", label: "Diagnostics à contrôler", on: true },
@@ -103,6 +106,7 @@ const SIMPLE_KINDS: Record<string, string> = {
   PAYMENT_FAILED: "payment-failed",
   CLIENT_CREATED_FROM_LANDING_PAGE: "signup",
   INTAKE_SUBMITTED: "intake-submitted",
+  EMAIL_BOUNCED: "email-bounced",
   DIAGNOSTICS_TO_REVIEW: "diagnostics",
   COMPLEMENT_REQUESTED_BY_NOTAIRE: "notary-requests",
   CONTACT_REQUEST: "contact-request",
@@ -228,6 +232,57 @@ function join(...parts: Array<string | null | undefined | false>): string {
   return parts.filter(Boolean).join(" · ");
 }
 
+/** Phrases mises bout à bout : « Formulaire reçu. Diagnostics : 2 à vérifier ». */
+function sentences(...parts: Array<string | null | undefined | false>): string {
+  return parts
+    .filter((part): part is string => Boolean(part))
+    .map((part, index, all) => (index < all.length - 1 && !/[.!?»]$/.test(part) ? `${part}.` : part))
+    .join(" ");
+}
+
+/** « de Marie Dubois », « d'Alain Martin », « du locataire ». */
+function of(name: string): string {
+  // « le locataire » (minuscule, écrit par `who`), pas un nom de famille comme « Le Goff ».
+  if (/^le /.test(name)) return `du ${name.slice(3)}`;
+  return /^[aeiouyàâäéèêëîïôöùûü]/i.test(name) ? `d'${name}` : `de ${name}`;
+}
+
+type Prep = "" | "de" | "à" | "pour" | "dans";
+const ARTICLE: Record<Prep, string> = { "": "le", de: "du", à: "au", pour: "pour le", dans: "dans le" };
+const POSSESSIVE: Record<Prep, string> = { "": "son", de: "de son", à: "à son", pour: "pour son", dans: "dans son" };
+
+/** Le client dont parle la notification est-il le propriétaire du dossier ? Alors on écrit « son bail ». */
+function isOwner(meta: Meta): boolean {
+  if (roleWord(meta) === "propriétaire") return true;
+  const name = clean(meta.clientName);
+  const owner = clean(meta.ownerName);
+  return Boolean(name && owner && name.toLowerCase() === owner.toLowerCase());
+}
+
+/**
+ * Le dossier désigné par son propriétaire, puis l'adresse : « du bail de Marie Dubois (12 rue des Lilas) ».
+ * `self` : c'est le propriétaire qui agit, d'où « son bail (12 rue des Lilas) ». Sans nom ni adresse : null.
+ */
+function dossierRef(meta: Meta, noun: "bail" | "dossier", prep: Prep = "", self = false): string | null {
+  const owner = clean(meta.ownerName);
+  const address = place(meta);
+  if (self) return `${POSSESSIVE[prep]} ${noun}${address ? ` (${address})` : ""}`;
+  if (owner) return `${ARTICLE[prep]} ${noun} ${of(owner)}${address ? ` (${address})` : ""}`;
+  if (address) return `${ARTICLE[prep]} ${noun} du ${address}`;
+  return null;
+}
+
+/** Ajoute un morceau de phrase précédé d'une espace, ou rien. */
+function sp(text: string | null | undefined): string {
+  return text ? ` ${text}` : "";
+}
+
+/** « Paul Martin (locataire) », « Marie Dubois », ou « le locataire » sans nom. */
+function whoRole(meta: Meta, fallback = "le client"): string {
+  const name = clean(meta.clientName) ?? clean(meta.name);
+  return name && roleWord(meta) === "locataire" ? `${name} (locataire)` : who(meta, fallback);
+}
+
 function plural(count: number, one: string, many: string): string {
   return `${count} ${count > 1 ? many : one}`;
 }
@@ -242,7 +297,7 @@ export function targetHref(input: NotificationInput): string | null {
   const meta = (input.metadata ?? {}) as Meta;
   const id = input.targetId;
   // Notification d'un notaire : toujours vers son espace.
-  if (input.targetType === "NOTAIRE_DOSSIER") return id ? `/notaire/dossiers?dossierId=${id}` : "/notaire/dossiers";
+  if (input.targetType === "NOTAIRE_DOSSIER") return id ? `/notaire/dossiers/${id}` : "/notaire/dossiers";
   if (meta.bailId && typeof meta.bailId === "string") return `/interface/baux/${meta.bailId}`;
   switch (input.targetType) {
     case "BAIL":
@@ -252,7 +307,7 @@ export function targetHref(input: NotificationInput): string | null {
     case "PROPERTY":
       return id ? `/interface/properties/${id}` : null;
     case "NOTAIRE_DOSSIER":
-      return id ? `/notaire/dossiers?dossierId=${id}` : null;
+      return id ? `/notaire/dossiers/${id}` : null;
     case "INTAKE":
       if (meta.clientId && typeof meta.clientId === "string") return `/interface/clients/${meta.clientId}`;
       return "/interface/intakes";
@@ -268,10 +323,11 @@ function statusLabel(status: unknown): string {
 const NOTARY_ORDER = ["READY_FOR_NOTARY", "CLIENT_CONTACTED", "PROVISION_RECEIVED", "SIGNED"];
 
 function describeStatusChange(meta: Meta, input: NotificationInput, href: string | null): Omit<NotificationView, "hidden"> & { hidden?: boolean } {
-  const where = place(meta);
   const to = String(meta.newStatus ?? "");
   const from = String(meta.oldStatus ?? "");
   const base = { href, family: "notaire" as NotificationFamily };
+  const dossier = dossierRef(meta, "dossier") ?? "le dossier";
+  const bail = dossierRef(meta, "bail") ?? "le bail";
 
   if (meta.byNotaire) {
     const notary = notaryName(meta);
@@ -280,7 +336,7 @@ function describeStatusChange(meta: Meta, input: NotificationInput, href: string
       return {
         ...base,
         title: "Le notaire est revenu en arrière",
-        body: join(`${notary} a remis le dossier à l'étape « ${statusLabel(to)} »`, where),
+        body: `${notary} a remis ${dossier} à l'étape « ${statusLabel(to)} »`,
         level: "TODO",
         icon: "notary",
         actionLabel: "Voir le dossier",
@@ -288,23 +344,30 @@ function describeStatusChange(meta: Meta, input: NotificationInput, href: string
     }
     switch (to) {
       case "CLIENT_CONTACTED":
-        return { ...base, title: "Le notaire a contacté les clients", body: join(notary, where), level: "INFO", icon: "notary", actionLabel: "Voir le dossier" };
+        return {
+          ...base,
+          title: "Le notaire a contacté les clients",
+          body: `${notary} a contacté les clients${sp(dossierRef(meta, "bail", "de"))}`,
+          level: "INFO",
+          icon: "notary",
+          actionLabel: "Voir le dossier",
+        };
       case "PROVISION_RECEIVED":
         return {
           ...base,
           title: "Provision versée au notaire",
-          body: join(`Le client a payé ${notary} : la rédaction du bail commence`, where),
+          body: `Le client a payé ${notary} : la rédaction ${dossierRef(meta, "bail", "de") ?? "du bail"} commence`,
           level: "GOOD",
           icon: "money",
           actionLabel: "Voir le dossier",
         };
       case "SIGNED":
-        return { ...base, title: "Bail signé", body: join(`${notary} a fait signer le bail`, where), level: "GOOD", icon: "signed", actionLabel: "Voir le dossier" };
+        return { ...base, title: "Bail signé", body: `${notary} a fait signer ${bail}`, level: "GOOD", icon: "signed", actionLabel: "Voir le dossier" };
       case "DESISTE":
         return {
           ...base,
           title: "Le client abandonne",
-          body: join(`${notary} indique que le client renonce au bail`, where),
+          body: `${notary} indique que le client renonce ${dossierRef(meta, "bail", "à") ?? "au bail"}`,
           level: "URGENT",
           icon: "stop",
           actionLabel: "Voir le dossier",
@@ -313,13 +376,20 @@ function describeStatusChange(meta: Meta, input: NotificationInput, href: string
         return {
           ...base,
           title: "Dossier arrêté par le notaire",
-          body: join(`${notary} a classé le dossier sans suite`, where),
+          body: `${notary} a classé sans suite ${dossier}`,
           level: "URGENT",
           icon: "stop",
           actionLabel: "Voir le dossier",
         };
       default:
-        return { ...base, title: "Le notaire a avancé le dossier", body: join(`${notary} : étape « ${statusLabel(to)} »`, where), level: "INFO", icon: "notary", actionLabel: "Voir le dossier" };
+        return {
+          ...base,
+          title: "Le notaire a avancé le dossier",
+          body: `${notary} a fait passer ${dossier} à l'étape « ${statusLabel(to)} »`,
+          level: "INFO",
+          icon: "notary",
+          actionLabel: "Voir le dossier",
+        };
     }
   }
 
@@ -329,10 +399,8 @@ function describeStatusChange(meta: Meta, input: NotificationInput, href: string
         ...base,
         family: "clients",
         title: "Dossier complet : à vérifier",
-        body: join(
-          where
-            ? `Propriétaire et locataire ont tout envoyé pour le ${where}. Il reste à vérifier les pièces avant de l'envoyer au notaire.`
-            : "Propriétaire et locataire ont tout envoyé. Il reste à vérifier les pièces avant de l'envoyer au notaire.",
+        body: sentences(
+          `Propriétaire et locataire ont tout envoyé${sp(dossierRef(meta, "bail", "pour"))}. Il reste à vérifier les pièces avant de l'envoyer au notaire.`,
           clean(meta.diagnostics) && `Diagnostics : ${clean(meta.diagnostics)}`,
         ),
         level: "URGENT",
@@ -346,7 +414,7 @@ function describeStatusChange(meta: Meta, input: NotificationInput, href: string
         hidden: true,
         family: "clients",
         title: "Prêt à partir chez le notaire",
-        body: where ? `Le dossier du ${where} est validé. Prochaine étape : le confier à un notaire.` : "Le dossier est validé. Prochaine étape : le confier à un notaire.",
+        body: `${capitalize(dossier)} est validé. Prochaine étape : le confier à un notaire.`,
         level: "TODO",
         icon: "notary",
         actionLabel: "Choisir le notaire",
@@ -358,7 +426,7 @@ function describeStatusChange(meta: Meta, input: NotificationInput, href: string
         hidden: true,
         family: "clients",
         title: "Le dossier change d'étape",
-        body: join(`Nouvelle étape : « ${statusLabel(to)} »`, where),
+        body: `${capitalize(dossier)} passe à l'étape « ${statusLabel(to)} »`,
         level: "INFO",
         icon: "folder",
         actionLabel: "Voir le dossier",
@@ -379,7 +447,7 @@ export function describeNotification(input: NotificationInput): NotificationView
     case "PAYMENT_RECEIVED":
       return view({
         title: "Frais de dossier payés",
-        body: join(`${capitalize(who(meta))} a payé${meta.amountLabel ? ` ${meta.amountLabel}` : ""}`, where),
+        body: `${capitalize(who(meta))} a payé${meta.amountLabel ? ` ${meta.amountLabel}` : ""}${sp(dossierRef(meta, "bail", "pour", isOwner(meta)))}`,
         level: "GOOD",
         family: "money",
         icon: "money",
@@ -389,7 +457,7 @@ export function describeNotification(input: NotificationInput): NotificationView
     case "PAYMENT_FAILED":
       return view({
         title: "Paiement refusé",
-        body: join(`Le paiement de ${who(meta)} a été refusé${clean(meta.reason) ? ` (${clean(meta.reason)})` : ""}. Il faut le recontacter`, where),
+        body: `Le paiement de ${who(meta)}${sp(dossierRef(meta, "bail", "pour", isOwner(meta)))} a été refusé${clean(meta.reason) ? ` (${clean(meta.reason)})` : ""}. Il faut le recontacter`,
         level: "URGENT",
         family: "money",
         icon: "money-alert",
@@ -401,8 +469,8 @@ export function describeNotification(input: NotificationInput): NotificationView
         title: meta.atPaymentStep ? "Arrêté au paiement des frais" : "Frais toujours pas payés",
         // Seulement un propriétaire arrivé à l'étape du paiement de son formulaire, sans payer (anciennes : dossier ouvert).
         body: meta.atPaymentStep
-          ? join(`Arrivé au paiement il y a ${plural(days(meta.days) ?? 1, "jour", "jours")}, sans payer`, clean(meta.ownerName), where)
-          : join(`Dossier ouvert il y a ${plural(days(meta.days) ?? 7, "jour", "jours")}, toujours sans paiement`, clean(meta.ownerName), where),
+          ? `${capitalize(clean(meta.ownerName) ?? "le propriétaire")} a atteint le paiement des frais ${dossierRef(meta, "bail", "de", true)} il y a ${plural(days(meta.days) ?? 1, "jour", "jours")}, sans payer`
+          : `${capitalize(dossierRef(meta, "dossier") ?? "le dossier")} a été ouvert il y a ${plural(days(meta.days) ?? 7, "jour", "jours")}, toujours sans paiement`,
         level: "TODO",
         family: "money",
         icon: "money-alert",
@@ -426,7 +494,10 @@ export function describeNotification(input: NotificationInput): NotificationView
       const role = roleWord(meta);
       return view({
         title: role === "locataire" ? "Formulaire du locataire reçu" : role === "propriétaire" ? "Formulaire du propriétaire reçu" : "Formulaire reçu",
-        body: join(`${capitalize(who(meta))} a envoyé ses informations et ses pièces`, where, clean(meta.diagnostics) && `Diagnostics : ${clean(meta.diagnostics)}`),
+        body: sentences(
+          `${capitalize(whoRole(meta))} a envoyé ses informations et ses pièces${sp(dossierRef(meta, "bail", "pour", isOwner(meta)))}`,
+          clean(meta.diagnostics) && `Diagnostics : ${clean(meta.diagnostics)}`,
+        ),
         level: "TODO",
         family: "clients",
         icon: "form",
@@ -434,23 +505,45 @@ export function describeNotification(input: NotificationInput): NotificationView
         actionLabel: "Voir ce qui a été envoyé",
       });
     }
-    case "INTAKE_NOT_OPENED":
+    case "INTAKE_NOT_OPENED": {
+      const sent = plural(days(meta.days) ?? 2, "jour", "jours");
+      const address = clean(meta.email) ? ` (${clean(meta.email)})` : "";
+      // Retour de Resend : l'e-mail est bien arrivé, c'est le client qui ne réagit pas ; sinon on ne sait pas.
+      const delivered = meta.emailStatus === "DELIVERED" || meta.emailStatus === "COMPLAINED";
+      const person = capitalize(whoRole(meta));
+      const link = `le lien${sp(dossierRef(meta, "bail", "de", isOwner(meta)))}`;
       return view({
         title: "Formulaire jamais ouvert",
-        body: join(
-          `${capitalize(who(meta))} n'a pas ouvert le lien envoyé il y a ${plural(days(meta.days) ?? 2, "jour", "jours")}. L'adresse e-mail est peut-être fausse${clean(meta.email) ? ` (${clean(meta.email)})` : ""}`,
-          where,
-        ),
+        body: delivered
+          ? `${person} a bien reçu ${link} il y a ${sent}${address}, sans l'ouvrir. Il est peut-être dans ses indésirables`
+          : meta.emailStatus === "SOFT_BOUNCED"
+            ? `${person} n'a pas reçu ${link}, envoyé il y a ${sent} : sa messagerie l'a refusé pour le moment (boîte pleine ou indisponible)${address}`
+            : `${person} n'a pas ouvert ${link}, envoyé il y a ${sent}. L'adresse e-mail est peut-être fausse${address}`,
         level: "TODO",
         family: "clients",
         icon: "form-alert",
         href,
-        actionLabel: "Vérifier l'adresse e-mail",
+        actionLabel: delivered ? "Appeler ou relancer" : "Vérifier l'adresse e-mail",
+      });
+    }
+    case "EMAIL_BOUNCED":
+      return view({
+        title: roleWord(meta) === "locataire" ? "Adresse du locataire rejetée" : roleWord(meta) === "propriétaire" ? "Adresse du propriétaire rejetée" : "Adresse e-mail rejetée",
+        body: (() => {
+          const name = clean(meta.clientName) ?? clean(meta.name);
+          const details = [name && roleWord(meta) === "locataire" ? "locataire" : null, clean(meta.email)].filter(Boolean).join(", ");
+          return `L'e-mail envoyé à ${who(meta)}${details ? ` (${details})` : ""}${sp(dossierRef(meta, "bail", "pour", isOwner(meta)))} n'a pas pu être remis : ${clean(meta.reason) ?? "l'adresse n'existe pas"}. Corrigez l'adresse sur sa fiche, puis renvoyez le lien`;
+        })(),
+        level: "TODO",
+        family: "clients",
+        icon: "form-alert",
+        href,
+        actionLabel: "Corriger l'adresse",
       });
     case "INTAKE_STARTED_NOT_SUBMITTED":
       return view({
         title: "Formulaire commencé mais pas envoyé",
-        body: join(`${capitalize(who(meta))} l'a ouvert il y a ${plural(days(meta.days) ?? 1, "jour", "jours")} sans le terminer`, where),
+        body: `${capitalize(whoRole(meta))} a ouvert le formulaire${sp(dossierRef(meta, "bail", "de", isOwner(meta)))} il y a ${plural(days(meta.days) ?? 1, "jour", "jours")} sans le terminer`,
         level: "TODO",
         family: "clients",
         icon: "form-alert",
@@ -464,10 +557,7 @@ export function describeNotification(input: NotificationInput): NotificationView
         // Demande du notaire : c'est lui qui contrôle la réponse, l'équipe est seulement tenue au courant.
         return view({
           title: "Le client a répondu au notaire",
-          body: join(
-            `${capitalize(who(meta))}${roleWord(meta) && clean(meta.clientName) ? ` (${roleWord(meta)})` : ""} a envoyé ${count ? plural(count, "élément demandé", "éléments demandés") : "ce qui était demandé"} au notaire. C'est lui qui contrôle`,
-            where,
-          ),
+          body: `${capitalize(whoRole(meta))} a envoyé ${count ? plural(count, "élément demandé", "éléments demandés") : "ce qui était demandé"} au notaire${sp(dossierRef(meta, "bail", "pour", isOwner(meta)))}. C'est lui qui contrôle`,
           level: "INFO",
           family: "notaire",
           icon: "reply",
@@ -477,9 +567,8 @@ export function describeNotification(input: NotificationInput): NotificationView
       }
       return view({
         title: "Réponse reçue : à contrôler",
-        body: join(
-          `${capitalize(who(meta))}${roleWord(meta) && clean(meta.clientName) ? ` (${roleWord(meta)})` : ""} a envoyé ${count ? plural(count, "élément demandé", "éléments demandés") : "ce qui était demandé"}`,
-          where,
+        body: sentences(
+          `${capitalize(whoRole(meta))} a envoyé ${count ? plural(count, "élément demandé", "éléments demandés") : "ce qui était demandé"}${sp(dossierRef(meta, "bail", "pour", isOwner(meta)))}`,
           clean(meta.diagnostics) && `Diagnostics : ${clean(meta.diagnostics)}`,
         ),
         level: "TODO",
@@ -492,7 +581,7 @@ export function describeNotification(input: NotificationInput): NotificationView
     case "COMPLEMENT_NO_ANSWER":
       return view({
         title: "Pas de réponse du client",
-        body: join(`${capitalize(who(meta))} n'a pas répondu à la demande envoyée il y a ${plural(days(meta.days) ?? 1, "jour", "jours")}`, where),
+        body: `${capitalize(whoRole(meta))} n'a pas répondu à la demande${sp(dossierRef(meta, "bail", "pour", isOwner(meta)))}, envoyée il y a ${plural(days(meta.days) ?? 1, "jour", "jours")}`,
         level: "TODO",
         family: "clients",
         icon: "clock",
@@ -502,10 +591,7 @@ export function describeNotification(input: NotificationInput): NotificationView
     case "DOSSIER_STALLED":
       return view({
         title: "Dossier qui n'avance plus",
-        body: join(
-          `Rien ne s'est passé depuis ${plural(days(meta.days) ?? 7, "jour", "jours")}${clean(meta.waitingFor) ? `. Il attend : ${clean(meta.waitingFor)}` : ""}`,
-          where,
-        ),
+        body: `${capitalize(dossierRef(meta, "dossier") ?? "le dossier")} n'a pas bougé depuis ${plural(days(meta.days) ?? 7, "jour", "jours")}${clean(meta.waitingFor) ? `. Il attend : ${clean(meta.waitingFor)}` : ""}`,
         level: "TODO",
         family: "clients",
         icon: "clock",
@@ -518,7 +604,9 @@ export function describeNotification(input: NotificationInput): NotificationView
       const parts = [meta.toFix ? `${meta.toFix} à remplacer` : null, meta.toCheck ? `${meta.toCheck} à vérifier` : null].filter(Boolean).join(", ");
       return view({
         title: "Diagnostics à contrôler",
-        body: join(parts ? `Diagnostics : ${parts}` : "Des diagnostics sont à contrôler", where),
+        body: parts
+          ? `Diagnostics${sp(dossierRef(meta, "dossier", "de"))} : ${parts}`
+          : `Des diagnostics${sp(dossierRef(meta, "dossier", "de"))} sont à contrôler`,
         level: "TODO",
         family: "clients",
         icon: "documents",
@@ -532,7 +620,7 @@ export function describeNotification(input: NotificationInput): NotificationView
       const count = days(meta.count);
       return view({
         title: "Le notaire demande des documents",
-        body: join(`${notaryName(meta)} attend ${count ? plural(count, "élément", "éléments") : "des éléments"} de ${who(meta)}`, where),
+        body: `${notaryName(meta)} attend ${count ? plural(count, "élément", "éléments") : "des éléments"} ${of(whoRole(meta))}${sp(dossierRef(meta, "bail", "pour", isOwner(meta)))}`,
         level: "INFO",
         family: "notaire",
         icon: "documents",
@@ -543,7 +631,7 @@ export function describeNotification(input: NotificationInput): NotificationView
     case "NOTAIRE_STALLED":
       return view({
         title: "Le notaire n'avance pas",
-        body: join(`${notaryName(meta)} a le dossier depuis ${plural(days(meta.days) ?? 7, "jour", "jours")} sans avoir contacté les clients`, where),
+        body: `${notaryName(meta)} a ${dossierRef(meta, "dossier") ?? "le dossier"} depuis ${plural(days(meta.days) ?? 7, "jour", "jours")} sans avoir contacté les clients`,
         level: "TODO",
         family: "notaire",
         icon: "clock",
@@ -553,7 +641,7 @@ export function describeNotification(input: NotificationInput): NotificationView
     case "CHAT_UNANSWERED":
       return view({
         title: "Un client attend le notaire",
-        body: join(`${capitalize(who(meta))} a écrit à ${notaryName(meta)} il y a ${plural(days(meta.hours) ?? 48, "heure", "heures")}, sans réponse`, where),
+        body: `${capitalize(whoRole(meta))} a écrit à ${notaryName(meta)}${sp(dossierRef(meta, "bail", "de", isOwner(meta)) && `au sujet ${dossierRef(meta, "bail", "de", isOwner(meta))}`)} il y a ${plural(days(meta.hours) ?? 48, "heure", "heures")}, sans réponse`,
         level: "TODO",
         family: "notaire",
         icon: "chat",
@@ -567,7 +655,7 @@ export function describeNotification(input: NotificationInput): NotificationView
       const email = clean(meta.email);
       return view({
         title: "Une personne demande à être rappelée",
-        body: join(`${capitalize(who(meta, "Quelqu'un"))} a écrit depuis le site`, phone, !phone && email, clean(meta.excerpt) && `« ${clean(meta.excerpt)} »`),
+        body: `${capitalize(who(meta, "Quelqu'un"))} a écrit depuis le site${phone || email ? ` (${phone ?? email})` : ""}${clean(meta.excerpt) ? ` : « ${clean(meta.excerpt)} »` : ""}`,
         level: "TODO",
         family: "site",
         icon: "phone",
@@ -578,7 +666,7 @@ export function describeNotification(input: NotificationInput): NotificationView
     case "BLOG_COMMENT":
       return view({
         title: "Nouveau commentaire sur le blog",
-        body: join(`${capitalize(who(meta, "Un lecteur"))} sur « ${clean(meta.articleTitle) ?? "un article"} »`, clean(meta.excerpt) && `« ${clean(meta.excerpt)} »`),
+        body: `${capitalize(who(meta, "Un lecteur"))} a commenté ${clean(meta.articleTitle) ? `« ${clean(meta.articleTitle)} »` : "un article"}${clean(meta.excerpt) ? ` : « ${clean(meta.excerpt)} »` : ""}`,
         level: "INFO",
         family: "site",
         icon: "comment",
@@ -694,7 +782,21 @@ export function describeNotification(input: NotificationInput): NotificationView
         hidden: !meta.mention,
         alert: true,
         title: meta.mention ? `${actor(meta, input)} vous a mentionné dans une note` : `Note de ${actor(meta, input)}`,
-        body: join(excerpt ? `« ${excerpt.length > 90 ? `${excerpt.slice(0, 89)}…` : excerpt} »` : "Nouvelle note", clean(meta.entityName) ?? where),
+        body: (() => {
+          const quote = excerpt ? `« ${excerpt.length > 90 ? `${excerpt.slice(0, 89)}…` : excerpt} »` : "Nouvelle note";
+          const entity = clean(meta.entityName);
+          const context =
+            meta.entityType === "bail" || meta.ownerName
+              ? `Dans ${dossierRef(meta, "dossier") ?? "le dossier"}`
+              : meta.entityType === "client" && entity
+                ? `Sur la fiche ${of(entity)}`
+                : meta.entityType === "bien" && entity
+                  ? `Sur le bien ${entity}`
+                  : entity
+                    ? `Sur ${entity}`
+                    : null;
+          return context ? `${context} : ${quote}` : quote;
+        })(),
         level: "INFO",
         family: "colleagues",
         icon: "comment",

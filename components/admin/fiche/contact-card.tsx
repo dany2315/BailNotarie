@@ -6,6 +6,7 @@ import { FileUp, Mail, Phone, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ComplementComposer } from "@/components/complements/complement-composer";
 import { formatPhone } from "@/lib/utils/phone-format";
+import type { EmailStatusView } from "@/lib/utils/email-status-view";
 
 const ICON_BUTTON = "flex size-9 shrink-0 items-center justify-center rounded-lg border bg-background hover:bg-muted";
 
@@ -22,6 +23,7 @@ export function ContactCard({
   bailId,
   target,
   canAsk,
+  emailStatus,
 }: {
   role: string;
   name: string | null;
@@ -31,7 +33,10 @@ export function ContactCard({
   bailId: string;
   target: "OWNER" | "TENANT";
   canAsk: boolean;
+  /** Pastille de l'adresse : seul un problème (rejet, indésirable) s'affiche ici, la fiche client dit le reste. */
+  emailStatus?: EmailStatusView | null;
 }) {
+  const emailProblem = emailStatus && (emailStatus.tone === "bad" || emailStatus.tone === "warn") ? emailStatus : null;
   const [asking, setAsking] = React.useState(false);
   return (
     <div className="flex min-w-0 items-center gap-2 rounded-xl border bg-card py-2 pl-3 pr-2">
@@ -44,6 +49,14 @@ export function ContactCard({
         ) : (
           <span className="truncate text-[14px] font-semibold" title={name || undefined}>
             {name || <span className="font-normal text-muted-foreground">Pas encore renseigné</span>}
+          </span>
+        )}
+        {emailProblem && (
+          <span
+            title={emailProblem.hint}
+            className={`truncate text-[12px] font-semibold ${emailProblem.tone === "bad" ? "text-red-700" : "text-amber-800"}`}
+          >
+            {emailProblem.label}
           </span>
         )}
       </div>

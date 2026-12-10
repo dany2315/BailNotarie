@@ -5,6 +5,7 @@ import { AlertTriangle, ArrowLeft, ArrowRight, Check, Clock3, Download, File, Ho
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { stepKeys } from "@/lib/utils/step-keys";
 import { DocumentViewer } from "@/components/leases/document-viewer";
 import { ACCEPT, useAttachDocument } from "@/components/documents/document-upload-button";
 import type { DocumentTarget } from "@/lib/actions/admin-documents";
@@ -65,7 +66,16 @@ export function PieceSheet({
   extra,
   guided,
   diagnosticsStatus,
+  audience = "equipe",
+  aside,
+  eyebrow,
 }: {
+  /** Parcours du notaire : libellés « Conforme / À redemander », progression, validation de l'équipe rappelée. */
+  audience?: "equipe" | "notaire";
+  /** Ce qu'on compare avec la pièce (passage de l'acte, données du dossier), à la place des aides et des champs. */
+  aside?: React.ReactNode;
+  /** Au-dessus du titre, dans le parcours (« Propriétaire », « Le logement »). */
+  eyebrow?: string;
   /** Contenu propre à la pièce (lecture des diagnostics, décisions par diagnostic). */
   extra?: React.ReactNode;
   /**
@@ -118,12 +128,15 @@ export function PieceSheet({
   // Dossier chez le notaire : on peut encore valider, redemander et suivre ses demandes (pas d'envoi de fichier ni de saisie).
   const actionsLocked = locked && !revocable;
 
+  // Pièce suivante : on repart du haut du panneau.
+  const scrollRef = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
     setFileIndex(0);
     setRedo(false);
     setNote("");
     setReason("ILLEGIBLE");
     setPdfFailed(false);
+    scrollRef.current?.scrollTo({ top: 0 });
   }, [row.key]);
 
   React.useEffect(() => {
@@ -145,7 +158,7 @@ export function PieceSheet({
       }
       // La pièce et les données qu'elle prouve (identité, société, situation familiale) : un seul geste.
       const pointKeys = [point.pointKey, ...(row.linkedPoints ?? []).map((linked) => linked.key)];
-      const result = await setVerificationPoints({ bailId, pointKeys, verified });
+      const result = await setVerificationPoints({ bailId, pointKeys, verified, label: eyebrow ? `${eyebrow} · ${info.label}` : info.label });
       if (!result.success) {
         toast.error(result.error);
         return;
@@ -173,6 +186,7 @@ export function PieceSheet({
   const canAsk = !!complement && !!requestKey;
   const canDecide = !actionsLocked && !!point && state !== "received";
   const who = complement?.target === "TENANT" ? "au locataire" : "au propriétaire";
+  const notaire = audience === "notaire";
   const openRedo = () => {
     if (basket && basket.reason !== "MISSING") {
       setReason(basket.reason);
@@ -416,7 +430,7 @@ export function PieceSheet({
                 {/* Survol : la validation s'annule d'un clic. */}
                 <span className="flex items-center gap-2 group-hover:hidden">
                   <Check className="size-4" strokeWidth={3} />
-                  Vérifiée
+                  {notaire ? "Conforme" : "Vérifiée"}
                 </span>
                 <span className="hidden items-center gap-2 group-hover:flex">
                   <Undo2 className="size-4" />
@@ -426,7 +440,7 @@ export function PieceSheet({
             ) : (
               <>
                 <Check className="size-4 shrink-0" strokeWidth={3} />
-                Valider
+                {notaire ? "Conforme" : "Valider"}
               </>
             )}
           </button>
@@ -447,6 +461,8 @@ export function PieceSheet({
                 <span>À redemander</span>
                 <span className="truncate text-[12px] font-medium opacity-85">{REASON_LABELS[basket.reason]}</span>
               </span>
+            ) : notaire ? (
+              "À redemander"
             ) : (
               "Redemander"
             )}
@@ -462,7 +478,7 @@ export function PieceSheet({
 
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
-      <SheetContent side="right" className="w-full gap-0 overflow-hidden p-0 sm:max-w-[min(1100px,100vw)]">
+      <SheetContent side="right" className="w-full gap-0 overflow-hidden p-0 sm:max-w-[min(1100px,100vw)]" onKeyDown={stepKeys({ onPrev, onNext })}>
         {/* Téléphone : une seule colonne qui défile (la pièce, puis ce qu'il faut vérifier), la décision toujours
             en bas. Grand écran : la pièce à gauche, la vérification à droite. */}
         <div className="flex h-full min-h-0 flex-col overflow-y-auto lg:grid lg:grid-cols-[minmax(0,1fr)_400px] lg:grid-rows-1 lg:overflow-hidden">
@@ -565,8 +581,9 @@ export function PieceSheet({
                 <span className="rounded-md bg-slate-900 px-2 py-0.5 text-[11.5px] font-bold tabular-nums text-white">
                   {index + 1} / {total}
                 </span>
-                <span className="text-[12px] font-semibold uppercase tracking-[0.07em] text-muted-foreground">{guided ? "Vérification" : "Pièce du dossier"}</span>
+                <span className="text-[12px] font-semibold uppercase tracking-[0.07em] text-muted-foreground">{guided ? (eyebrow ?? "Vérification") : "Pièce du dossier"}</span>
               </div>
+              {notaire && guided && <StepRail index={index} total={total} />}
               <SheetTitle className="text-[24px] font-bold leading-tight tracking-tight">{info.label}</SheetTitle>
               {info.owner && (
                 <p className="flex min-w-0 items-center gap-1.5 text-[14px] font-medium text-foreground/80">
@@ -577,11 +594,24 @@ export function PieceSheet({
               <SheetDescription className="flex flex-wrap items-center gap-1.5 text-[13px]">
                 <PieceStateChip info={info} />
                 {doc?.createdAt ? <span>reçue le {day(doc.createdAt)}</span> : null}
+                {notaire && row.teamCheckedAt && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[12px] font-medium text-slate-700">
+                    <Check className="size-3" strokeWidth={3} />
+                    Vérifiée par l&apos;équipe le {new Date(row.teamCheckedAt).toLocaleDateString("fr-FR", { day: "numeric", month: "long", timeZone: "Europe/Paris" })}
+                  </span>
+                )}
               </SheetDescription>
             </div>
 
             {/* Zone qui défile : ce qu'il faut regarder */}
-            <div className="flex flex-col gap-4 px-5 py-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+            <div ref={scrollRef} className="flex flex-col gap-4 px-5 py-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+              {notaire && !doc && !claim && !basket && (
+                <p className="rounded-xl border border-dashed px-3.5 py-2.5 text-[13.5px] text-muted-foreground">
+                  {canAsk
+                    ? "Pas encore fournie. Demandez-la : elle partira avec vos autres demandes, à la fin."
+                    : "Pas encore fournie. Le client n'a pas fini son formulaire : elle arrivera avec."}
+                </p>
+              )}
               {claim?.status === "PROVIDED" && (
                 <div className="flex flex-col gap-2">
                   <div className="rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-[13.5px] text-blue-950">
@@ -615,7 +645,7 @@ export function PieceSheet({
                 </div>
               )}
 
-              {doc && !extra && (
+              {doc && !extra && !aside && (
                 <div className="flex flex-col gap-1.5">
                   <p className="text-[12px] font-bold uppercase tracking-[0.07em] text-muted-foreground">À vérifier</p>
                   <ul className="flex flex-col gap-1.5">
@@ -629,7 +659,9 @@ export function PieceSheet({
                 </div>
               )}
 
-              {row.compareSpec ? (
+              {aside ? (
+                aside
+              ) : row.compareSpec ? (
                 <InlineFields spec={row.compareSpec} locked={revocable ? false : locked || !editable} />
               ) : row.compare ? (
                 <div className="text-[14px]">{row.compare}</div>
@@ -643,12 +675,12 @@ export function PieceSheet({
             <div className="sticky bottom-0 z-10 flex shrink-0 flex-col gap-3 border-t bg-card px-5 pb-3 pt-4 lg:static">
               {decision}
               <div className="flex items-center justify-between gap-2">
-                <Button type="button" variant="ghost" className="h-9 gap-1.5 text-muted-foreground" disabled={!onPrev} onClick={onPrev}>
+                <Button type="button" variant="ghost" className="h-9 gap-1.5 text-muted-foreground" disabled={!onPrev} onClick={onPrev} aria-keyshortcuts="ArrowLeft" title="Pièce précédente (←)">
                   <ArrowLeft className="size-4" />
                   Précédente
                 </Button>
                 {onNext ? (
-                  <Button type="button" variant="ghost" className="h-9 gap-1.5" onClick={onNext}>
+                  <Button type="button" variant="ghost" className="h-9 gap-1.5" onClick={onNext} aria-keyshortcuts="ArrowRight" title="Pièce suivante (→)">
                     Suivante
                     <ArrowRight className="size-4" />
                   </Button>
@@ -765,6 +797,17 @@ function AddFileTile({ target, kind, large = false }: { target: DocumentTarget; 
         )}
       </button>
     </>
+  );
+}
+
+/** Progression du parcours : un segment par étape, les étapes passées pleines. */
+export function StepRail({ index, total }: { index: number; total: number }) {
+  return (
+    <div className="flex gap-[3px]" aria-hidden>
+      {Array.from({ length: total }, (_, i) => (
+        <span key={i} className={cn("h-1 flex-1 rounded-full", i < index ? "bg-slate-900" : i === index ? "bg-primary" : "bg-slate-200")} />
+      ))}
+    </div>
   );
 }
 

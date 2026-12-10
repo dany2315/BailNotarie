@@ -20,6 +20,7 @@ import { Label } from "@/components/ui/label";
 import { TenantDatesFields, tenantDatesError, useTenantDates } from "@/components/shared/tenant-dates-fields";
 import { useOwnerRuntime } from "./owner-runtime";
 import { PrimaryAction, QuietAction } from "./owner-ui";
+import { EmailCheckHint } from "@/components/shared/email-check-hint";
 
 /* L'ajout d'un locataire, en un seul exemplaire : la carte comme la ligne de
    liste ouvrent ce dialogue. Logique d'origine inchangée — validation de
@@ -100,6 +101,7 @@ export function AddTenantDialog({
               if (event.key === "Enter") submit();
             }}
           />
+          <EmailCheckHint value={email} onFix={(v: string) => setEmail(v)} />
         </div>
         <TenantDatesFields state={dates} onChange={setDates} disabled={saving} inputClassName="h-11 rounded-xl" />
         <DialogFooter className="flex-col gap-2 sm:flex-col">

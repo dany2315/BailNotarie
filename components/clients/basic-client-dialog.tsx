@@ -20,6 +20,7 @@ import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { createBasicClientSchema } from "@/lib/zod/client";
 import { createBasicClient } from "@/lib/actions/clients";
+import { EmailCheckHint } from "@/components/shared/email-check-hint";
 
 const basicClientFormSchema = createBasicClientSchema;
 
@@ -76,6 +77,7 @@ export function BasicClientDialog({ open, onOpenChange }: BasicClientDialogProps
               placeholder="email@example.com"
               disabled={isLoading}
             />
+            <EmailCheckHint value={form.watch("email")} onFix={(v: string) => form.setValue("email", v, { shouldDirty: true, shouldValidate: true })} />
             {form.formState.errors.email && (
               <p className="text-sm text-destructive">
                 {form.formState.errors.email.message}

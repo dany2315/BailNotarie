@@ -233,7 +233,7 @@ export function DossierDownloadMenu({ assignmentId, documentCount }: { assignmen
 
   return (
     <>
-      <Button className="col-span-2 h-10 gap-2 sm:col-span-1" disabled={starting || save.running} onClick={() => void start()}>
+      <Button variant="outline" className="col-span-2 h-10 gap-2 sm:col-span-1" disabled={starting || save.running} onClick={() => void start()}>
         {starting || save.running ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
         Télécharger le dossier
         <span className="font-normal opacity-80">
@@ -254,7 +254,7 @@ export function DossierDownloadMenu({ assignmentId, documentCount }: { assignmen
                 "flex size-11 shrink-0 items-center justify-center rounded-xl",
                 save.running && "bg-primary/10 text-primary",
                 finished && !failed && "bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400",
-                finished && failed > 0 && "bg-amber-50 text-amber-600 dark:bg-amber-950/40 dark:text-amber-400",
+                finished && failed > 0 && "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400",
               )}
             >
               {save.running ? (
@@ -308,7 +308,7 @@ export function DossierDownloadMenu({ assignmentId, documentCount }: { assignmen
                     <span className="truncate" title={group.folder}>
                       {group.folder}
                     </span>
-                    <span className="ml-auto shrink-0 text-[11.5px] font-normal text-muted-foreground tabular-nums">{group.rows.length}</span>
+                    <span className="ml-auto shrink-0 text-[12px] font-normal text-muted-foreground tabular-nums">{group.rows.length}</span>
                   </div>
                 )}
                 {group.rows.map((row) => (
@@ -321,7 +321,7 @@ export function DossierDownloadMenu({ assignmentId, documentCount }: { assignmen
                       {row.name}
                     </span>
                     {(row.note || row.state === "present") && (
-                      <span className={cn("shrink-0 text-[11.5px]", row.state === "error" ? "text-destructive" : "text-muted-foreground")}>
+                      <span className={cn("shrink-0 text-[12px]", row.state === "error" ? "text-destructive" : "text-muted-foreground")}>
                         {row.note ?? "déjà là"}
                       </span>
                     )}

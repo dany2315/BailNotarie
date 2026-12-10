@@ -60,7 +60,7 @@ export function NotaireDiagnosticsCard({ diagnostics }: { diagnostics: NotaireDi
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                     <span className="text-sm font-semibold">{item.label}</span>
                     {item.status !== "valid" && (
-                      <span className={cn("inline-flex h-5 items-center rounded px-1.5 text-[11.5px] font-semibold", status.chip)}>{status.label}</span>
+                      <span className={cn("inline-flex h-5 items-center rounded px-1.5 text-[12px] font-semibold", status.chip)}>{status.label}</span>
                     )}
                   </div>
                   <span className={cn("text-sm", item.status === "na" && "text-muted-foreground")}>{item.text}</span>

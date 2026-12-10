@@ -43,6 +43,6 @@ export function notaireUpdateContent(view: NotaireDossierView, baseUrl: string, 
       ? "Maître, toutes les pièces et les informations du dossier sont réunies. Vous pouvez préparer le bail."
       : `Maître, le dossier a avancé. Il manque encore : ${what}. Nous vous prévenons dès réception.`,
     refs,
-    dossierUrl: `${baseUrl}/notaire/dossiers?dossierId=${view.assignmentId}`,
+    dossierUrl: `${baseUrl}/notaire/dossiers/${view.assignmentId}`,
   };
 }

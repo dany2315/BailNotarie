@@ -63,6 +63,8 @@ export interface ChecklistRow {
    * refaire). Elle compte comme manquante et ne peut pas être déclarée bonne ; le texte dit ce qui manque.
    */
   incomplete?: string;
+  /** Parcours du notaire : pièce déjà validée par l'équipe (date ISO). */
+  teamCheckedAt?: string;
 }
 
 /**

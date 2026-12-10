@@ -180,6 +180,8 @@ enum NotificationType {
   CHAT_UNANSWERED
   CONTACT_REQUEST
   BLOG_COMMENT
+  // Adresse e-mail d'un client rejetée par sa messagerie (retour de Resend)
+  EMAIL_BOUNCED
 }
 
 enum DocumentKind {
@@ -335,6 +337,21 @@ model Client {
   // Messages reçus (pour les messages privés du notaire)
   receivedMessages BailMessage[] @relation("BailMessageRecipient")
 
+  // État civil du foyer, pour la comparution de l'acte (lu dans le contrat de mariage ou la convention de PACS,
+  // ou saisi par le notaire) : mariage ou PACS, contrat, divorce, veuvage.
+  unionPlace             String? // mairie du mariage, ou lieu d'enregistrement du PACS
+  unionDate              DateTime? // date du mariage ou du PACS
+  pacsRegime             PacsRegime?
+  marriageContractDate   DateTime?
+  marriageContractNotary String? // « Maître Paul Durand, notaire à Paris »
+  regimeModified         Boolean?
+  partnerName            String? // conjoint absent de l'acte, ex-conjoint ou conjoint décédé
+  divorceCourt           String?
+  divorceDate            DateTime?
+
+  // Lectures des pièces par l'IA pour la comparution
+  comparutionAnalyses ComparutionAnalysis[]
+
   @@index([type])
 }
 
@@ -361,6 +378,12 @@ model Person {
 
   documents Document[]
 
+  // Comparution de l'acte (lus dans la pièce d'identité ou saisis par le notaire)
+  civility       Civility?
+  birthName      String? // nom de naissance, s'il diffère du nom
+  birthCountry   String? // le lieu de naissance (birthPlace) garde la ville
+  fiscalResident Boolean? // null : résident fiscal en France (cas courant)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -386,6 +409,9 @@ model Entreprise {
   representativeName String?
   representativeRole String?
   isRegistered       Boolean?
+  // Comparution de l'acte (lus dans le Kbis)
+  capital            String?
+  rcsCity            String?
 
   // Registre des entreprises (recherche par SIREN/SIRET) : null = saisie antérieure ou manuelle
   siren                     String?
@@ -1011,6 +1037,99 @@ model DiagnosticAnalysis {
   completedAt   DateTime?
 
   @@index([propertyId, createdAt])
+}
+
+/// Comparution de l'acte : valeurs saisies à la main par le notaire, qui passent avant celles lues dans les
+/// pièces et celles du formulaire. Une ligne par personne (état civil) ou par client (mariage, PACS, société).
+/// Ne modifie jamais la fiche du client. Clés et formats : lib/comparution/model.ts.
+
+/// Lecture par l'IA des pièces d'une partie (pièces d'identité, contrat de mariage, convention de PACS, Kbis)
+/// pour la comparution. Lancée seulement quand toutes les pièces nécessaires sont là.
+enum Civility {
+  M
+  MME
+}
+
+enum PacsRegime {
+  SEPARATION // séparation des patrimoines (régime légal)
+  INDIVISION
+}
+
+enum DataChangeSource {
+  CLIENT_FORM // le client, dans son formulaire
+  CLIENT_COMPLEMENT // le client, en réponse à une demande
+  TEAM // l'équipe
+  NOTAIRE // le notaire
+  AI // lu par l'IA dans une pièce
+  SYSTEM // traitement automatique
+}
+
+enum DataChangeAction {
+  CREATE
+  UPDATE
+  DELETE
+}
+
+/// Journal de toutes les modifications d'un dossier (fiches des clients, bien, bail, conditions commerciales,
+/// pièces, décisions sur les diagnostics), écrit par le client Prisma (lib/prisma.ts) ; validations des points
+/// écrites par l'action de vérification. Visible de l'équipe seulement. Sans clé étrangère : il survit à ce qu'il décrit.
+model DataChange {
+  id           String           @id @default(cuid())
+  action       DataChangeAction @default(UPDATE)
+  /// person, entreprise, client, property, bail, commercialTerms, document, diagnosticDecision, check
+  entity       String
+  entityId     String?
+  /// « person.firstName », « bail.rentAmount » ; vide pour une création ou une suppression
+  field        String?
+  oldValue     String?
+  newValue     String?
+  /// Ce qui a été créé ou supprimé, en clair (« Pièce d'identité - Jean Dupont »)
+  label        String?
+  // Rattachement au dossier
+  clientId     String?
+  personId     String?
+  entrepriseId String?
+  propertyId   String?
+  bailId       String?
+  source       DataChangeSource
+  /// Pièce lue par l'IA
+  documentId   String?
+  actorId      String?
+  actorName    String?
+  createdAt    DateTime         @default(now())
+
+  @@index([clientId, createdAt])
+  @@index([personId])
+  @@index([entrepriseId])
+  @@index([propertyId, createdAt])
+  @@index([bailId, createdAt])
+  @@index([entity, entityId])
+}
+
+model ComparutionAnalysis {
+  id            String    @id @default(cuid())
+  clientId      String
+  client        Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  /// Dossier depuis lequel la lecture a été lancée
+  bailId        String?
+  /// Pièces lues (pour savoir si elles ont changé depuis)
+  documentIds   String[]
+  /// RUNNING, SUCCEEDED ou FAILED
+  status        String
+  model         String
+  /// Données lues (schéma de lib/comparution/reading.ts)
+  extracted     Json?
+  error         String?
+  inputTokens   Int?
+  outputTokens  Int?
+  costUsd       Float?
+  durationMs    Int?
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime  @default(now())
+  completedAt   DateTime?
+
+  @@index([clientId, createdAt])
 }
 
 enum DiagnosticDecisionKind {
@@ -1650,4 +1769,29 @@ model BailTenantAgreementHistory {
   invalidatedByName String
 
   @@index([bailId, invalidatedAt])
+}
+
+enum EmailDeliveryStatus {
+  DELIVERED // remis à la messagerie du destinataire
+  BOUNCED // rejeté pour de bon : l'adresse n'existe pas
+  SOFT_BOUNCED // rejet passager : boîte pleine, serveur indisponible
+  COMPLAINED // le destinataire l'a signalé comme indésirable
+}
+
+/// Dernier retour de Resend pour une adresse e-mail (remis, rejeté…), reçu par webhook après chaque envoi.
+model EmailAddressStatus {
+  /// Adresse en minuscules.
+  email         String              @id
+  status        EmailDeliveryStatus
+  /// Moment de l'événement chez Resend : un retour plus ancien, arrivé en retard, est ignoré.
+  eventAt       DateTime
+  /// Raison donnée par la messagerie du destinataire en cas de rejet.
+  detail        String?
+  /// Objet de l'e-mail concerné.
+  subject       String?
+  resendEmailId String?
+  deliveredAt   DateTime?
+  bouncedAt     DateTime?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
 }

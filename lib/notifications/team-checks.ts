@@ -17,6 +17,7 @@ import { BailStatus, NotificationType, Role } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { UNPAID_WHERE } from "@/lib/payments/paid";
 import { notifyTeam, resolveTeamNotifications } from "@/lib/notifications/notify";
+import { getEmailDeliveryStatuses, resolveStaleBounces } from "@/lib/email-status";
 
 const DAY = 24 * 60 * 60 * 1000;
 const HOUR = 60 * 60 * 1000;
@@ -79,6 +80,8 @@ async function intakeCandidates(now: Date): Promise<Candidate[]> {
       client: { select: { persons: { orderBy: { isPrimary: "desc" }, take: 1, select: { email: true } }, entreprise: { select: { email: true } } } },
     },
   });
+  // Retour de Resend sur l'adresse : « bien reçu, pas ouvert » ou rejeté (déjà signalé à part, au moment du rejet).
+  const deliveries = await getEmailDeliveryStatuses(links.filter((l) => !l.firstOpenedAt).map((l) => primaryEmail(l.client)));
   const out: Candidate[] = [];
   for (const link of links) {
     const base = { targetType: "INTAKE", targetId: link.id, bailId: link.bailId };
@@ -87,12 +90,15 @@ async function intakeCandidates(now: Date): Promise<Candidate[]> {
       // Jamais envoyé par e-mail : le lien a pu être donné autrement, on ne conclut rien.
       const sentAt = link.lastFormEmailSentAt ?? link.formEmailSentAt;
       if (!sentAt || now.getTime() - sentAt.getTime() < 2 * DAY) continue;
+      const email = primaryEmail(link.client);
+      const delivery = email ? deliveries.get(email.trim().toLowerCase()) : undefined;
+      if (delivery?.status === "BOUNCED") continue;
       out.push({
         ...base,
         type: NotificationType.INTAKE_NOT_OPENED,
         eventKey: `INTAKE_NOT_OPENED:${link.id}`,
         fresh: now.getTime() - sentAt.getTime() < MAX_AGE_DAYS.intake * DAY,
-        metadata: { ...meta, days: daysSince(sentAt, now), email: primaryEmail(link.client) },
+        metadata: { ...meta, days: daysSince(sentAt, now), email, emailStatus: delivery?.status ?? null },
       });
     } else if (link.lastOpenedAt && now.getTime() - link.lastOpenedAt.getTime() >= 1 * DAY) {
       out.push({
@@ -289,6 +295,9 @@ export async function runTeamChecks(options: { now?: Date; dryRun?: boolean } = 
   }
 
   if (options.dryRun) return { found, tooOld, created: 0, closed: 0 };
+
+  // Adresses rejetées depuis corrigées (ou qui marchent de nouveau) : leur notification sort de l'onglet.
+  await resolveStaleBounces().catch((error) => console.error("[team-checks] rejets d'adresse non mis à jour", error));
 
   // La situation a disparu : la notification encore ouverte est close.
   const stillTrue = new Set(all.map((c) => c.eventKey));

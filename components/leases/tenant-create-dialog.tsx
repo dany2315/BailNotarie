@@ -20,6 +20,7 @@ import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { createTenantForLease } from "@/lib/actions/leases";
 import { TenantDatesFields, tenantDatesError, useTenantDates } from "@/components/shared/tenant-dates-fields";
+import { EmailCheckHint } from "@/components/shared/email-check-hint";
 
 const tenantFormSchema = z.object({
   email: z.string()
@@ -93,6 +94,7 @@ export function TenantCreateDialog({ open, onOpenChange, bailId }: TenantCreateD
               placeholder="email@example.com"
               disabled={isLoading}
             />
+            <EmailCheckHint value={form.watch("email")} onFix={(v: string) => form.setValue("email", v, { shouldDirty: true, shouldValidate: true })} />
             {form.formState.errors.email && (
               <p className="text-sm text-destructive">
                 {form.formState.errors.email.message}

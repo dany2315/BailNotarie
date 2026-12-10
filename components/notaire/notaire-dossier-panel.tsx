@@ -12,6 +12,7 @@ import {
   FileUp,
   Loader2,
   MessageSquare,
+  ScrollText,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,8 @@ import { ComplementComposer } from "@/components/complements/complement-composer
 import { ComplementRequestsPanel } from "@/components/complements/complement-requests-panel";
 import { ComplementBasketProvider } from "@/components/complements/complement-basket";
 import { ArchivedDocuments, type ArchivedDocumentRow } from "@/components/admin/archived-documents";
+import { BailHistoryList } from "@/components/leases/bail-history-list";
+import type { HistoryEvent } from "@/lib/bail/history";
 import { NotaireBailChatSheet } from "@/components/notaire/notaire-bail-chat-sheet";
 import { NotaireDiagnosticsCard } from "@/components/notaire/notaire-diagnostics";
 import { useDownloadFile } from "@/hooks/use-download-file";
@@ -46,6 +49,9 @@ import { cn } from "@/lib/utils";
 import { OPEN_PIECE_EVENT, PiecesSection } from "@/components/admin/fiche/pieces-section";
 import { NotaireStatusActions } from "@/components/notaire/notaire-status-actions";
 import { DossierDownloadMenu } from "@/components/notaire/dossier-download-menu";
+import { ActeStep, ComparutionEndSheet, ComparutionProvider } from "@/components/notaire/comparution-review";
+import { NotaireLegalList, legalDone } from "@/components/notaire/notaire-legal";
+import type { GuidedItem } from "@/components/admin/fiche/guided-review";
 
 type Target = "OWNER" | "TENANT";
 
@@ -91,6 +97,7 @@ export function NotaireDossierPanel({
   reminders,
   formWaits = [],
   archived = [],
+  journal = [],
 }: {
   view: NotaireDossierView;
   requests: StaffComplementRequest[];
@@ -100,6 +107,8 @@ export function NotaireDossierPanel({
   formWaits?: NotaireFormWait[];
   /** Anciennes pièces que ce notaire a retirées en acceptant une nouvelle : il peut toujours les rouvrir. */
   archived?: ArchivedDocumentRow[];
+  /** Journal du dossier, en lecture seule : données modifiées (par qui, d'où) et pièces. */
+  journal?: HistoryEvent[];
 }) {
   const [chat, setChat] = React.useState<{
     open: boolean;
@@ -113,6 +122,9 @@ export function NotaireDossierPanel({
   const askable = (target: Target) =>
     view.parties.some((p) => p.role === target && p.askable);
   const toReview = requests.filter((r) => r.status === "SUBMITTED").length;
+  // Déjà commencée : une pièce validée par le notaire, ou une demande envoyée par lui.
+  const reviewStarted = !!view.review?.started || requests.some((r) => r.origin === "NOTAIRE");
+  const reviewToDo = view.bailId && view.review && view.review.groups.length > 0 && ACTIVE.has(view.status) ? view.review.toVerify : 0;
 
   const partyLine = [
     owners.length > 0 &&
@@ -124,11 +136,15 @@ export function NotaireDossierPanel({
   return (
     // Panier des demandes du notaire : ce qu'il met de côté (réponse à refaire, pièce manquante), envoyé en une fois.
     <ComplementBasketProvider bailId={view.bailId ?? ""}>
-    <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-5 px-4 py-5 sm:px-6 lg:py-7">
-      {/* En-tête */}
-      <header className="flex flex-col gap-4 rounded-2xl border bg-background p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-6">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0">
+    <ComparutionProvider assignmentId={view.assignmentId}>
+    <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-5 px-4 pb-8 pt-2 sm:px-6 lg:pb-10">
+      {/*
+        En-tête : le dossier (adresse, parties) avec ses outils à droite, puis l'avancement — la frise des étapes et
+        « Prochaine étape », qui porte la seule action principale (la vérification, sinon l'étape suivante).
+      */}
+      <header className="flex flex-col gap-5 rounded-2xl border bg-background p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-6">
+        <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between xl:gap-6">
+          <div className="min-w-0 flex-1">
             {view.bailLabel && (
               <p className="text-[12.5px] font-medium text-muted-foreground">
                 {view.bailLabel}
@@ -141,72 +157,51 @@ export function NotaireDossierPanel({
               {partyLine.join(" · ")}
             </p>
           </div>
+
+          {/* Outils, en second plan : les documents, puis tout ce qui passe par les clients. */}
+          <div className="flex shrink-0 flex-wrap gap-2 xl:justify-end">
+            <DossierDownloadMenu assignmentId={view.assignmentId} documentCount={view.documentCount} />
+            {view.bailId && (
+              // Le Word de la comparution, tout de suite : rien à ouvrir avant.
+              <Button asChild variant="outline" className="h-10 gap-2">
+                <a href={`/api/notaire/dossiers/${view.assignmentId}/comparution`}>
+                  <ScrollText className="size-4" />
+                  Comparution
+                </a>
+              </Button>
+            )}
+            {view.bailId && (
+              <ClientsMenu
+                parties={view.parties}
+                askable={askable}
+                onChat={(party) => setChat({ open: true, partyId: party.id })}
+                onAsk={setAsk}
+              />
+            )}
+            {view.bailId && (
+              <NotaireRemindButton
+                bailId={view.bailId}
+                address={view.address}
+                requests={requests}
+                reminders={reminders}
+                formWaits={formWaits}
+                targets={(["OWNER", "TENANT"] as const).filter((target) => view.parties.some((p) => p.role === target))}
+              />
+            )}
+          </div>
         </div>
 
         {view.bailId && (
-          <NotaireStatusActions bailId={view.bailId} status={view.status} signBlockedReason={view.review?.reason ?? null} />
-        )}
-
-        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-          <DossierDownloadMenu assignmentId={view.assignmentId} documentCount={view.documentCount} />
-          {view.bailId && (
-            <PartyMenu
-              label="Discuter"
-              icon={<MessageSquare className="size-4" />}
-              parties={view.parties}
-              onPick={(party) => setChat({ open: true, partyId: party.id })}
-            />
-          )}
-          {view.bailId && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline" className="h-10 gap-2">
-                  <FileUp className="size-4" />
-                  Demander
-                  <ChevronDown className="size-4 text-muted-foreground" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="min-w-60">
-                <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
-                  Pièces ou informations
-                </DropdownMenuLabel>
-                {(["OWNER", "TENANT"] as const)
-                  .filter((target) =>
-                    view.parties.some((p) => p.role === target),
-                  )
-                  .map((target) => (
-                    <DropdownMenuItem
-                      key={target}
-                      disabled={!askable(target)}
-                      onSelect={() => setAsk(target)}
-                      className="flex-col items-start gap-0"
-                    >
-                      <span>
-                        {target === "OWNER"
-                          ? "Au propriétaire"
-                          : "Au locataire"}
-                      </span>
-                      {!askable(target) && (
-                        <span className="text-[11.5px] text-muted-foreground">
-                          Son formulaire n&apos;est pas encore envoyé
-                        </span>
-                      )}
-                    </DropdownMenuItem>
-                  ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-          {view.bailId && (
-            <NotaireRemindButton
+          <div className="border-t pt-5">
+            <NotaireStatusActions
               bailId={view.bailId}
-              address={view.address}
-              requests={requests}
-              reminders={reminders}
-              formWaits={formWaits}
-              targets={(["OWNER", "TENANT"] as const).filter((target) => view.parties.some((p) => p.role === target))}
+              status={view.status}
+              signBlockedReason={view.review?.reason ?? null}
+              toVerify={reviewToDo}
+              reviewStarted={reviewStarted}
             />
-          )}
-        </div>
+          </div>
+        )}
       </header>
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-5 xl:grid-cols-[minmax(0,1fr)_320px] xl:items-start">
@@ -216,14 +211,30 @@ export function NotaireDossierPanel({
             <PiecesSection
               groups={view.review.groups}
               bailId={view.bailId}
+              // Déjà le bouton plein de l'en-tête tant que des pièces attendent : pas de second bouton identique.
+              // Dossier signé, arrêté ou en préparation : plus de parcours à lancer (chaque pièce reste ouvrable).
+              startButton={reviewToDo === 0 && ACTIVE.has(view.status)}
               diagnostics={view.diagnostics ? <NotaireDiagnosticsCard diagnostics={view.diagnostics} /> : undefined}
               guided={{
-                legalPending: 0,
+                legalChecks: view.legal.length > 0 ? <NotaireLegalList bailId={view.bailId} checks={view.legal} /> : undefined,
+                // Toujours montrés au notaire, même ce qui est calculé : il les relit avant l'acte.
+                legalPending: view.legal.length,
                 answers: [],
                 relances: [],
                 audience: "notaire",
-                // Déjà commencée : une pièce validée par le notaire, ou une demande envoyée par lui.
-                started: view.review.started || requests.some((r) => r.origin === "NOTAIRE"),
+                pieceAside: (item) => pieceAside(item, view),
+                endSheet: (end) => (
+                  <ComparutionEndSheet
+                    pieces={[end.verified, end.total]}
+                    legal={[view.legal.filter(legalDone).length, view.legal.length]}
+                    requests={end.requests}
+                    index={end.index}
+                    steps={end.steps}
+                    onClose={end.onClose}
+                    onPrev={end.onPrev}
+                  />
+                ),
+                started: reviewStarted,
               }}
             />
           )}
@@ -272,7 +283,7 @@ export function NotaireDossierPanel({
             <h3 id="demandes-title" className="flex items-center justify-between gap-2 px-1 text-[15px] font-semibold">
               Pièces demandées
               {toReview > 0 && (
-                <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[11.5px] font-semibold text-blue-800">{toReview} à vérifier</span>
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[12px] font-semibold text-amber-900">{toReview} à vérifier</span>
               )}
             </h3>
             {requests.length > 0 ? (
@@ -288,7 +299,7 @@ export function NotaireDossierPanel({
               />
             ) : (
               <p className="rounded-2xl border border-dashed bg-background px-4 py-4 text-[13px] text-muted-foreground">
-                Aucune demande en cours. Pour demander une pièce ou une information, utilisez « Demander » en haut, ou
+                Aucune demande en cours. Pour demander une pièce ou une information, utilisez « Clients » puis « Demander » en haut, ou
                 « À redemander » pendant la vérification.
               </p>
             )}
@@ -341,6 +352,18 @@ export function NotaireDossierPanel({
               )}
             </section>
           )}
+          <details className="group overflow-hidden rounded-2xl border bg-background">
+            <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
+              <span className="flex min-w-0 flex-col">
+                <span className="text-[14.5px] font-semibold">Journal des modifications</span>
+                <span className="text-[12.5px] text-muted-foreground">Qui a saisi ou changé chaque donnée, et les pièces</span>
+              </span>
+              <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+            </summary>
+            <div className="border-t px-4 pb-4 pt-3">
+              <BailHistoryList events={journal} emptyText="Aucune modification enregistrée depuis la mise en place du journal." />
+            </div>
+          </details>
           <p className="px-1 text-[12px] text-muted-foreground">
             Dossier confié le {dayFr(view.assignedAt)}
           </p>
@@ -394,61 +417,144 @@ export function NotaireDossierPanel({
         />
       )}
     </div>
+    </ComparutionProvider>
     </ComplementBasketProvider>
   );
 }
 
-function statusDot(status: string) {
+/** Dossier en cours chez le notaire (ni en préparation, ni signé, ni arrêté). */
+const ACTIVE = new Set(["READY_FOR_NOTARY", "CLIENT_CONTACTED", "PROVISION_RECEIVED"]);
+
+const UNION_PIECES = new Set(["CONTRAT_DE_MARIAGE", "CONTRAT_DE_PACS", "LIVRET_DE_FAMILLE"]);
+
+/** Valeur d'une ligne de la fiche (« Le bien », « Mentions du loyer »…), pour la comparer avec une pièce. */
+function fact(sections: FactSection[], label: string) {
+  for (const section of sections) {
+    const row = section.rows.find((r) => r.label === label);
+    if (row) return row.value;
+  }
+  return null;
+}
+
+/**
+ * Ce que le notaire compare avec chaque pièce : pour l'état civil et la société, le passage de la comparution
+ * qu'elle prouve ; pour le titre et les justificatifs du loyer, les données du dossier. Ailleurs, rien de plus.
+ */
+function pieceAside(item: GuidedItem, view: NotaireDossierView): React.ReactNode | undefined {
+  const { row } = item.info;
+  const party = view.parties.find((p) => item.group.id === `notaire-${p.id}`);
+  // Sans fichier, il n'y a rien à contrôler sur la pièce elle-même : seul le passage de l'acte est montré.
+  const has = row.documents.length > 0;
+  if (party) {
+    if (row.kind === "ID_IDENTITY" && row.compareSpec?.entity === "person") {
+      return (
+        <ActeStep
+          clientId={party.id}
+          focus={{ scope: "person", personId: row.compareSpec.id }}
+          checks={has ? ["Pièce lisible et en cours de validité"] : undefined}
+        />
+      );
+    }
+    if (UNION_PIECES.has(row.kind)) return <ActeStep clientId={party.id} focus={{ scope: "household" }} />;
+    if (row.kind === "KBIS" || row.kind === "STATUTES") {
+      return <ActeStep clientId={party.id} focus={{ scope: "company" }} checks={!has ? undefined : row.kind === "KBIS" ? ["Extrait de moins de 3 mois"] : ["Statuts signés et à jour"]} />;
+    }
+    return undefined;
+  }
+  if (item.group.id === "notaire-logement" && row.kind === "TITLE_DEED") {
+    const owners = view.parties.filter((p) => p.role === "OWNER").map((p) => p.name);
+    return (
+      compareList("À comparer avec le titre", [
+          { label: owners.length > 1 ? "Les propriétaires sont les bailleurs" : "Le propriétaire est le bailleur", value: owners.join(" et ") || null },
+          { label: "L'adresse du logement", value: view.address },
+          {
+            label: "Le logement",
+            value: [fact(view.property, "Type"), fact(view.property, "Surface"), fact(view.property, "Pièces principales")].filter(Boolean).join(" · ") || null,
+          },
+          { label: "Les dépendances", value: fact(view.property, "Dépendances") },
+          { label: "Le régime de l'immeuble", value: fact(view.property, "Régime juridique") },
+        ])
+    );
+  }
+  if (item.group.id === "notaire-bail") {
+    const previous = fact(view.bail, "Dernier loyer du locataire précédent");
+    if (row.kind === "PREVIOUS_RENT_PROOF" || row.kind === "PREVIOUS_LEASE") {
+      return compareList("À comparer avec la pièce", [{ label: "Loyer du locataire précédent", value: previous }]);
+    }
+    if (row.kind === "PREVIOUS_TENANT_EXIT_PROOF" || row.kind === "LEASE_TERMINATION") {
+      return compareList("À comparer avec la pièce", [{ label: "Départ du locataire précédent", value: previous ?? fact(view.bail, "Relocation") }]);
+    }
+  }
+  return undefined;
+}
+
+/** Données du dossier à retrouver sur la pièce, une par ligne. */
+function compareList(title: string, items: Array<{ label: string; value: string | null }>) {
+  const shown = items.filter((item) => item.value);
+  if (shown.length === 0) return undefined;
   return (
-    (
-      {
-        READY_FOR_NOTARY: "bg-orange-500",
-        CLIENT_CONTACTED: "bg-blue-500",
-        PROVISION_RECEIVED: "bg-indigo-500",
-        SIGNED: "bg-emerald-500",
-        DESISTE: "bg-red-500",
-      } as Record<string, string>
-    )[status] ?? "bg-slate-400"
+    <div className="flex flex-col gap-2">
+      <p className="text-[12px] font-bold uppercase tracking-[0.07em] text-muted-foreground">{title}</p>
+      <ul className="flex flex-col divide-y overflow-hidden rounded-xl border bg-white">
+        {shown.map((item) => (
+          <li key={item.label} className="flex flex-col gap-0.5 px-3.5 py-2.5">
+            <span className="text-[14px] font-semibold">{item.label}</span>
+            <span className="text-[13.5px] text-muted-foreground">Dans le dossier : {item.value}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
-/** Bouton avec le choix de la personne (propriétaire ou locataire). */
-function PartyMenu({
-  label,
-  icon,
+/**
+ * « Clients » : tout ce qui passe par le propriétaire ou le locataire, dans un seul menu —
+ * discuter avec une personne, ou lui demander une pièce ou une information.
+ */
+function ClientsMenu({
   parties,
-  onPick,
+  askable,
+  onChat,
+  onAsk,
 }: {
-  label: string;
-  icon: React.ReactNode;
   parties: NotaireDossierView["parties"];
-  onPick: (party: NotaireDossierView["parties"][number]) => void;
+  askable: (target: Target) => boolean;
+  onChat: (party: NotaireDossierView["parties"][number]) => void;
+  onAsk: (target: Target) => void;
 }) {
+  const targets = (["OWNER", "TENANT"] as const).filter((target) => parties.some((p) => p.role === target));
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="outline" className="h-10 gap-2">
-          {icon}
-          {label}
+          <MessageSquare className="size-4" />
+          Clients
           <ChevronDown className="size-4 text-muted-foreground" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="min-w-56">
-        {parties.map((party, index) => (
-          <React.Fragment key={party.id}>
-            {index > 0 && parties[index - 1].role !== party.role && (
-              <DropdownMenuSeparator />
-            )}
-            <DropdownMenuItem
-              onSelect={() => onPick(party)}
-              className="flex-col items-start gap-0"
-            >
-              <span className="text-[11.5px] text-muted-foreground">
-                {party.role === "OWNER" ? "Propriétaire" : "Locataire"}
-              </span>
-              <span>{party.name}</span>
-            </DropdownMenuItem>
-          </React.Fragment>
+      <DropdownMenuContent align="start" className="min-w-64">
+        <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">Discuter avec</DropdownMenuLabel>
+        {parties.map((party) => (
+          <DropdownMenuItem key={party.id} onSelect={() => onChat(party)} className="gap-2">
+            <MessageSquare className="size-4 text-muted-foreground" />
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate">{party.name}</span>
+              <span className="text-[12px] text-muted-foreground">{party.role === "OWNER" ? "Propriétaire" : "Locataire"}</span>
+            </span>
+          </DropdownMenuItem>
+        ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">Demander une pièce ou une information</DropdownMenuLabel>
+        {targets.map((target) => (
+          <DropdownMenuItem key={target} disabled={!askable(target)} onSelect={() => onAsk(target)} className="gap-2">
+            <FileUp className="size-4 text-muted-foreground" />
+            <span className="flex min-w-0 flex-col">
+              <span>{target === "OWNER" ? "Au propriétaire" : "Au locataire"}</span>
+              {!askable(target) && (
+                <span className="text-[12px] text-muted-foreground">Son formulaire n&apos;est pas encore envoyé</span>
+              )}
+            </span>
+          </DropdownMenuItem>
         ))}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -501,25 +607,25 @@ function FactGroup({
               Non renseigné
             </p>
           ) : (
-            <dl className="divide-y">
+            <ul className="divide-y">
               {section.rows.map((row, index) => {
                 const key = `${section.key}:${index}`;
                 const done = copied === key;
                 return (
+                  <li key={key}>
                   <button
-                    key={key}
                     type="button"
                     onClick={() => copy(key, row.value, row.label)}
                     title={`Copier : ${row.value}`}
                     aria-label={`Copier ${row.label} : ${row.value}`}
                     className="group relative grid w-full grid-cols-1 gap-0.5 px-4 py-2.5 pr-14 text-left transition-colors hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none sm:grid-cols-[minmax(7rem,9.5rem)_minmax(0,1fr)] sm:items-baseline sm:gap-4 sm:px-5 sm:pr-14"
                   >
-                    <dt className="text-[12.5px] text-muted-foreground sm:text-[13px]">
+                    <span className="text-[12.5px] text-muted-foreground sm:text-[13px]">
                       {row.label}
-                    </dt>
-                    <dd className="whitespace-pre-line break-words text-[14px] font-medium">
+                    </span>
+                    <span className="whitespace-pre-line break-words text-[14px] font-medium">
                       {row.value}
-                    </dd>
+                    </span>
                     {/* Icône toujours visible : chaque ligne se copie seule, d'un clic. */}
                     <span
                       aria-hidden
@@ -527,7 +633,7 @@ function FactGroup({
                         "absolute right-3 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-md transition-colors sm:right-4",
                         done
                           ? "bg-emerald-50 text-emerald-600"
-                          : "text-muted-foreground/70 group-hover:bg-muted group-hover:text-foreground group-focus-visible:bg-muted group-focus-visible:text-foreground",
+                          : "text-muted-foreground group-hover:bg-muted group-hover:text-foreground group-focus-visible:bg-muted group-focus-visible:text-foreground",
                       )}
                     >
                       {done ? <Check className="size-4" /> : <Copy className="size-4" />}
@@ -536,9 +642,10 @@ function FactGroup({
                       {done ? `${row.label} copié` : ""}
                     </span>
                   </button>
+                  </li>
                 );
               })}
-            </dl>
+            </ul>
           )}
         </article>
       ))}

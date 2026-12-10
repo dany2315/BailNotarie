@@ -1,5 +1,7 @@
 "use server";
 
+import { withDataChanges } from "@/lib/fiche/journal";
+
 import { actionErrorMessage } from "@/lib/utils/action-error";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -10,6 +12,7 @@ import {
   ComplementOrigin,
   ComplementReason,
   ComplementRequestStatus,
+  DataChangeSource,
   DocumentKind,
   NotificationType,
   Prisma,
@@ -1247,7 +1250,8 @@ async function acceptItem(
   if (!checked.ok) return { ok: false, error: `La réponse ne peut plus être appliquée : ${checked.error}` };
   const after = pickQuestionValues(ref, checked.merged, state.ctx);
 
-  await prisma.$transaction(async (tx) => {
+  // Valeur écrite par le client en réponse à une demande, acceptée par l'équipe : journalisée comme telle.
+  await withDataChanges({ source: DataChangeSource.CLIENT_COMPLEMENT, actorId: actor.id, actorName: actor.name }, () => prisma.$transaction(async (tx) => {
     const agreement = await readAgreementSnapshot(tx, request.bailId);
     await writeAnswer(tx, state, ref, checked.merged);
     // Une condition confirmée par le locataire change : son accord est archivé et redemandé.
@@ -1263,7 +1267,7 @@ async function acceptItem(
         appliedByName: actor.name,
       },
     });
-  });
+  }));
   await afterAnswerWritten(state, ref);
   return { ok: true };
 }
@@ -1728,8 +1732,19 @@ const addSchema = z.object({
   alsoItemIds: z.array(z.string().min(1)).max(10).optional(),
 });
 
+/** Pièce déposée ou retirée par le client en réponse à une demande : attribuée à lui, comme telle, dans l'historique. */
+async function asComplementAnswer<T>(fn: () => Promise<T>): Promise<T> {
+  const who = await currentClient().catch(() => null);
+  if (!who) return fn();
+  return withDataChanges({ source: DataChangeSource.CLIENT_COMPLEMENT, actorId: who.user.id, actorName: who.user.name || who.user.email }, fn);
+}
+
 /** Fichier envoyé par le client pour une pièce demandée : il rejoint le dossier, marqué « reçu via la demande ». */
 export async function addComplementDocument(data: unknown): Promise<{ success: true } | Fail> {
+  return asComplementAnswer(() => addComplementDocumentInner(data));
+}
+
+async function addComplementDocumentInner(data: unknown): Promise<{ success: true } | Fail> {
   const parsed = addSchema.safeParse(data);
   if (!parsed.success) return { success: false, error: parsed.error.issues[0]?.message || "Données invalides" };
   try {
@@ -1839,7 +1854,8 @@ const proposalsOf = (items: Array<{ kind: ComplementItemKind; status: Complement
 async function missingDocumentsIfAccepted(bailId: string, target: ReminderTarget, proposals: Proposal[]) {
   let rows = new Map<string, ComposerRow>();
   try {
-    await prisma.$transaction(async (tx) => {
+    // Écritures d'essai, toujours annulées : rien à mettre dans le journal de la fiche.
+    await withDataChanges({ source: DataChangeSource.SYSTEM, skip: true }, () => prisma.$transaction(async (tx) => {
       for (const proposal of proposals) {
         const state = await loadDossierState(bailId, target, tx);
         if (!state) continue;
@@ -1850,7 +1866,7 @@ async function missingDocumentsIfAccepted(bailId: string, target: ReminderTarget
       }
       rows = await missingBlockingDocuments(bailId, target, tx);
       throw new SimulationRollback();
-    }, { timeout: 20000, maxWait: 10000 }); // simulation : plusieurs lectures, base parfois lente
+    }, { timeout: 20000, maxWait: 10000 })); // simulation : plusieurs lectures, base parfois lente
   } catch (error) {
     if (!(error instanceof SimulationRollback)) throw error;
   }
@@ -2022,6 +2038,10 @@ async function syncInstallationDiagnostics(item: any, merged: any): Promise<{ la
 
 /** Retire un fichier envoyé par erreur, tant que la demande n'est pas partie chez l'équipe. */
 export async function removeComplementDocument(data: unknown): Promise<{ success: true } | Fail> {
+  return asComplementAnswer(() => removeComplementDocumentInner(data));
+}
+
+async function removeComplementDocumentInner(data: unknown): Promise<{ success: true } | Fail> {
   const parsed = z.object({ documentId: z.string().min(1) }).safeParse(data);
   if (!parsed.success) return { success: false, error: "Données invalides" };
   try {
@@ -2148,7 +2168,7 @@ export async function submitComplementRequest(data: unknown): Promise<{ success:
               clientName,
               itemLabels: request.items.map((item) => item.label),
               bailAddress: request.bail.property?.fullAddress || request.bail.property?.label || null,
-              dossierUrl: `${BASE_URL()}/notaire/dossiers?dossierId=${assignment.id}`,
+              dossierUrl: `${BASE_URL()}/notaire/dossiers/${assignment.id}`,
             }),
           })
             .then((result) => {

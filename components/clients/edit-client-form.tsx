@@ -35,6 +35,7 @@ import { documentKindLabels } from "@/lib/utils/document-labels";
 import { useDownloadFile } from "@/hooks/use-download-file";
 import { FAMILY_STATUS_LABELS, MATRIMONIAL_REGIME_LABELS } from "@/lib/utils/person-labels";
 import { PROFIL_TYPE_LABELS } from "@/lib/utils/property-labels";
+import { EmailCheckHint } from "@/components/shared/email-check-hint";
 
 interface EditClientFormProps {
   client: any;
@@ -641,6 +642,7 @@ export function EditClientForm({ client }: EditClientFormProps) {
                               placeholder="Email"
                               disabled={isLoading}
                             />
+                            <EmailCheckHint value={form.watch(`persons.${index}.email`)} onFix={(v: string) => form.setValue(`persons.${index}.email`, v, { shouldDirty: true, shouldValidate: true })} />
                             {(() => {
                               const personErrors = form.formState.errors.persons as any;
                               const emailError = personErrors?.[index]?.email;
@@ -973,6 +975,7 @@ export function EditClientForm({ client }: EditClientFormProps) {
                       placeholder="Email"
                       disabled={isLoading}
                     />
+                    <EmailCheckHint value={form.watch("email")} onFix={(v: string) => form.setValue("email", v, { shouldDirty: true, shouldValidate: true })} />
                     {form.formState.errors.email && (
                       <p className="text-sm text-destructive">
                         {form.formState.errors.email.message as string}

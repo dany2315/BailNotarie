@@ -12,7 +12,8 @@ import { getMissingFieldAsks, type MissingFieldAsk, type StaffComplementItem } f
 import { REASON_LABELS, type ComplementReasonValue } from "@/lib/utils/complement";
 import { cn } from "@/lib/utils";
 import { RemindRequestButton, Since } from "./fiche-context";
-import { PieceSheet } from "./piece-sheet";
+import { PieceSheet, StepRail } from "./piece-sheet";
+import { stepKeys } from "@/lib/utils/step-keys";
 import type { PieceInfo } from "./piece-cards";
 import type { PieceGroup } from "./pieces-section";
 
@@ -133,8 +134,14 @@ export function GuidedReview({
   bailId,
   asksOnly = false,
   formPending = [],
+  pieceAside,
+  endSheet,
   onExit,
 }: {
+  /** Parcours du notaire : ce qu'il compare avec chaque pièce (passage de l'acte, données du dossier). */
+  pieceAside?: (item: GuidedItem) => React.ReactNode | undefined;
+  /** Parcours du notaire : la fin à sa façon (la comparution prête), avec les demandes aux clients dedans. */
+  endSheet?: (end: { verified: number; total: number; requests: React.ReactNode; onClose: () => void; onPrev?: () => void; index: number; steps: number }) => React.ReactNode;
   items: GuidedItem[];
   /** Pièces du parcours, figées au départ (une pièce validée reste à sa place). */
   pieceKeys: string[];
@@ -198,6 +205,9 @@ export function GuidedReview({
           onPrev={prev}
           onNext={next}
           extra={item.info.row.kind === "DIAGNOSTICS" ? diagnostics : undefined}
+          audience={audience}
+          aside={pieceAside?.(item)}
+          eyebrow={audience === "notaire" ? item.group.title : undefined}
           // Ce qui part d'office dans la demande de fin (la réponse sur les installations y compris).
           diagnosticsStatus={
             item.info.row.kind === "DIAGNOSTICS"
@@ -226,8 +236,35 @@ export function GuidedReview({
     }
   }
 
+  if (step.kind === "end" && endSheet) {
+    return endSheet({
+      verified: items.filter((i) => i.info.state === "ok").length,
+      total: items.length,
+      onClose: onExit,
+      onPrev: prev,
+      index,
+      steps: total,
+      requests: (
+        <EndStep
+          items={items}
+          basket={basket}
+          setBasket={setBasket}
+          relances={relances}
+          remind={remind}
+          finish={finish}
+          audience={audience}
+          diagnosticAsks={diagnosticAsks}
+          formPending={formPending}
+          bailId={bailId}
+          compact
+        />
+      ),
+    });
+  }
+
   return (
     <StepSheet
+      rail={audience === "notaire"}
       label={label}
       index={index}
       total={total}
@@ -253,7 +290,13 @@ export function GuidedReview({
           ))}
         </div>
       )}
-      {step.kind === "legal" && (
+      {step.kind === "legal" && audience === "notaire" && (
+        <div className="flex flex-col gap-3">
+          <p className="text-[14px] text-muted-foreground">Calculés à partir des données du dossier. Ce que le logiciel ne tranche pas seul attend votre « Conforme ».</p>
+          {legalChecks}
+        </div>
+      )}
+      {step.kind === "legal" && audience !== "notaire" && (
         <div className="flex flex-col gap-3">
           <p className="text-[14px] text-muted-foreground">
             Ce que le logiciel ne peut pas trancher seul. Validez ce qui est conforme (rond à gauche), corrigez le reste avec les boutons de chaque ligne.
@@ -327,6 +370,7 @@ function RelanceRow({ relance }: { relance: RelanceInfo }) {
 }
 
 function StepSheet({
+  rail = false,
   label,
   index,
   total,
@@ -346,10 +390,16 @@ function StepSheet({
   onPrev?: () => void;
   onNext?: () => void;
   nextLabel: string;
+  rail?: boolean;
 }) {
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
-      <SheetContent side="right" className="flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(760px,100vw)]">
+      {/* Même largeur que les pièces : le panneau ne change pas de taille d'une étape à l'autre. */}
+      <SheetContent
+        side="right"
+        className="flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(1100px,100vw)]"
+        onKeyDown={stepKeys({ onPrev, onNext })}
+      >
         <div className="flex shrink-0 flex-col gap-2 border-b bg-card px-6 pb-4 pt-5 pr-12">
           <div className="flex items-center gap-2">
             <span className="rounded-md bg-slate-900 px-2 py-0.5 text-[11.5px] font-bold tabular-nums text-white">
@@ -357,17 +407,18 @@ function StepSheet({
             </span>
             <span className="text-[12px] font-semibold uppercase tracking-[0.07em] text-muted-foreground">{label}</span>
           </div>
+          {rail && <StepRail index={index} total={total} />}
           <SheetTitle className="text-[24px] font-bold leading-tight tracking-tight">{title}</SheetTitle>
           <SheetDescription className="sr-only">{label}</SheetDescription>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{children}</div>
-        <div className="flex shrink-0 justify-between gap-2 border-t bg-card px-6 py-3">
-          <Button type="button" variant="outline" className="h-10 gap-1.5" disabled={!onPrev} onClick={onPrev}>
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t bg-card px-6 py-3">
+          <Button type="button" variant="outline" className="h-10 gap-1.5" disabled={!onPrev} onClick={onPrev} aria-keyshortcuts="ArrowLeft">
             <ArrowLeft className="size-4" />
             Précédente
           </Button>
           {onNext ? (
-            <Button type="button" className="h-10 gap-1.5" onClick={onNext}>
+            <Button type="button" className="h-10 gap-1.5" onClick={onNext} aria-keyshortcuts="ArrowRight">
               {nextLabel}
               <ArrowRight className="size-4" />
             </Button>
@@ -401,7 +452,10 @@ function EndStep({
   diagnosticAsks = [],
   formPending = [],
   bailId: dossierId,
+  compact = false,
 }: {
+  /** Dans la fin du notaire : seulement ce qu'il reste à demander ou à relancer (rien quand tout est fait). */
+  compact?: boolean;
   items: GuidedItem[];
   basket: BasketEntry[];
   setBasket: React.Dispatch<React.SetStateAction<BasketEntry[]>>;
@@ -490,13 +544,17 @@ function EndStep({
       return nextSet;
     });
 
+  // Fin du notaire : seulement les personnes à qui demander ou relancer quelque chose.
+  const shownTargets = compact ? targets.filter((target) => linesFor(target).length > 0 || relances.some((r) => r.target === target)) : targets;
+  if (compact && shownTargets.length === 0 && !remind) return null;
+
   return (
-    <div className="flex flex-col gap-4">
-      <p className="text-[14px] text-muted-foreground">{summary}</p>
+    <div className={cn("flex flex-col gap-4", compact && "border-t pt-5")}>
+      {compact ? <h3 className="text-[15px] font-semibold">À demander aux clients</h3> : <p className="text-[14px] text-muted-foreground">{summary}</p>}
 
       {remind && <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3">{remind}</div>}
 
-      {targets.map((target) => {
+      {shownTargets.map((target) => {
         const lines = linesFor(target);
         const entries = entriesFor(target);
         const waiting = relances.filter((r) => r.target === target);
@@ -590,7 +648,7 @@ function EndStep({
         );
       })}
 
-      {toAsk === 0 && relances.length === 0 && !sendButton && (
+      {!compact && toAsk === 0 && relances.length === 0 && !sendButton && (
         <p className="flex items-center gap-2 text-[14.5px] font-medium text-green-800">
           <ClipboardCheck className="size-5" />
           {audience === "notaire" && toCheck === 0 ? "Toutes les pièces sont vérifiées : votre vérification est terminée." : "Rien à demander : vous pouvez fermer."}

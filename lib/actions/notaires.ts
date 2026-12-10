@@ -284,7 +284,7 @@ async function assignDossierToNotaireUnguarded(data: unknown) {
         documentsVerified,
         effectiveDate,
         notes: validated.notes || undefined,
-        interfaceUrl: `${process.env.NEXT_PUBLIC_URL || "https://www.bailnotarie.fr"}/notaire/dossiers`,
+        interfaceUrl: `${process.env.NEXT_PUBLIC_URL || "https://www.bailnotarie.fr"}/notaire/dossiers/${assignment.id}`,
       }),
     });
   } catch (emailError) {
