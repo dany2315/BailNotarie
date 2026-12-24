@@ -117,7 +117,7 @@ export default function CGVPage() {
                   <li>Abandon du projet, changement d'avis ou désaccord entre le bailleur et le locataire après la transmission du dossier.</li>
                   <li>Transmission d'informations erronées, dissimulation de faits, ou fourniture de documents falsifiés / non valides.</li>
                   <li>Absence prolongée de réponse ou refus de coopérer aux demandes de pièces complémentaires formulées par la plateforme ou le notaire.</li>
-                  <li>Refus de s'acquitter des frais notariés réglementés réclamés par l'étude pour la rédaction de l'acte.</li>
+                  <li>Refus de s'acquitter des frais notariés réclamés par l'étude pour la rédaction de l'acte.</li>
                 </ul>
               </section>
 
@@ -195,7 +195,7 @@ export default function CGVPage() {
               {/* Date */}
               <section className="pt-8 border-t border-gray-200">
                 <p className="text-sm text-gray-500">
-                  Dernière mise à jour : novembre 2026
+                  Dernière mise à jour : décembre 2026
                 </p>
               </section>
 
