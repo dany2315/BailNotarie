@@ -27,8 +27,8 @@ import { WithDossierCta } from "./lp-user-menu";
    cartes, laissait croire à deux offres au choix — alors que le client règle
    les deux. Elles sont donc réunies en une seule addition, avec un curseur de
    loyer pour rendre le total concret. Le cadrage reste juste sans être
-   anxiogène : les frais notariés sont réglementés et dus quel que soit le
-   chemin emprunté ; BailNotarie n'ajoute que 39,90 €.
+   anxiogène : les frais du notaire (tarif réglementé en habitation,
+   honoraires libres en commercial) sont dus quel que soit le chemin emprunté ; BailNotarie n'ajoute que 39,90 €.
    ========================================================================= */
 
 const BASE_DOSSIER_FEE = 39.9;
@@ -62,6 +62,13 @@ const REASSURANCE = [
   },
 ];
 
+/** Bail commercial : pas de tarif réglementé, le notaire fixe librement ses honoraires. */
+const COMMERCIAL_FEES_REASSURANCE = {
+  icon: Landmark,
+  title: "Les honoraires du notaire sont libres",
+  text: "Pour un bail commercial, il n'y a pas de tarif réglementé. Le notaire fixe ses honoraires dans une convention conclue avec vous.",
+};
+
 const euro = (value: number, decimals = 0) =>
   value.toLocaleString("fr-FR", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 
@@ -71,7 +78,7 @@ export function LpPricing({ familyToggle = false }: { familyToggle?: boolean } =
   const [family, setFamily] = React.useState<"HABITATION" | "COMMERCIAL">("HABITATION");
   const DOSSIER_FEE = familyToggle && family === "COMMERCIAL" ? 59.9 : BASE_DOSSIER_FEE;
   const feeLabel = DOSSIER_FEE === 59.9 ? "59,90 €" : "39,90 €";
-  // Bail commercial : les frais notariés dépendent du bail (loyer annuel, durée…) ; le notaire assigné les communique.
+  // Bail commercial : honoraires libres, donc pas de montant estimé ; le notaire assigné les communique.
   const commercialMode = familyToggle && family === "COMMERCIAL";
 
   // Estimation commune à tout le site (moitié du loyer + frais notariés + procurations),
@@ -100,8 +107,7 @@ export function LpPricing({ familyToggle = false }: { familyToggle?: boolean } =
             Combien coûte <span className="lp-gradient-text-light">votre bail notarié</span> ?
           </h2>
           <p className="lp-balance mx-auto mt-5 max-w-2xl text-lg leading-relaxed text-blue-100/70">
-            Deux lignes, et rien d&apos;autre : nos frais de dossier, et les frais de l&apos;étude notariale fixés par
-            l&apos;État. Voici ce que cela représente pour votre bien.
+            Deux lignes, et rien d&apos;autre : nos frais de dossier, et les frais de l&apos;étude notariale. Voici ce que cela représente pour votre bien.
           </p>
         </Reveal>
 
@@ -171,9 +177,11 @@ export function LpPricing({ familyToggle = false }: { familyToggle?: boolean } =
                     <div className="flex items-start justify-between gap-4 bg-white/[0.04] px-4 py-4 sm:px-5">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                          <span className="text-[14.5px] font-semibold text-white">Frais notariés</span>
+                          <span className="text-[14.5px] font-semibold text-white">
+                            {commercialMode ? "Honoraires et débours du notaire" : "Frais notariés"}
+                          </span>
                           <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-blue-100">
-                            Tarif d&apos;État
+                            {commercialMode ? "Honoraires libres" : "Tarif réglementé"}
                           </span>
                         </div>
                         <p className="mt-1 text-[12.5px] leading-relaxed text-blue-100/60">
@@ -219,7 +227,7 @@ export function LpPricing({ familyToggle = false }: { familyToggle?: boolean } =
                     <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                     <p>
                       {commercialMode
-                        ? "Les frais notariés d'un bail commercial dépendent de ses conditions (loyer annuel, durée…) : le notaire assigné à votre dossier vous les communique avant la signature."
+                        ? "Les honoraires d'un bail commercial ne sont pas soumis au tarif réglementé : le notaire les fixe librement, dans une convention d'honoraires conclue avec vous, et vous les communique avant la signature. S'y ajoutent les débours et la TVA."
                         : `Estimation indicative. Les frais notariés sont fixés par décret et calculés par l'étude selon votre situation ; procurations comprises pour 2 personnes ; ${PROCURATION_FEE} € par personne en plus.`}
                     </p>
                   </div>
@@ -290,8 +298,8 @@ export function LpPricing({ familyToggle = false }: { familyToggle?: boolean } =
 
         {/* ---------- Mise en perspective ---------- */}
         <div className="mt-5 grid gap-4 sm:grid-cols-3">
-          {REASSURANCE.map((item, index) => (
-            <Reveal key={item.title} delay={0.06 * index} className="h-full">
+          {(commercialMode ? [COMMERCIAL_FEES_REASSURANCE, ...REASSURANCE.slice(1)] : REASSURANCE).map((item, index) => (
+            <Reveal key={index} delay={0.06 * index} className="h-full">
               <div className="h-full rounded-2xl border border-white/10 bg-white/[0.03] p-5">
                 <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/[0.07] text-[#8fb0ff]">
                   <item.icon className="h-4 w-4" />

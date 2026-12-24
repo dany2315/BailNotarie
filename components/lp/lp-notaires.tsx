@@ -167,8 +167,8 @@ export function LpNotaires() {
               <div className="mt-9 flex items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50/80 p-4">
                 <Info className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
                 <p className="text-[13px] leading-relaxed text-slate-500">
-                  Les frais notariés sont fixés par l&apos;État et facturés directement par l&apos;étude notariale. Ils
-                  sont indépendants des frais de dossier BailNotarie.
+                  Les frais du notaire suivent le tarif réglementé pour un bail d&apos;habitation ; pour un bail commercial,
+                  ses honoraires sont libres. Ils sont facturés directement par l&apos;étude notariale et sont indépendants des frais de dossier BailNotarie.
                 </p>
               </div>
             </Reveal>
