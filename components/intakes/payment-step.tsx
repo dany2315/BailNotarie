@@ -325,11 +325,12 @@ export function PaymentStep({
               À régler à la signature
             </p>
             <p className="font-medium text-sm text-gray-700 mt-1">
-              Honoraires du notaire
+              Honoraires et débours du notaire
             </p>
             <p className="text-[11px] text-gray-500 mt-1 leading-relaxed">
               Pour un bail commercial, les honoraires sont fixés librement par l&apos;étude notariale. Le notaire vous
-              les communique avant la signature.
+              les communique avant la signature. S&apos;y ajoutent les débours (frais avancés pour votre dossier) et
+              la TVA.
             </p>
           </div>
         )}
