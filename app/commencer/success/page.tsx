@@ -140,8 +140,10 @@ export default async function IntakeSuccessPage({
               <span>Paiement unique</span>
             </div>
             <p className="mt-3 text-[11.5px] leading-snug text-slate-400">
-              Ces frais couvrent la constitution, vérification et transmission de votre dossier. Les
-              émoluments du notaire seront facturés séparément.
+              Ces frais couvrent la constitution, vérification et transmission de votre dossier.{" "}
+              {(intakeLink as any).bail?.bailFamily === "COMMERCIAL"
+                ? "Les honoraires du notaire, les débours et la TVA seront facturés séparément par l'étude notariale."
+                : "Les émoluments du notaire seront facturés séparément."}
             </p>
           </Surface>
         )}
