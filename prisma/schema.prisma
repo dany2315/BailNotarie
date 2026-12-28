@@ -182,6 +182,9 @@ enum NotificationType {
   BLOG_COMMENT
   // Adresse e-mail d'un client rejetée par sa messagerie (retour de Resend)
   EMAIL_BOUNCED
+  // Espace Pro : retrait demandé, inscription ou commission à vérifier
+  AFFILIATE_WITHDRAWAL_REQUESTED
+  AFFILIATE_TO_REVIEW
 }
 
 enum DocumentKind {
@@ -294,6 +297,9 @@ model User {
 
   // Messages de chat sur les baux
   bailMessagesSent BailMessage[] @relation("BailMessageSender")
+
+  // Compte professionnel (Espace Pro) : jamais en même temps qu'une fiche client
+  affiliate Affiliate? @relation("UserAffiliate")
 }
 
 /**
@@ -351,6 +357,9 @@ model Client {
 
   // Lectures des pièces par l'IA pour la comparution
   comparutionAnalyses ComparutionAnalysis[]
+
+  // Professionnel qui l'a amené
+  referral AffiliateReferral? @relation("ClientReferral")
 
   @@index([type])
 }
@@ -784,6 +793,9 @@ model Bail {
 
   // Pièces redemandées par l'équipe au propriétaire ou au locataire
   complementRequests ComplementRequest[]
+
+  // Commission du professionnel qui a amené le propriétaire
+  commission AffiliateCommission? @relation("BailCommission")
 
   @@index([status])
   @@index([propertyId])
@@ -1794,4 +1806,339 @@ model EmailAddressStatus {
   bouncedAt     DateTime?
   createdAt     DateTime            @default(now())
   updatedAt     DateTime            @updatedAt
+}
+
+/**
+ * ---------------------- Affiliation (Espace Pro) ---------------------
+ * Un professionnel partage son lien à des propriétaires et touche une commission par bail signé et payé.
+ * Montants en centimes. Aucune de ces tables ne modifie un dossier existant.
+ */
+
+enum AffiliateStatus {
+  ACTIVE
+  REVIEW // Société à vérifier par l'équipe : le lien marche, les retraits attendent
+  SUSPENDED
+  REFUSED
+}
+
+enum AffiliateCommissionKind {
+  HABITATION
+  COMMERCIAL
+}
+
+enum AffiliateCommissionStatus {
+  AVAILABLE
+  BLOCKED // À vérifier par l'équipe
+  REQUESTED // Comprise dans un retrait en attente
+  PAID
+  CANCELLED
+}
+
+enum AffiliateWithdrawalStatus {
+  REQUESTED
+  PAID
+  REFUSED
+}
+
+model Affiliate {
+  id           String          @id @default(cuid())
+  userId       String          @unique
+  user         User            @relation("UserAffiliate", fields: [userId], references: [id], onDelete: Restrict)
+  /// Fin du lien à partager : /r/<code>
+  code         String          @unique
+  status       AffiliateStatus @default(ACTIVE)
+  /// Pourquoi l'inscription est à vérifier, ou le compte suspendu
+  statusReason String?
+
+  firstName String
+  lastName  String
+  email     String
+  phone     String
+  job       String
+
+  company   String
+  siren     String
+  siret     String   @unique
+  legalForm String?
+  nafCode   String?
+  address   String?
+  /// Dirigeants publiés au registre (noms seulement), comparés aux propriétaires
+  directors String[] @default([])
+
+  rateHousing     Int @default(1500)
+  rateHousingTier Int @default(2000)
+  rateCommercial  Int @default(2500)
+
+  termsVersion    String
+  termsAcceptedAt DateTime
+
+  mailActivity Boolean @default(true)
+  mailStalled  Boolean @default(true)
+  mailMonthly  Boolean @default(true)
+
+  /// IBAN complet effacé après le premier virement : seuls les 4 derniers chiffres restent
+  ibanLast4        String?
+  beneficiarySince DateTime?
+
+  /// Dernière signature fêtée dans l'espace (affichée une seule fois)
+  celebratedAt DateTime?
+
+  prospectId String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  referrals   AffiliateReferral[]
+  opens       AffiliateLinkOpen[]
+  commissions AffiliateCommission[]
+  withdrawals AffiliateWithdrawal[]
+  logs        AffiliateLog[]
+
+  @@index([siren])
+  @@index([status])
+}
+
+/// Propriétaire invité ou inscrit par un professionnel.
+model AffiliateReferral {
+  id          String    @id @default(cuid())
+  affiliateId String
+  affiliate   Affiliate @relation(fields: [affiliateId], references: [id], onDelete: Cascade)
+
+  /// Un propriétaire n'a qu'un seul professionnel
+  clientId String? @unique
+  client   Client? @relation("ClientReferral", fields: [clientId], references: [id], onDelete: SetNull)
+
+  name  String?
+  email String?
+  /// Fin du lien personnel : /r/<code>/<token>
+  token String? @unique
+  /// email | whatsapp | qr | affichette | lien | equipe
+  via   String
+
+  invitedAt    DateTime?
+  openedAt     DateTime?
+  registeredAt DateTime?
+  /// Relance envoyée par le professionnel (une seule)
+  nudgedAt     DateTime?
+  /// E-mail « le dossier attend depuis 15 jours » (un seul)
+  stalledAt    DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  commissions AffiliateCommission[]
+
+  @@index([affiliateId, createdAt])
+  @@index([email])
+}
+
+/// Ouvertures du lien, comptées par jour et par canal : aucune donnée sur le visiteur.
+model AffiliateLinkOpen {
+  affiliateId String
+  affiliate   Affiliate @relation(fields: [affiliateId], references: [id], onDelete: Cascade)
+  day         String
+  via         String
+  count       Int       @default(0)
+
+  @@id([affiliateId, day, via])
+}
+
+/// Une commission par bail signé. Le montant est figé à la signature.
+model AffiliateCommission {
+  id          String             @id @default(cuid())
+  affiliateId String
+  affiliate   Affiliate          @relation(fields: [affiliateId], references: [id], onDelete: Restrict)
+  referralId  String?
+  referral    AffiliateReferral? @relation(fields: [referralId], references: [id], onDelete: SetNull)
+  bailId      String?            @unique
+  bail        Bail?              @relation("BailCommission", fields: [bailId], references: [id], onDelete: SetNull)
+
+  kind           AffiliateCommissionKind
+  amount         Int
+  status         AffiliateCommissionStatus @default(AVAILABLE)
+  /// Nom du propriétaire à la signature (reste lisible si sa fiche est supprimée)
+  ownerName      String
+  /// Pourquoi l'équipe doit regarder, ou pourquoi elle est annulée
+  reason         String?
+  /// Ce que l'équipe a décidé après vérification : une nouvelle signature ne rouvre pas le contrôle
+  reviewedAt     DateTime?
+  reviewedByName String?
+
+  signedAt     DateTime             @default(now())
+  withdrawalId String?
+  withdrawal   AffiliateWithdrawal? @relation(fields: [withdrawalId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([affiliateId, status])
+  @@index([withdrawalId])
+}
+
+model AffiliateWithdrawal {
+  id          String                    @id @default(cuid())
+  affiliateId String
+  affiliate   Affiliate                 @relation(fields: [affiliateId], references: [id], onDelete: Restrict)
+  amount      Int
+  status      AffiliateWithdrawalStatus @default(REQUESTED)
+  /// Motif du refus, écrit au professionnel
+  reason      String?
+
+  invoiceKey  String
+  invoiceName String
+  /// Premier retrait seulement ; effacés dès que le bénéficiaire est enregistré à la banque
+  ribKey      String?
+  ribName     String?
+  ibanCipher  String?
+  ibanLast4   String
+
+  handledAt     DateTime?
+  handledByName String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  commissions AffiliateCommission[]
+
+  @@index([affiliateId, createdAt])
+  @@index([status])
+}
+
+/// Ce que l'équipe a fait sur un compte professionnel.
+model AffiliateLog {
+  id          String    @id @default(cuid())
+  affiliateId String
+  affiliate   Affiliate @relation(fields: [affiliateId], references: [id], onDelete: Cascade)
+  action      String
+  detail      String?
+  actorName   String
+  createdAt   DateTime  @default(now())
+
+  @@index([affiliateId, createdAt])
+}
+
+/**
+ * ---------------------- Prospection de professionnels ---------------------
+ * Jours au format AAAA-MM-JJ (heure de Paris), comme dans les écrans.
+ */
+
+model Prospect {
+  id          String   @id
+  societe     String
+  metier      String
+  prenom      String   @default("")
+  nom         String   @default("")
+  email       String   @default("")
+  telephone   String   @default("")
+  site        String   @default("")
+  ville       String   @default("")
+  codePostal  String   @default("")
+  siret       String   @default("")
+  source      String   @default("")
+  sourceUrl   String   @default("")
+  collecteLe  String   @default("")
+  status      String   @default("a_contacter")
+  relance     String?
+  waiting     Boolean  @default(false)
+  optedOut    Boolean  @default(false)
+  affiliateId String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  events ProspectEvent[]
+
+  @@index([email])
+  @@index([siret])
+  @@index([createdAt])
+}
+
+model ProspectEvent {
+  id         String   @id
+  prospectId String
+  prospect   Prospect @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+  day        String
+  kind       String
+  title      String
+  text       String?
+  /// Identifiant de l'e-mail chez Resend : retrouve les ouvertures et les adresses en erreur
+  messageId  String?  @unique
+  authorName String?
+  createdAt  DateTime @default(now())
+
+  @@index([prospectId, createdAt])
+}
+
+model ProspectTemplate {
+  id        String   @id
+  kind      String
+  name      String
+  subject   String   @default("")
+  body      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model ProspectCampaign {
+  id        String   @id
+  name      String
+  day       String
+  messages  Json
+  status    String   @default("en_cours")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  recipients ProspectRecipient[]
+}
+
+/// Survit à la suppression de la fiche : le nom de la société est gardé.
+model ProspectRecipient {
+  campaignId String
+  campaign   ProspectCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  prospectId String
+  company    String
+  position   Int
+  sent       String[]         @default([])
+  next       String?
+  state      String           @default("en_cours")
+  reason     String?
+  opened     Boolean          @default(false)
+  replied    Boolean          @default(false)
+  registered Boolean          @default(false)
+
+  @@id([campaignId, prospectId])
+  @@index([prospectId])
+  @@index([state, next])
+}
+
+model ProspectDraft {
+  id        String   @id
+  day       String
+  data      Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+/// « Ne plus contacter » : survit à la suppression d'une fiche et aux imports.
+model ProspectBlocked {
+  id        String   @id
+  societe   String   @default("")
+  ville     String   @default("")
+  email     String   @default("")
+  telephone String   @default("")
+  siret     String   @default("")
+  day       String
+  createdAt DateTime @default(now())
+
+  @@index([email])
+}
+
+/// Une seule ligne (« default »). Sans adresse d'envoi ni maximum par jour, aucun e-mail ne part.
+model ProspectionSettings {
+  id          String   @id @default("default")
+  senderName  String   @default("David")
+  senderRole  String   @default("Fondateur de BailNotarie")
+  senderEmail String   @default("")
+  dailyLimit  Int?
+  fallbacks   Json
+  updatedAt   DateTime @updatedAt
 }

@@ -1,0 +1,49 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { Mail, MessageCircle, Phone } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { canSend, contactName, todayTasks, useProspection, type Prospect, type Task } from "@/lib/prospection/store";
+import { ProspectActions, type Action } from "./prospect-actions";
+import { ficheHref, plural, SendingOff, StatusPill } from "./ui";
+
+const ACTIONS = { email: ["Écrire", Mail], whatsapp: ["WhatsApp", MessageCircle], appel: ["Appeler", Phone], ouvrir: ["Ouvrir", null] } as const;
+const who = (p: Prospect) => [contactName(p), p.metier, p.ville].filter(Boolean).join(", ");
+
+function Row({ task: { p, why, action }, onAct }: { task: Task; onAct: (id: string, a: Action) => void }) {
+  const [label, Icon] = ACTIONS[action];
+  return (
+    <li className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><Link href={ficheHref(p.id)} className="font-semibold hover:underline">{p.societe}</Link><StatusPill status={p.status} /></div><p className="text-sm text-muted-foreground">{who(p)}</p><p className="mt-1 text-sm">{why}</p></div>
+      {action === "ouvrir" ? <Button asChild variant="outline" className="h-11 md:h-10 shrink-0"><Link href={ficheHref(p.id)}>{label}</Link></Button> : <Button variant="outline" className="h-11 md:h-10 shrink-0 gap-2" onClick={() => onAct(p.id, action)}>{Icon && <Icon className="size-4" />}{label}</Button>}
+    </li>
+  );
+}
+
+export function Today({ onWrite }: { onWrite: (ids: string[]) => void }) {
+  const s = useProspection();
+  // Le panneau s'ouvre sur place : on enchaîne les tâches sans changer de page.
+  const [target, setTarget] = React.useState<string | null>(null);
+  const [action, setAction] = React.useState<Action | null>(null);
+  const act = (id: string, a: Action) => { setTarget(id); setAction(a); };
+  const person = s.prospects.find((p) => p.id === target);
+  const { replies, followUps, fresh, toCall, autoToday, sentToday } = todayTasks(s);
+  const quiet = !replies.length && !followUps.length && !fresh.length && !toCall.length;
+  return (
+    <div className="space-y-6">
+      {replies.length > 0 && <section className="space-y-3"><h2 className="text-lg font-semibold">Ils ont répondu</h2>
+        <ul className="space-y-3">{replies.map(({ p, why }) => <li key={p.id} className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4"><div><Link href={ficheHref(p.id)} className="font-semibold text-slate-950 hover:underline">{p.societe}</Link><p className="text-sm text-slate-700">{who(p)}</p></div><p className="line-clamp-4 whitespace-pre-line break-words text-[15px] leading-relaxed text-slate-900">{why}</p><Button className="h-11 md:h-10" disabled={!p.email} onClick={() => act(p.id, "email")}>Répondre</Button></li>)}</ul></section>}
+      {followUps.length > 0 && <section className="space-y-3"><h2 className="text-lg font-semibold">À relancer</h2><ul className="divide-y rounded-xl border bg-card">{followUps.map((t) => <Row key={t.p.id} task={t} onAct={act} />)}</ul></section>}
+      {(fresh.length > 0 || toCall.length > 0) && <section className="space-y-3"><h2 className="text-lg font-semibold">Jamais contactés</h2>
+        <ul className="divide-y rounded-xl border bg-card">
+          {fresh.length > 0 && <li className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><p className="font-semibold">{plural(fresh.length, "personne")} avec un e-mail</p><p className="line-clamp-2 text-sm text-muted-foreground">{fresh.slice(0, 5).map((p) => p.societe).join(", ")}{fresh.length > 5 && `, et ${fresh.length - 5} de plus`}</p></div><Button variant="outline" className="h-11 md:h-10 shrink-0 gap-2" onClick={() => onWrite(fresh.map((p) => p.id))}><Mail className="size-4" />Créer une campagne</Button></li>}
+          {toCall.slice(0, 10).map((p) => <Row key={p.id} task={{ p, why: "Pas d'e-mail, mais un téléphone.", action: "appel" }} onAct={act} />)}
+        </ul>{toCall.length > 10 && <p className="text-sm text-muted-foreground">Et {toCall.length - 10} autres à appeler, dans Contacts.</p>}</section>}
+      {quiet && <div className="rounded-xl border bg-card p-8 text-center"><p className="font-semibold">Rien à faire aujourd&apos;hui</p><p className="mt-1 text-sm text-muted-foreground">Importez des contacts pour préparer la suite.</p></div>}
+      <p className="text-sm text-muted-foreground">{sentToday + autoToday ? `Envois automatiques aujourd'hui : ${plural(sentToday, "e-mail parti", "e-mails partis")}${autoToday ? `, ${autoToday} en attente` : ""}.` : "Aucun envoi automatique aujourd'hui."}</p>
+      {!canSend(s) && s.prospects.length > 0 && <SendingOff />}
+      {person && <ProspectActions p={person} action={action} onClose={() => setAction(null)} />}
+    </div>
+  );
+}

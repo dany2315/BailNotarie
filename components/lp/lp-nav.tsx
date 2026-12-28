@@ -4,8 +4,9 @@ import * as React from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowRight, Menu, Phone, X } from "lucide-react";
+import { ArrowRight, ChevronDown, Menu, Phone, X } from "lucide-react";
 import { useMotionValueEvent, useScroll } from "motion/react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { LpUserMenu, useClientSession, useDossierCta } from "./lp-user-menu";
 
@@ -14,9 +15,14 @@ import { LpUserMenu, useClientSession, useDossierCta } from "./lp-user-menu";
    préchargé et la navigation reste côté client. */
 const LINKS = [
   { href: "#processus", label: "Comment ça marche" },
-  { href: "#visite-guidee", label: "Visite guidée" },
-  { href: "#avantages", label: "Avantages" },
+  { href: "#bail-habitation", label: "Bail d'habitation" },
+  { href: "#bail-commercial", label: "Bail commercial" },
   { href: "#tarif", label: "Tarif" },
+  { href: "/pro", label: "Devenir partenaire" },
+];
+/* Sur ordinateur, ces liens sont rangés sous « Plus » : à neuf, ils débordaient de la barre. */
+const MORE = [
+  { href: "#avantages", label: "Avantages" },
   { href: "#faq", label: "FAQ" },
   { href: "/simulateur-prix-bail-notarie", label: "Simulateur" },
   { href: "/blog", label: "Blog" },
@@ -56,9 +62,7 @@ const PHONE_HREF = `tel:${PHONE.replace(/\s/g, "")}`;
  * Les ancres de section n'existent que sur l'accueil : hors de celle-ci elles
  * sont préfixées par `/` pour y ramener le visiteur, au lieu de ne rien faire.
  */
-/** commercialLink : ajoute « Bail commercial » (vers la section des baux) dans le menu. */
-export function LpNav({ overlay = false, commercialLink = false }: { overlay?: boolean; commercialLink?: boolean } = {}) {
-  const links = commercialLink ? [LINKS[0], { href: "#baux", label: "Bail commercial" }, ...LINKS.slice(1)] : LINKS;
+export function LpNav({ overlay = false }: { overlay?: boolean } = {}) {
   const [scrolled, setScrolled] = React.useState(false);
   const [open, setOpen] = React.useState(false);
   const { scrollY } = useScroll();
@@ -157,7 +161,7 @@ export function LpNav({ overlay = false, commercialLink = false }: { overlay?: b
         </Link>
 
         <div className="hidden items-center gap-1 lg:flex">
-          {links.map((link) => {
+          {LINKS.map((link) => {
             const className =
               "whitespace-nowrap rounded-xl px-2.5 py-2 text-[14px] font-medium text-slate-600 transition-colors hover:bg-slate-900/[0.04] hover:text-slate-900";
             return isPage(link.href) || !onHome ? (
@@ -170,6 +174,16 @@ export function LpNav({ overlay = false, commercialLink = false }: { overlay?: b
               </a>
             );
           })}
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl px-2.5 py-2 text-[14px] font-medium text-slate-600 transition-colors hover:bg-slate-900/[0.04] hover:text-slate-900 data-[state=open]:text-slate-900">
+              Plus<ChevronDown className="h-3.5 w-3.5" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" sideOffset={10} className="min-w-44 rounded-2xl border border-white/80 bg-white/95 p-2 shadow-[0_30px_70px_-30px_rgba(30,58,138,0.55)] backdrop-blur-xl">
+              {MORE.map((link) => (
+                <DropdownMenuItem key={link.href} asChild className="cursor-pointer rounded-xl px-3 py-2.5 text-[14px] font-medium text-slate-700"><a href={resolve(link.href)}>{link.label}</a></DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
 
         <div className="flex items-center gap-2 sm:gap-2.5">
@@ -189,7 +203,7 @@ export function LpNav({ overlay = false, commercialLink = false }: { overlay?: b
                 n'a pas encore ses liens, au-delà de 1280 px elle a de la marge.
                 Entre les deux, « Commencer » laisse les sept liens respirer. */}
             <span className="hidden md:inline lg:hidden xl:inline">
-              {cta.connected ? cta.label : "Constituer mon dossier"}
+              {cta.label}
             </span>
             <span className="md:hidden lg:inline xl:hidden">
               {cta.connected ? "Mon espace" : "Commencer"}
@@ -215,7 +229,7 @@ export function LpNav({ overlay = false, commercialLink = false }: { overlay?: b
              page vers le bas à l'ouverture du menu. */
           className="lp-swap pointer-events-auto absolute inset-x-4 top-full mx-auto mt-2 max-h-[calc(100dvh-7rem)] max-w-7xl overflow-y-auto rounded-2xl border border-white/70 bg-white/95 p-3 shadow-[0_30px_70px_-30px_rgba(30,58,138,0.6)] backdrop-blur-xl lg:hidden"
         >
-          {links.map((link) => {
+          {[...LINKS, ...MORE].map((link) => {
             const className =
               "block rounded-xl px-4 py-3 text-[15px] font-medium text-slate-700 transition-colors hover:bg-slate-50";
             return isPage(link.href) || !onHome ? (

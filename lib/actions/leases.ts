@@ -2,6 +2,7 @@
 
 import { guardAction } from "@/lib/utils/action-error";
 import { prisma } from "@/lib/prisma";
+import { syncBailCommissionSafely } from "@/lib/affiliation/commissions";
 import { requireAuth, requireRole, requireProprietaireAuth, requireStaff, requireClientAccess, STAFF_ROLES } from "@/lib/auth-helpers";
 import { createLeaseSchema, updateLeaseSchema, transitionLeaseSchema } from "@/lib/zod/lease";
 import { revalidatePath } from "next/cache";
@@ -303,6 +304,9 @@ async function createLeaseUnguarded(data: unknown, paymentIntentId?: string, dra
     bail.id,
     user.id
   );
+
+  // Bail saisi déjà signé : la commission du professionnel qui a amené le propriétaire est comptée tout de suite.
+  if (bail.status === BailStatus.SIGNED) await syncBailCommissionSafely(bail.id);
 
   // Créer un IntakeLink pour le locataire et envoyer l'email
   const tenantParty = bail.parties.find((party: any) => party.profilType === ProfilType.LOCATAIRE);
@@ -791,6 +795,12 @@ function familyWhere(family?: string) {
   return {};
 }
 
+/** Filtre « Amené par » : « tous » = venus d'un professionnel affilié, sinon l'id du professionnel. */
+function affiliateWhere(affiliate?: string) {
+  if (!affiliate) return {};
+  return { property: { is: { owner: { is: { referral: affiliate === "tous" ? { isNot: null } : { is: { affiliateId: affiliate } } } } } } };
+}
+
 export async function getLeases(params: {
   page?: number;
   pageSize?: number;
@@ -802,10 +812,11 @@ export async function getLeases(params: {
   sort?: "recent" | "attente";
   notaire?: string;
   family?: string;
+  affiliate?: string;
 }) {
   await requireStaff();
 
-  const where: any = { ...notaireWhere(params.notaire), ...familyWhere(params.family) };
+  const where: any = { ...notaireWhere(params.notaire), ...familyWhere(params.family), ...affiliateWhere(params.affiliate) };
 
   if (params.status) {
     // Gérer plusieurs statuts (tableau ou chaîne séparée par des virgules)
@@ -856,6 +867,8 @@ export async function getLeases(params: {
                   orderBy: { isPrimary: 'desc' },
                 },
                 entreprise: true,
+                // Professionnel affilié qui a amené ce propriétaire
+                referral: { select: { affiliate: { select: { id: true, company: true } } } },
               },
             },
           },
@@ -900,7 +913,11 @@ export async function getLeases(params: {
 
   // Sérialiser les données pour éviter les problèmes de sérialisation.
   // « paid » : état de paiement selon la règle commune (sert à la pastille et à la teinte des lignes).
-  const serializedData = JSON.parse(JSON.stringify(data.map((bail) => ({ ...bail, paid: isBailPaid(bail) ? paymentKind(bail) : null }))));
+  const serializedData = JSON.parse(JSON.stringify(data.map((bail) => ({
+    ...bail,
+    paid: isBailPaid(bail) ? paymentKind(bail) : null,
+    affiliate: bail.property?.owner?.referral ? { id: bail.property.owner.referral.affiliate.id, name: bail.property.owner.referral.affiliate.company } : null,
+  }))));
 
   return {
     data: serializedData,
@@ -921,10 +938,11 @@ export async function getLeaseStatusCounts(params: {
   payment?: "paid" | "unpaid";
   notaire?: string;
   family?: string;
+  affiliate?: string;
 }): Promise<Record<string, number>> {
   await requireStaff();
 
-  const where: any = { ...notaireWhere(params.notaire), ...familyWhere(params.family) };
+  const where: any = { ...notaireWhere(params.notaire), ...familyWhere(params.family), ...affiliateWhere(params.affiliate) };
   if (params.payment === "paid") where.AND = [PAID_WHERE];
   else if (params.payment === "unpaid") where.AND = [UNPAID_WHERE];
   if (params.search) {
@@ -944,10 +962,11 @@ export async function getLeasePaymentCounts(params: {
   tenantId?: string;
   notaire?: string;
   family?: string;
+  affiliate?: string;
 }) {
   await requireStaff();
 
-  const baseWhere: any = { ...notaireWhere(params.notaire), ...familyWhere(params.family) };
+  const baseWhere: any = { ...notaireWhere(params.notaire), ...familyWhere(params.family), ...affiliateWhere(params.affiliate) };
 
   if (params.status) {
     const statuses = Array.isArray(params.status)

@@ -12,6 +12,7 @@ import { ClientDocumentsCard, ClientIdentityCard } from "@/components/admin/part
 import { ComplementRequestButton } from "@/components/complements/complement-composer";
 import { InternalNotes } from "@/components/comments/internal-notes";
 import { StateChip } from "@/components/admin/check-list";
+import { BroughtByBadge } from "@/components/leases/lease-table-cells";
 import { describeMissingItems } from "@/lib/utils/missing-items";
 import { intakeSummary } from "@/lib/utils/intake-summary";
 import { formatCurrency, formatDate } from "@/lib/utils/formatters";
@@ -65,7 +66,7 @@ export default async function ClientDetailPage({ params }: { params: Promise<{ i
   const { id } = await params;
   // Propriétaire venu par le site dont le formulaire n'est pas envoyé : de quoi le relancer.
   const [ownerStart, viewer] = await Promise.all([getOwnerStartReminder(id), getCurrentUser()]);
-  const [client, missingData, bails, intakeLinks, accountCount] = await Promise.all([
+  const [client, missingData, bails, intakeLinks, accountCount, referral] = await Promise.all([
     getClient(id),
     getClientMissingData(id),
     // Dossiers du client, avec ce qu'il faut pour l'étape et la prochaine action.
@@ -110,6 +111,7 @@ export default async function ClientDetailPage({ params }: { params: Promise<{ i
       },
     }),
     prisma.user.count({ where: { clientId: id } }),
+    prisma.affiliateReferral.findUnique({ where: { clientId: id }, select: { affiliate: { select: { id: true, company: true } } } }),
   ]);
 
   if (!client) notFound();
@@ -163,6 +165,7 @@ export default async function ClientDetailPage({ params }: { params: Promise<{ i
             <StateChip tone="neutral" className="bg-indigo-100 text-indigo-800">
               {PROFIL_LABELS[client.profilType] || client.profilType}
             </StateChip>
+            <BroughtByBadge affiliate={referral ? { id: referral.affiliate.id, name: referral.affiliate.company } : null} className="mt-0 h-7 rounded-md px-2.5 text-[13px]" />
             <StateChip tone="neutral">{kindLabel}</StateChip>
             {missingCount > 0 ? (
               <StateChip tone="missing">

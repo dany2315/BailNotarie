@@ -3,6 +3,7 @@ import type Stripe from "stripe";
 import { BailAuditEventType, DossierPaymentStatus, Prisma } from "@prisma/client";
 import { stripe } from "@/lib/stripe";
 import { createBailAuditLog } from "@/lib/actions/bail-audit-log";
+import { syncBailCommissionSafely } from "@/lib/affiliation/commissions";
 
 /**
  * Paiement des frais de dossier : la seule porte d'entrée pour vérifier un paiement Stripe et marquer un
@@ -224,6 +225,8 @@ export async function attachPaymentToBail(
     { bailId, eventType: BailAuditEventType.PAYMENT_RECEIVED, actorId: actor.id, actorName: actor.name, createdAt: realDate ?? at },
     db,
   );
+  // Bail déjà signé et payé après coup : la commission du professionnel devient due.
+  await syncBailCommissionSafely(bailId, db);
   return { firstConfirmation: true, paidAt: realDate ?? at };
 }
 

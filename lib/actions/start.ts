@@ -9,6 +9,9 @@ import { createNotificationForAllUsers } from "@/lib/utils/notifications";
 import { createUserForClient } from "@/lib/utils/user-creation";
 import { z } from "zod";
 import { checkEmailInput } from "@/lib/email-check";
+import { attachNewOwner } from "@/lib/affiliation/referrals";
+import { PRO_EMAIL_MESSAGE, isProEmail } from "@/lib/affiliation/session";
+import { clearProSignup } from "@/lib/affiliation/signup";
 
 const startOwnerSchema = z.object({
   role: z.literal("PROPRIETAIRE"),
@@ -31,11 +34,17 @@ export type StartTenantInput = z.infer<typeof startTenantSchema>;
  * Après le code reçu par e-mail : la personne est connectée, sa fiche propriétaire est créée maintenant (jamais
  * avant), avec son formulaire, et l'équipe est prévenue. Sans effet si la fiche existe déjà.
  */
-export async function openOwnerFileAfterOtp(data?: { bailFamily?: BailFamille | null }) {
+export async function openOwnerFileAfterOtp(data?: {
+  bailFamily?: BailFamille | null;
+  /** Lien d'un professionnel suivi par la personne (/r/<code>/<jeton>) */
+  pro?: { code: string; token?: string | null; via?: string | null } | null;
+}) {
   const session = await getCurrentUser();
   if (!session) return { success: false as const, error: "Session expirée : saisissez à nouveau votre adresse e-mail." };
-  const user = await prisma.user.findUnique({ where: { id: session.id }, select: { id: true, email: true, role: true, clientId: true } });
+  const user = await prisma.user.findUnique({ where: { id: session.id }, select: { id: true, email: true, role: true, clientId: true, affiliate: { select: { id: true } } } });
   if (!user || user.role !== Role.UTILISATEUR) return { success: false as const, error: "Accès réservé aux propriétaires." };
+  // Une adresse e-mail ne sert qu'à un seul espace.
+  if (user.affiliate) return { success: false as const, error: PRO_EMAIL_MESSAGE };
   if (user.clientId) return { success: true as const, existing: true as const };
 
   const email = user.email.toLowerCase().trim();
@@ -80,6 +89,20 @@ export async function openOwnerFileAfterOtp(data?: { bailFamily?: BailFamille | 
     // Double appel (deux onglets) : la première ouverture a créé la fiche.
     if (error?.code === "P2002") return { success: true as const, existing: true as const };
     throw error;
+  }
+
+  await clearProSignup(email);
+  try {
+    const pro = data?.pro;
+    await attachNewOwner({
+      clientId: created.clientId,
+      email,
+      code: typeof pro?.code === "string" ? pro.code : null,
+      token: typeof pro?.token === "string" ? pro.token.slice(0, 40) : null,
+      via: typeof pro?.via === "string" ? pro.via : null,
+    });
+  } catch (error) {
+    console.error("[affiliation] propriétaire non rattaché", created.clientId, error);
   }
 
   try {
@@ -137,6 +160,8 @@ export async function startAsOwner(data: StartOwnerInput) {
   // Seul le compte de connexion existe (invisible dans l'interface), pour que le code puisse partir ;
   // la fiche, le formulaire et la notification à l'équipe viennent après le code (openOwnerFileAfterOtp).
   if (!isExistingClient) {
+    if (await isProEmail(email)) return { success: false, alreadyExists: true, message: PRO_EMAIL_MESSAGE, redirectTo: "/client/login", redirectLabel: "Se connecter" };
+
     // Adresse inconnue : une faute de frappe ou un domaine sans messagerie se voit avant l'envoi du code, sinon la
     // personne attend un code qui n'arrivera jamais et repart sans que personne le sache.
     const check = await checkEmailInput(email);

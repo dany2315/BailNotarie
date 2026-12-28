@@ -9,6 +9,7 @@
 import { EmailDeliveryStatus, NotificationType, ProfilType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { emailEnvironmentTag } from "@/lib/email-test-marker";
+import { handleProspectMailEvent } from "@/lib/prospection/server";
 import { notifyTeamSafely, resolveTeamNotificationsSafely } from "@/lib/notifications/notify";
 import { describeEmailStatus, type EmailStatusView } from "@/lib/utils/email-status-view";
 
@@ -57,6 +58,12 @@ export async function handleResendEvent(event: ResendWebhookEvent): Promise<Rese
   const env = eventEnvironment(event.data?.tags);
   const mine = emailEnvironmentTag();
   if (env ? env !== mine : mine !== "production") return { handled: false, reason: "autre environnement" };
+
+  // E-mails de prospection : suivis à part, jamais mélangés aux adresses des clients.
+  const permanent = event.type === "email.bounced" && event.data?.bounce?.type === "Permanent";
+  if (await handleProspectMailEvent(event.data?.email_id, event.type, permanent ? bounceReason(event.data?.bounce) : "")) {
+    return { handled: false, reason: "e-mail de prospection" };
+  }
 
   const recipients = (Array.isArray(event.data?.to) ? event.data?.to : [event.data?.to]).filter(
     (to): to is string => typeof to === "string" && to.includes("@"),

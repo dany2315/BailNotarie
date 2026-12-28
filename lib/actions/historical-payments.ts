@@ -6,6 +6,7 @@ import { HistoricalPaymentStatus, Role } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/auth-helpers";
 import { getActorName } from "@/lib/actions/bail-audit-log";
+import { syncBailCommissionSafely } from "@/lib/affiliation/commissions";
 
 /**
  * Paiements historiques : anciens dossiers avancés sans paiement enregistré.
@@ -67,7 +68,10 @@ export async function confirmHistoricalPayment(data: unknown): Promise<Result> {
     return updated.count === 1 ? { success: true } : { success: false, error: "Ce dossier vient d'être traité par quelqu'un d'autre" };
   });
 
-  if (outcome.success) revalidateBail(bailId);
+  if (outcome.success) {
+    await syncBailCommissionSafely(bailId);
+    revalidateBail(bailId);
+  }
   return outcome;
 }
 

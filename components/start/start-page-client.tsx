@@ -10,11 +10,24 @@ import { LpNav } from "@/components/lp/lp-nav";
 import { Footer } from "@/components/footer";
 import { AuroraBackdrop, NoiseOverlay } from "@/components/lp/ui/lp-primitives";
 import { StartHeading } from "@/components/start/start-aside";
+import { trackLinkOpen } from "@/lib/actions/affiliation-pro";
 import { takeStartHandoff, type StartHandoff } from "@/lib/start-handoff";
 
 type Step = "email-input" | "otp-verification";
 
-export function StartPageClient() {
+/** Professionnel dont le lien a été suivi (/r/<code>). */
+type RecommendingPro = { company: string; code: string; token: string | null; via: string };
+const initialsOf = (name: string) => name.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase();
+
+export function StartPageClient({ pro }: { pro?: RecommendingPro } = {}) {
+  const recommendedBy = pro?.company;
+  // Compté ici, dans le navigateur : les robots qui préparent l'aperçu d'un lien n'exécutent pas la page.
+  const counted = React.useRef(false);
+  useEffect(() => {
+    if (!pro || counted.current) return;
+    counted.current = true;
+    void trackLinkOpen({ code: pro.code, token: pro.token, via: pro.via }).catch(() => {});
+  }, [pro]);
   const router = useRouter();
   const [currentStep, setCurrentStep] = useState<Step>("email-input");
   const [email, setEmail] = useState("");
@@ -74,8 +87,15 @@ export function StartPageClient() {
         window.location.href = "/client/proprietaire";
       } else {
         // Nouvelle adresse : la fiche n'existe qu'à partir d'ici, une fois le code saisi.
-        const bail = bailFamily === "COMMERCIAL" ? "?bail=commercial" : bailFamily === "HABITATION" ? "?bail=habitation" : "";
-        router.push(`/commencer/ouvrir${bail}`);
+        const params = new URLSearchParams();
+        if (bailFamily) params.set("bail", bailFamily === "COMMERCIAL" ? "commercial" : "habitation");
+        if (pro) {
+          params.set("pro", pro.code);
+          if (pro.token) params.set("cle", pro.token);
+          params.set("c", pro.via);
+        }
+        const query = params.toString();
+        router.push(`/commencer/ouvrir${query ? `?${query}` : ""}`);
       }
     });
   };
@@ -111,6 +131,16 @@ export function StartPageClient() {
         {/* Une seule colonne, centrée : on arrive ici décidé, le champ doit
             être la seule chose à regarder. */}
         <div className="relative z-10 w-full max-w-[30rem]">
+          {recommendedBy && (
+            <div className="lp-enter-up mb-6 flex items-center gap-3 rounded-2xl border border-[#4373f5]/15 bg-white/80 p-3 pr-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] backdrop-blur">
+              <span aria-hidden className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#5b85f7] to-[#3563e9] text-[14px] font-semibold text-white">
+                {initialsOf(recommendedBy)}
+              </span>
+              <p className="min-w-0 text-[14.5px] leading-snug text-slate-700 [overflow-wrap:anywhere]">
+                <strong className="font-semibold text-slate-900">{recommendedBy}</strong> vous recommande BailNotarie pour votre bail
+              </p>
+            </div>
+          )}
           <StartHeading step={step} bailFamily={bailFamily} />
 
           <div className="mt-7 sm:mt-8">
@@ -137,6 +167,11 @@ export function StartPageClient() {
               />
             )}
           </div>
+          {recommendedBy && step === "email" && (
+            <p className="mt-6 text-center text-[13px] leading-relaxed text-slate-500">
+              Vous payez le prix habituel. {recommendedBy} voit seulement votre nom, votre e-mail et l&apos;étape de votre dossier.
+            </p>
+          )}
         </div>
       </main>
 

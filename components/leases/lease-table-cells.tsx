@@ -3,7 +3,7 @@
 import { isBailPaid, knownPaymentDate } from "@/lib/payments/paid";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { formatDate, formatCurrency } from "@/lib/utils/formatters";
-import { ArrowRight, Building2, User, GraduationCap, CheckCircle2, CreditCard } from "lucide-react";
+import { ArrowRight, Building2, User, GraduationCap, CheckCircle2, CreditCard, Handshake } from "lucide-react";
 import Link from "next/link";
 import { LeaseActions } from "@/components/leases/lease-actions";
 import { RemindButton } from "@/components/reminders/remind-button";
@@ -28,6 +28,20 @@ const BAIL_TYPE_LABELS: Record<string, string> = {
   COMMERCIAL_3_6_9: "Commercial 3-6-9",
   COMMERCIAL_DEROGATOIRE: "Commercial dérogatoire",
 };
+
+/** Pastille « Amené par … » : le professionnel qui a envoyé le propriétaire. */
+export function BroughtByBadge({ affiliate, className }: { affiliate?: { id: string; name: string } | null; className?: string }) {
+  if (!affiliate) return null;
+  return (
+    <Link
+      href={`/interface/affiliation/${affiliate.id}`}
+      className={cn("mt-1 inline-flex min-h-5 w-fit items-center gap-1 rounded-md bg-teal-100 px-1.5 text-[11.5px] font-semibold text-teal-900 hover:bg-teal-200", className)}
+    >
+      <Handshake className="size-3 shrink-0" />
+      Amené par {affiliate.name}
+    </Link>
+  );
+}
 
 interface LeaseCellProps {
   row: any;
@@ -326,6 +340,7 @@ export function LeaseDossierCell({ row }: LeaseCellProps) {
       <span className="text-xs text-muted-foreground">
         {[BAIL_TYPE_LABELS[row.bailType] || row.bailType, PROPERTY_TYPE_LABELS[row.property?.type] || null].filter(Boolean).join(" · ")}
       </span>
+      <BroughtByBadge affiliate={row.affiliate} />
     </div>
   );
 }
@@ -462,6 +477,7 @@ export function LeaseMobileCard({ row }: LeaseCellProps) {
       <div className="flex flex-wrap items-center gap-1.5">
         <span className={cn("rounded-md px-2 py-0.5 text-xs font-semibold", stage.className)}>{stage.label}</span>
         <LeaseFamilyBadge family={row.bailFamily} />
+        <BroughtByBadge affiliate={row.affiliate} className="mt-0" />
         <span
           className={cn(
             "rounded-md px-2 py-0.5 text-xs font-semibold",

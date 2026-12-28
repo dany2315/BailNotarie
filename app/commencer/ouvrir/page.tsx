@@ -19,9 +19,11 @@ export default function OpenOwnerFilePage() {
   React.useEffect(() => {
     if (started.current) return;
     started.current = true;
-    const value = new URLSearchParams(window.location.search).get("bail");
+    const params = new URLSearchParams(window.location.search);
+    const value = params.get("bail");
+    const code = params.get("pro");
     const bailFamily = value === "commercial" ? "COMMERCIAL" : value === "habitation" ? "HABITATION" : null;
-    openOwnerFileAfterOtp({ bailFamily })
+    openOwnerFileAfterOtp({ bailFamily, pro: code ? { code, token: params.get("cle"), via: params.get("c") } : null })
       .then((result) => {
         if (!result.success) {
           if (result.error.startsWith("Session expirée")) {

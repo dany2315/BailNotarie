@@ -11,6 +11,14 @@ const SEGMENT_LABELS: Record<string, string> = {
   clients: "Clients",
   properties: "Biens",
   notaires: "Notaires",
+  affiliation: "Affiliation",
+  prospection: "Prospection",
+  contacts: "Contacts",
+  campagnes: "Campagnes",
+  nouvelle: "Nouvelle",
+  modeles: "Modèles",
+  importer: "Importer",
+  reglages: "Réglages",
   intakes: "Formulaires envoyés",
   notifications: "Réglages des alertes",
   recherche: "Recherche",
@@ -45,9 +53,11 @@ export function Breadcrumbs() {
     const pathSegments = ["interface", ...segments.slice(0, index + 1)];
     const href = "/" + pathSegments.join("/");
     // Un identifiant technique (cuid) n'apporte rien à l'écran : on affiche « Fiche ».
-    const isId = /^c[a-z0-9]{20,}$/.test(segment);
+    const isId = /^c[a-z0-9]{20,}$/.test(segment) || segments[index - 1] === "contacts";
     const label = isId
       ? "Fiche"
+      : segments[index - 1] === "campagnes" && segment !== "nouvelle"
+      ? "Campagne"
       : SEGMENT_LABELS[segment] || segment.charAt(0).toUpperCase() + segment.slice(1).replace(/-/g, " ");
     return { href, label };
   });
