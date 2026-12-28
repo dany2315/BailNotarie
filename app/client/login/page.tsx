@@ -412,7 +412,7 @@ export default function ClientLoginPage() {
 function NewClientHint({ waiting = false }: { waiting?: boolean }) {
   return (
     <p className="lp-balance mt-6 text-center text-[15px] leading-relaxed text-slate-700">
-      {waiting ? "Pas de code\u00a0? Vous n'avez peut-être pas encore de compte." : "Pas encore de compte\u00a0?"}{" "}
+      <span className="inline-block">{waiting ? "Pas de code\u00a0? Vous n'avez peut-être pas encore de compte." : "Pas encore de compte\u00a0?"}</span>{" "}
       <Link href="/commencer" className="inline-flex min-h-11 items-center gap-1 font-semibold text-[#2a4fd4] hover:underline">
         Créer un compte
         <ArrowRight className="h-4 w-4" />
