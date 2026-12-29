@@ -274,7 +274,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <TeamLive userId={session.user.id} />
       <IncomingCall />
       <AppSidebar />
-      <SidebarInset className="rounded-xl overflow-hidden shadow-4xl ">
+      {/* overflow-clip et non hidden : hidden empêche l'en-tête de rester en haut. */}
+      <SidebarInset className="min-w-0 rounded-xl overflow-clip shadow-4xl">
         <header className="sticky top-0 z-40 flex h-16 shrink-0 items-center gap-x-2 sm:gap-x-4 border-b bg-background px-2 sm:px-6 lg:px-8">
           <SidebarTrigger className="flex-shrink-0 max-md:size-11 md:mr-4" />
           <Separator orientation="vertical" className=" sm:block" />
