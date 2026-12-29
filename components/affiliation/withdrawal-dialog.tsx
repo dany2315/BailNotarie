@@ -22,7 +22,7 @@ function Line({ n, done, title, children }: { n: number; done: boolean; title: s
   );
 }
 
-function FileLink({ id, rib, name }: { id: string; rib?: boolean; name: string }) {
+export function FileLink({ id, rib, name }: { id: string; rib?: boolean; name: string }) {
   return <a href={`/interface/affiliation/fichier/${id}${rib ? "?type=rib" : ""}`} target="_blank" rel="noopener" className="inline-flex min-h-10 max-w-full items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted"><FileText className="size-4 shrink-0 text-muted-foreground" /><span className="truncate">{name}</span></a>;
 }
 

@@ -12,7 +12,7 @@ import { attachOwner, setAffiliateRates, setAffiliateSuspended } from "@/lib/act
 import { MONEY_LABELS, STEP_LABELS, type AdminPro, type AdminWithdrawal, type ProData } from "@/lib/affiliation/types";
 import { money, ProStatus } from "./affiliation-page";
 import { useRun } from "./use-run";
-import { WithdrawalDialog } from "./withdrawal-dialog";
+import { FileLink, WithdrawalDialog } from "./withdrawal-dialog";
 
 export type ProLog = { id: string; action: string; detail: string | null; actor: string | null; date: string };
 
@@ -68,6 +68,13 @@ export function ProFiche({ data, status, reason, since, terms, withdrawal, logs,
           </Table></div>
         ) : <p className="rounded-xl border bg-card p-6 text-sm text-muted-foreground">Aucun propriétaire pour l&apos;instant.</p>}
       </section>
+      {data.withdrawals.length > 0 && <section className="space-y-3">
+        <h2 className="text-lg font-semibold">Retraits et factures</h2>
+        <ul className="divide-y rounded-xl border bg-card text-sm">{data.withdrawals.map((w) => <li key={w.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
+          <div className="min-w-0"><p className="font-medium tabular-nums">{money(w.amount)}</p><p className="break-words text-muted-foreground">{w.status === "verse" ? `Versé le ${w.date}, compte •••• ${w.account}` : w.status === "refuse" ? `Refusé le ${w.date} : ${w.reason}` : `Demandé le ${w.date}, à traiter`}</p></div>
+          {manage && w.invoiceName && <FileLink id={w.id} name={w.invoiceName} />}
+        </li>)}</ul>
+      </section>}
       {logs.length > 0 && <section className="space-y-3">
         <h2 className="text-lg font-semibold">Historique</h2>
         <ol className="divide-y rounded-xl border bg-card text-sm">{logs.map((l) => <li key={l.id} className="flex flex-col gap-0.5 p-4 sm:flex-row sm:justify-between sm:gap-4"><div className="min-w-0"><p className="font-medium">{l.action}</p>{l.detail && <p className="break-words text-muted-foreground">{l.detail}</p>}</div><p className="shrink-0 text-muted-foreground">{[l.actor, l.date].filter(Boolean).join(", ")}</p></li>)}</ol>

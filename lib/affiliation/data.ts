@@ -151,6 +151,7 @@ export async function loadProData(pro: Affiliate, forTeam = false): Promise<ProD
       reason: w.reason ?? undefined,
       date: frDay(w.status === WS.REQUESTED ? w.createdAt : w.handledAt ?? w.createdAt),
       account: w.ibanLast4,
+      ...(forTeam ? { invoiceName: w.invoiceName } : {}),
     })),
     fresh: owners.length === 0 && commissions.length === 0,
     month: { label: monthName(), count: month.length, total: euros(month.reduce((n, c) => n + c.amount, 0)) },

@@ -24,7 +24,7 @@ export type Owner = {
   /** Fiche du propriétaire : rempli pour l'équipe seulement. */
   clientId?: string;
 };
-export type Withdrawal = { id: string; amount: number; status: "demande" | "verse" | "refuse"; reason?: string; date: string; account: string };
+export type Withdrawal = { id: string; amount: number; status: "demande" | "verse" | "refuse"; reason?: string; date: string; account: string; /** Pour l'équipe seulement */ invoiceName?: string };
 export type Rates = { habitation: number; palier: number; commercial: number };
 
 export type Pro = {
