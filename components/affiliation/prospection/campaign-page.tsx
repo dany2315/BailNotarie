@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronDown, ChevronRight, Copy, Mail, Pause, Phone, Play } from "lucide-react";
 import { toast } from "sonner";
@@ -10,7 +9,7 @@ import { campaignStats, displayName, eventDate, isCall, removeCampaign, reuseCam
 import { CampaignMailSheet, messageState, personMessageState, type Opened } from "./campaign-mail";
 import { CampaignPill, Progress } from "./campaigns";
 import { Confirm, Sheet } from "./sheet";
-import { BackLink, draftHref, ficheHref, HOME, plural } from "./ui";
+import { BackLink, draftHref, HOME, plural } from "./ui";
 import { cn } from "@/lib/utils";
 
 const SHOWN = 30;
@@ -56,19 +55,19 @@ export function CampaignPage({ id }: { id: string }) {
   );
 }
 
-/** Les étapes dans l'ordre. Toucher une étape montre ses personnes, et le message envoyé. */
+/** Les étapes dans l'ordre. Toucher une étape montre ses personnes ; toucher une personne, où elle en est. */
 function Path({ c, people, onOpen }: { c: Campaign; people: Map<string, Prospect>; onOpen: (o: Opened) => void }) {
   const s = useProspection();
   const [at, setAt] = React.useState<number | null>(null);
   const [shown, setShown] = React.useState(SHOWN);
   const pick = (i: number) => { setAt(at === i ? null : i); setShown(SHOWN); };
   const out = c.recipients.filter((r) => r.state === "arrete");
-  const list = (rows: Recipient[], state: (r: Recipient) => string, index?: number) => (<>
+  const list = (rows: Recipient[], state: (r: Recipient) => string) => (<>
     <ul className="divide-y">{rows.slice(0, shown).map((r) => {
       const p = people.get(r.id);
       const inside = <><span className="min-w-0 flex-1"><span className="block break-words font-medium">{p ? displayName(p) : r.company}</span><span className="block text-[13px] text-muted-foreground">{state(r)}</span></span>{p && <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />}</>;
       const cls = "flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-left text-sm";
-      return <li key={r.id}>{!p ? <div className={cls}>{inside}</div> : index === undefined ? <Link href={ficheHref(r.id)} className={cn(cls, "hover:bg-muted/60")}>{inside}</Link> : <button type="button" onClick={() => onOpen({ index, person: r.id })} className={cn(cls, "hover:bg-muted/60")}>{inside}</button>}</li>;
+      return <li key={r.id}>{!p ? <div className={cls}>{inside}</div> : <button type="button" onClick={() => onOpen({ person: r.id })} className={cn(cls, "hover:bg-muted/60")}>{inside}</button>}</li>;
     })}</ul>
     {rows.length > shown && <button type="button" className="min-h-12 w-full border-t text-sm font-semibold text-primary hover:bg-muted/60" onClick={() => setShown(shown + SHOWN)}>Voir la suite ({rows.length - shown})</button>}
   </>);
@@ -94,8 +93,8 @@ function Path({ c, people, onOpen }: { c: Campaign; people: Map<string, Prospect
               {arrow(open)}
             </button>
             {open && <div className="border-t bg-muted/20 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5 text-sm"><span className="min-w-0 break-words text-muted-foreground">{i === 0 ? "Au lancement" : m.delay ? `${plural(m.delay, "jour")} après, sans réponse` : "30 min après l'appel, sans réponse"}</span><Button variant="outline" className="h-11 md:h-9" onClick={() => onOpen({ index: i })}>{call ? "Voir le script" : "Voir l'e-mail"}</Button></div>
-              {rows.length ? list(rows, (r) => personMessageState(c, r, i, s), i) : <p className="p-4 text-sm text-muted-foreground">Personne à cette étape pour l&apos;instant.</p>}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5 text-sm"><span className="min-w-0 break-words text-muted-foreground">{i === 0 ? "Au lancement" : m.delay ? `${plural(m.delay, "jour")} après, sans réponse${call ? "" : ", à 9 h"}` : "30 min après l'appel, sans réponse"}</span><Button variant="outline" className="h-11 md:h-9" onClick={() => onOpen({ index: i })}>{call ? "Voir le script" : "Voir l'e-mail"}</Button></div>
+              {rows.length ? list(rows, (r) => personMessageState(c, r, i, s)) : <p className="p-4 text-sm text-muted-foreground">Personne à cette étape pour l&apos;instant.</p>}
             </div>}
           </li>
         );

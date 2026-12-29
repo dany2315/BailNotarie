@@ -2,16 +2,16 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Phone } from "lucide-react";
+import { ChevronLeft, CircleStop, Clock, Mail, MessageSquareReply, Phone } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { canEditMessage, departures, displayName, editCampaignMessage, eventDate, expectedDate, fill, isCall, longDate, memo, SAMPLE, stepName, useProspection, type Campaign, type Prospect, type ProspectionState, type Recipient, type Step, underName } from "@/lib/prospection/store";
+import { canEditMessage, departures, displayName, editCampaignMessage, eventDate, expectedDate, fill, isCall, longDate, memo, SAMPLE, situation, stepName, useProspection, type Campaign, type Prospect, type ProspectionState, type Recipient, type Step, underName } from "@/lib/prospection/store";
 import { cn } from "@/lib/utils";
 import { draftError, MessageEditor, PreviewCard, useEmailHtml, type Draft } from "./message-editor";
 import { Sheet, SheetFooter } from "./sheet";
-import { ficheHref, plural, Tabs } from "./ui";
+import { ficheHref, plural, StatusPill, Tabs } from "./ui";
 
 /** Largeur d'un téléphone : le texte reste lisible une fois réduit. */
 const PAGE = 420;
@@ -57,7 +57,7 @@ export function MailCards({ messages, p, note, onOpen }: { messages: Step[]; p: 
           <button type="button" onClick={() => onOpen(i)} className="flex w-full flex-col overflow-hidden rounded-xl border bg-card text-left outline-none hover:border-primary/40 focus-visible:ring-2 focus-visible:ring-ring">
             {isCall(m) ? <span className="block h-52 w-full overflow-hidden border-b bg-emerald-50 p-4 text-slate-800 dark:bg-emerald-950/30 dark:text-foreground"><Phone aria-hidden className="size-5 text-emerald-700 dark:text-emerald-400" /><span className="mt-2 line-clamp-6 whitespace-pre-line break-words text-[13px] leading-relaxed">{fill(m.body, p, s)}</span></span> : <MailThumb draft={m} p={p} className="h-52 w-full border-b" />}
             <span className="block w-full flex-1 p-4 text-sm">
-              <span className="block font-semibold">{stepName(messages, i)}{i > 0 && <span className="font-normal text-muted-foreground">, {m.delay ? `${plural(m.delay, "jour")} après` : "30 min après l'appel"}</span>}</span>
+              <span className="block font-semibold">{stepName(messages, i)}{i > 0 && <span className="font-normal text-muted-foreground">, {m.delay ? `${plural(m.delay, "jour")} après${isCall(m) ? "" : ", à 9 h"}` : "30 min après l'appel"}</span>}</span>
               <span className="mt-0.5 line-clamp-2 break-words">{isCall(m) ? "Dans la liste du jour, avec ce script" : fill(m.subject, p, s) || "Sans objet"}</span>
               {note && <span className="mt-1.5 block text-muted-foreground">{note(i)}</span>}
               <span className="mt-2 block font-semibold text-primary">{isCall(m) ? "Voir le script" : "Voir l'e-mail"}</span>
@@ -95,13 +95,46 @@ export function personMessageState(c: Campaign, r: Recipient, i: number, s: Pros
   return `Prévu le ${longDate(expectedDate(c.id, r.id, s) ?? r.next ?? s.day)}`;
 }
 
-export type Opened = { index: number; person?: string };
-/** Un e-mail en grand : pour tous les destinataires, ou pour une personne. */
+export type Opened = { index?: number; person?: string };
+/** Une personne dans sa campagne : quoi faire, ce qui s'est vraiment passé, et ce qui vient. Rien sur les étapes qui n'auront pas lieu. */
+function PersonPath({ c, r, p, onMail }: { c: Campaign; r: Recipient; p: Prospect; onMail: (i: number) => void }) {
+  const s = useProspection();
+  const now = situation(p, s);
+  const reply = r.replied ? p.history.find((e) => e.kind === "reponse") : undefined;
+  const left = r.state === "en_cours" ? c.messages.slice(r.sent.length).map((_, k) => stepName(c.messages, r.sent.length + k)) : [];
+  const row = (key: React.Key, icon: React.ReactNode, tone: string, title: string, when: string, more?: React.ReactNode) => (
+    <li key={key} className="flex gap-3 py-3.5"><span aria-hidden className={cn("flex size-9 shrink-0 items-center justify-center rounded-full", tone)}>{icon}</span><div className="min-w-0 flex-1 text-sm"><p className="break-words text-[15px] font-semibold leading-snug">{title}</p><p className="text-muted-foreground">{when}</p>{more}</div></li>
+  );
+  return (
+    <div className="space-y-5">
+      <div className="rounded-2xl border bg-card p-4"><div className="flex items-center justify-between gap-2"><p className="text-[13px] font-semibold text-muted-foreground">Maintenant</p><StatusPill status={p.status} /></div><p className="mt-1 break-words text-lg font-semibold leading-snug">{now.title}</p>{now.why && <p className="mt-0.5 line-clamp-4 break-words text-[15px]">{now.why}</p>}</div>
+      <section><h3 className="font-semibold">Dans cette campagne</h3>
+        <ol className="divide-y">
+          {r.sent.map((day, i) => {
+            const call = isCall(c.messages[i]);
+            if (!day) return null;
+            const e = call ? p.history.find((x) => x.kind === "appel" && x.at === day) : undefined;
+            const result = e?.title.split(" : ")[1];
+            return row(i, call ? <Phone className="size-4" /> : <Mail className="size-4" />, call ? "bg-green-100 text-green-900" : "bg-blue-100 text-blue-900", `${stepName(c.messages, i)}${result ? ` : ${result}` : ""}`, personMessageState(c, r, i, s),
+              call ? e?.text && <p className="mt-1.5 whitespace-pre-line break-words rounded-lg bg-amber-50 p-2.5 text-amber-950">{e.text}</p> : <button type="button" className="-mb-2 min-h-11 font-semibold text-primary hover:underline" onClick={() => onMail(i)}>Voir l&apos;e-mail</button>);
+          })}
+          {r.state === "en_cours" && row("suite", <Clock className="size-4" />, "bg-slate-100 text-slate-600", stepName(c.messages, r.sent.length), personMessageState(c, r, r.sent.length, s), left.length > 1 && <p className="mt-1 text-muted-foreground">Puis, sans réponse : {left.slice(1).join(", ").toLowerCase()}.</p>)}
+          {r.state === "arrete" && row("fin", reply ? <MessageSquareReply className="size-4" /> : <CircleStop className="size-4" />, reply ? "bg-green-100 text-green-900" : "bg-slate-100 text-slate-600", r.reason ?? "Arrêté", reply ? `Le ${eventDate(reply)}` : "", <>{reply?.text && <p className="mt-1.5 line-clamp-6 whitespace-pre-line break-words rounded-lg bg-green-50 p-2.5 text-green-950">{reply.text}</p>}<p className="mt-1.5 text-muted-foreground">La campagne est finie pour cette personne : plus rien ne part tout seul.</p></>)}
+          {r.state === "fini" && row("fin", <CircleStop className="size-4" />, "bg-slate-100 text-slate-600", "Parcours terminé", "Toutes les étapes sont passées, sans réponse.")}
+        </ol>
+      </section>
+      <SheetFooter><Button asChild className="h-12 text-base"><Link href={ficheHref(r.id)}>Ouvrir sa fiche</Link></Button></SheetFooter>
+    </div>
+  );
+}
+
+/** Un e-mail en grand pour tous les destinataires, ou une personne et son parcours. */
 export function CampaignMailSheet({ c, opened, onChange }: { c: Campaign; opened: Opened | null; onChange: (o: Opened | null) => void }) {
   // Le contenu reste affiché pendant que le panneau se referme.
-  const [last, setLast] = React.useState<Opened>({ index: 0 });
+  const [last, setLast] = React.useState<Opened>({});
   React.useEffect(() => { if (opened) setLast(opened); }, [opened]);
-  const { index, person } = opened ?? last;
+  const { index: at, person } = opened ?? last;
+  const index = at ?? 0;
   const s = useProspection();
   const [draft, setDraft] = React.useState<(Draft & { delay: number }) | null>(null);
   React.useEffect(() => setDraft(null), [opened]);
@@ -126,12 +159,13 @@ export function CampaignMailSheet({ c, opened, onChange }: { c: Campaign; opened
           <MessageEditor kind={call ? "appel" : "email"} draft={draft} onChange={(d) => setDraft({ ...d, delay: draft.delay })} people={people} />
           <SheetFooter className="max-md:flex-col-reverse"><Button variant="outline" className="h-11 md:h-10" onClick={() => setDraft(null)}>Annuler</Button><Button className="h-11 md:h-10" disabled={!!draftError(draft, call ? "appel" : "email")} onClick={save}>Enregistrer</Button></SheetFooter>
         </div>
-      ) : (
+      ) : r && at === undefined ? <PersonPath c={c} r={r} p={people[0]} onMail={(i) => onChange({ index: i, person })} /> : (
         <div className="space-y-4">
-          {c.messages.length > 1 && <Tabs label="Étapes" value={String(index)} onChange={(v) => onChange({ index: Number(v), person })} items={c.messages.map((_, i) => [String(i), stepName(c.messages, i)] as const)} />}
-          <p className="text-sm font-medium">{r ? personMessageState(c, r, index, s) : messageState(c, index, s)}</p>
+          {r && <button type="button" className="-ml-1 inline-flex min-h-11 items-center gap-1 font-semibold text-primary" onClick={() => onChange({ person })}><ChevronLeft className="size-4" />Son parcours</button>}
+          {!r && c.messages.length > 1 && <Tabs label="Étapes" value={String(index)} onChange={(v) => onChange({ index: Number(v) })} items={c.messages.map((_, i) => [String(i), stepName(c.messages, i)] as const)} />}
+          <p className="text-sm font-medium">{r ? `${name}, ${personMessageState(c, r, index, s).toLowerCase()}` : messageState(c, index, s)}</p>
           <PreviewCard key={person ?? index} kind={call ? "appel" : "email"} draft={message} people={people} />
-          {(r || editable) && <SheetFooter>{r ? <Button asChild variant="outline" className="h-11 md:h-10"><Link href={ficheHref(r.id)}>Ouvrir la fiche</Link></Button> : <Button variant="outline" className="h-11 md:h-10" onClick={() => setDraft({ ...message })}>{call ? "Modifier le script" : index ? "Modifier l'e-mail ou le délai" : "Modifier cet e-mail"}</Button>}</SheetFooter>}
+          {editable && <SheetFooter><Button variant="outline" className="h-11 md:h-10" onClick={() => setDraft({ ...message })}>{call ? "Modifier le script" : index ? "Modifier l'e-mail ou le délai" : "Modifier cet e-mail"}</Button></SheetFooter>}
         </div>
       )}
     </Sheet>

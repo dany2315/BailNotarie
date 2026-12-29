@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { addDays, afterCallMail, CALL_RESULTS, callStep, canSend, contactName, displayName, fill, isCall, lastNote, logCall, longDate, underName, useProspection, workday, type CallResult, type Prospect } from "@/lib/prospection/store";
+import { addDays, afterCallMail, CALL_RESULTS, callStep, canSend, contactName, displayName, eventTime, fill, isCall, lastNote, logCall, longDate, underName, useProspection, workday, type CallResult, type Prospect } from "@/lib/prospection/store";
 import { cn } from "@/lib/utils";
 import { Script } from "./message-editor";
 import { MeetingFields, type When } from "./meeting";
@@ -38,11 +38,30 @@ const startCall = async (id: string): Promise<{ success: true } | { success: fal
 /** Le dernier appel lancé : deux appuis rapprochés ne font pas sonner deux fois. */
 let last = { id: "", at: 0 };
 
-function Clock({ from }: { from: number }) {
-  const [now, setNow] = React.useState(() => Date.now());
-  React.useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
-  const s = Math.max(0, Math.floor((now - from) / 1000));
-  return <span className="tabular-nums" aria-hidden>{Math.floor(s / 60)}:{String(s % 60).padStart(2, "0")}</span>;
+/** Où en est l'appel lancé à `at`. La fin vient de Zadarma ; sans nouvelle, on ne prétend pas que l'appel dure encore. */
+function useCallEnd(id: string, at: number | null) {
+  const [ringing, setRinging] = React.useState(true);
+  const [ended, setEnded] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    setRinging(true);
+    setEnded(null);
+    if (!at) return;
+    let done = false;
+    const ask = async () => {
+      if (done || document.visibilityState !== "visible") return;
+      // L'heure du serveur peut avoir quelques secondes d'écart avec celle de l'appareil.
+      const { ended: title } = await fetch(`${HOME}/appeler?${new URLSearchParams({ id, depuis: String(at - 5_000) })}`).then((r) => r.json()).catch(() => ({ ended: null }));
+      if (done || !title) return;
+      done = true;
+      setEnded(title);
+    };
+    const later = setTimeout(() => setRinging(false), Math.max(0, at + 45_000 - Date.now()));
+    const every = setInterval(() => void ask(), 5_000);
+    const onShow = () => void ask();
+    document.addEventListener("visibilitychange", onShow);
+    return () => { done = true; clearTimeout(later); clearInterval(every); document.removeEventListener("visibilitychange", onShow); };
+  }, [id, at]);
+  return { ringing, ended };
 }
 
 /** Notre téléphone sonne, puis la personne est appelée. Sans le numéro BailNotarie, c'est l'appareil qui compose. */
@@ -64,15 +83,21 @@ function Live({ p, dial, auto }: { p: Prospect; dial: boolean; auto: boolean }) 
     else if (auto) void call();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  if (state && "at" in state) return (
-    <div role="status" className="flex items-center gap-3 rounded-xl bg-green-50 p-4 text-green-950">
-      <span aria-hidden className="size-3 shrink-0 rounded-full bg-green-600 motion-safe:animate-pulse" />
-      <div className="min-w-0 flex-1"><p className="font-semibold">Appel lancé, <Clock from={state.at} /></p><p className="text-sm">Votre téléphone sonne. Décrochez : nous appelons ensuite {displayName(p)}.</p></div>
-    </div>
-  );
+  const at = state && "at" in state ? state.at : null;
+  const { ringing, ended } = useCallEnd(p.id, at);
+  if (at) {
+    const live = ringing && !ended;
+    return (
+      <div role="status" className={cn("flex items-center gap-3 rounded-xl p-4", live ? "bg-green-50 text-green-950" : "bg-muted")}>
+        {live && <span aria-hidden className="size-3 shrink-0 rounded-full bg-green-600 motion-safe:animate-pulse" />}
+        <div className="min-w-0 flex-1"><p className="font-semibold">{ended ? (ended.includes("sans réponse") ? "Appel terminé, sans réponse" : ended.replace("Appel passé", "Appel terminé")) : `Appel lancé à ${eventTime({ at: "", time: new Date(at).toISOString() })}`}</p><p className="text-sm">{live ? `Votre téléphone sonne. Décrochez : nous appelons ensuite ${displayName(p)}.` : "Choisissez le résultat plus bas : l'appel compte une fois enregistré."}</p></div>
+        {!live && <Button type="button" variant="outline" className="h-11 shrink-0 bg-background" onClick={() => void call()}>Rappeler</Button>}
+      </div>
+    );
+  }
   return (
     <div className="space-y-3">
-      {state && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-900"><span className="font-semibold">L&apos;appel n&apos;est pas parti.</span> {state.error}</p>}
+      {state && "error" in state && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-900"><span className="font-semibold">L&apos;appel n&apos;est pas parti.</span> {state.error}</p>}
       <div className="flex gap-2">
         {phone ? <Button type="button" className={GREEN} variant={dial ? "default" : "outline"} onClick={() => void call()}><Phone className="size-4" />{state ? "Réessayer" : "Appeler"}</Button>
           : <Button asChild className={GREEN}><a href={`tel:${p.telephone.replace(/\s/g, "")}`}><Phone className="size-4" />Appeler</a></Button>}

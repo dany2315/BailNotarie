@@ -825,11 +825,11 @@ export function situation(p: Prospect, s: ProspectionState): Situation {
     if (p.relance && p.relance > s.day) return make(`Le rappeler ${meetingDate(p.relance, p.heure, s.day)}`, pro?.owners ? `${plural(pro.owners, "propriétaire envoyé", "propriétaires envoyés")}` : "Aucun propriétaire envoyé pour l'instant", ["appeler", "deplacer", "note"], false);
     if (pro?.off) return make("Rien à faire", "Son compte partenaire est suspendu ou refusé", ["note"]);
     return pro?.owners ? make("Rien à faire pour l'instant", `${plural(pro.owners, "propriétaire envoyé", "propriétaires envoyés")}`, ["appeler", "ecrire", "note"], false)
-      : make("Attendre son premier propriétaire", "Il reviendra dans Aujourd'hui 1 mois après son inscription, s'il n'envoie personne", ["appeler", "lien", "note"], false);
+      : make("Attendre son premier propriétaire", "S'il n'envoie personne, vous le rappelez 1 mois après son inscription", ["appeler", "lien", "note"], false);
   }
   if (p.status === "pas_interesse") return task ? make("Réessayer", why, ["appeler", "ecrire", "note"]) : make("Rien à faire", p.relance ? `À réessayer le ${longDate(p.relance)}` : "Plus rien ne part pour cette personne", ["reprendre", "note"], false);
   if (p.status === "a_rappeler" && p.relance) return task ? make("L'appeler", why, ["appeler", "deplacer", "note"]) : make(`Le rappeler ${meetingDate(p.relance, p.heure, s.day)}`, p.heure ? "Une alerte vous prévient 10 minutes avant" : "", ["appeler", "deplacer", "note"], false);
-  if (p.status === "interesse") return make("L'aider à s'inscrire", task ? why : p.relance ? `Il reviendra dans Aujourd'hui le ${longDate(p.relance)}` : "", ["appeler", "relien", "note"]);
+  if (p.status === "interesse") return make("L'aider à s'inscrire", task ? why : p.relance ? `S'il n'est pas encore inscrit, vous le rappelez le ${longDate(p.relance)}` : "", ["appeler", "relien", "note"]);
   if (task) return task.verb === "ecrire" ? make("Lui écrire", why, ["ecrire", "rappel", "note"]) : make("L'appeler", why, ["appeler", "ecrire", "note"]);
   const auto = autoNext(p.id, s);
   if (auto) {
