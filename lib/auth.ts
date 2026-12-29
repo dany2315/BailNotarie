@@ -7,6 +7,9 @@ import MailNotaireOTP from "@/emails/mail-notaire-otp";
 import MailClientOTP from "@/emails/mail-client-otp";
 import { getOtpEmailSubject } from "@/emails/_shared/otp";
 import { Role } from "@prisma/client";
+import { headers } from "next/headers";
+import { codeMail } from "./affiliation/emails";
+import { hasProSignup } from "./affiliation/signup";
 
 export const auth = betterAuth({
   database: prismaAdapter(prisma, {
@@ -93,6 +96,14 @@ export const auth = betterAuth({
           
           // 2b. Si c'est un utilisateur client → envoyer OTP client
           if (user.role === Role.UTILISATEUR) {
+            // Espace Pro : compte ouvert, ou inscription en cours sur /pro/inscription.
+            const pro = await prisma.affiliate.findUnique({ where: { userId: user.id }, select: { id: true } });
+            const fromProSignup = !pro && ((await headers().catch(() => null))?.get("referer") ?? "").includes("/pro/inscription");
+            if (pro || fromProSignup || (!user.clientId && (await hasProSignup(normalizedEmail)))) {
+              await resendSendEmail({ from: "BailNotarie – Équipe <contact@bailnotarie.fr>", to: normalizedEmail, ...codeMail(otp) });
+              return;
+            }
+
             // Récupérer le nom du client pour l'email
             const clientName = await getClientName(user.clientId);
             

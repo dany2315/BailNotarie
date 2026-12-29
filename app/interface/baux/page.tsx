@@ -50,6 +50,7 @@ export default async function LeasesPage({
   const notaireFilter = urlParams.get("notaire") || undefined;
   const familyParam = urlParams.get("type");
   const familyFilter = familyParam === "HABITATION" || familyParam === "COMMERCIAL" ? familyParam : undefined;
+  const affiliateFilter = urlParams.get("apporteur") || undefined;
   const baseFilters = {
     search: params.search,
     status: statusFilter,
@@ -57,13 +58,14 @@ export default async function LeasesPage({
     tenantId: urlParams.get("tenantId") || undefined,
     notaire: notaireFilter,
     family: familyFilter,
+    affiliate: affiliateFilter,
   };
 
   // Par défaut : les dossiers qui attendent depuis le plus longtemps d'abord.
   // Par défaut : les plus récents d’abord ; « Attente la plus longue » sur demande.
   const sortParam = urlParams.get("sort") === "attente" ? "attente" : "recent";
 
-  const [result, paymentCounts, statusCounts, notaires] = await Promise.all([
+  const [result, paymentCounts, statusCounts, notaires, affiliates] = await Promise.all([
     getLeases({
       page: params.page || 1,
       pageSize: params.pageSize || 10,
@@ -72,12 +74,13 @@ export default async function LeasesPage({
       sort: sortParam,
     }),
     getLeasePaymentCounts(baseFilters),
-    getLeaseStatusCounts({ search: params.search, payment: paymentFilter, notaire: notaireFilter, family: familyFilter }),
+    getLeaseStatusCounts({ search: params.search, payment: paymentFilter, notaire: notaireFilter, family: familyFilter, affiliate: affiliateFilter }),
     prisma.user.findMany({
       where: { role: Role.NOTAIRE },
       select: { id: true, name: true, email: true },
       orderBy: { name: "asc" },
     }),
+    prisma.affiliate.findMany({ where: { referrals: { some: { clientId: { not: null } } } }, select: { id: true, company: true }, orderBy: { company: "asc" } }),
   ]);
 
   // Le paiement vient juste après le dossier : le statut ne dit pas si les
@@ -158,6 +161,7 @@ export default async function LeasesPage({
               total={result.total}
               paymentCounts={paymentCounts}
               notaires={notaires.map((n) => ({ id: n.id, name: n.name || n.email }))}
+              affiliates={affiliates.map((a) => ({ id: a.id, name: a.company }))}
             />
           </div>
         }

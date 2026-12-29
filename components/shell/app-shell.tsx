@@ -17,6 +17,7 @@ import {
   CheckCircle2,
   UserIcon,
   GraduationCap,
+  Handshake,
 } from "lucide-react";
 import {
   Sidebar,
@@ -30,6 +31,9 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
   SidebarProvider,
   SidebarRail,
   SidebarSeparator,
@@ -62,9 +66,37 @@ const navigation = [
   { name: "Dossiers", href: "/interface/baux", icon: FileText },
   { name: "Clients", href: "/interface/clients", icon: Users },
   { name: "Notaires", href: "/interface/notaires", icon: GraduationCap },
+  { name: "Affiliation", href: "/interface/affiliation", icon: Handshake },
   { name: "Formulaires envoyés", href: "/interface/intakes", icon: LinkIcon },
   { name: "Réglages des alertes", href: "/interface/notifications", icon: BellRing },
 ];
+
+/** Sous-menu d'Affiliation. Les pages de la prospection s'ouvrent quand on y est. */
+const PROSPECTION = "/interface/affiliation/prospection";
+const PROSPECTION_PAGES = [
+  { name: "À faire aujourd'hui", href: PROSPECTION },
+  { name: "Réponses", href: `${PROSPECTION}/reponses` },
+  { name: "Contacts", href: `${PROSPECTION}/contacts` },
+  { name: "Campagnes", href: `${PROSPECTION}/campagnes` },
+  { name: "Modèles", href: `${PROSPECTION}/modeles` },
+  { name: "Réglages", href: `${PROSPECTION}/reglages` },
+];
+function AffiliationSubMenu({ pathname, onPick }: { pathname: string; onPick?: () => void }) {
+  const inside = pathname.startsWith(PROSPECTION);
+  const pros = pathname.startsWith("/interface/affiliation") && !inside;
+  // Importer part de la page Contacts.
+  const current = /\/importer$/.test(pathname) ? `${PROSPECTION}/contacts` : pathname;
+  const link = "h-9 md:h-8";
+  return (
+    <SidebarMenuSub>
+      <SidebarMenuSubItem><SidebarMenuSubButton asChild isActive={pros} className={link}><Link href="/interface/affiliation" onClick={onPick} aria-current={pros ? "page" : undefined}><span>Professionnels</span></Link></SidebarMenuSubButton></SidebarMenuSubItem>
+      <SidebarMenuSubItem>
+        <SidebarMenuSubButton asChild className={cn(link, inside && "font-semibold")}><Link href={PROSPECTION} onClick={onPick}><span>Prospection</span></Link></SidebarMenuSubButton>
+        {inside && <SidebarMenuSub className="mr-0 pr-0">{PROSPECTION_PAGES.map((page) => { const active = page.href === PROSPECTION ? current === PROSPECTION : current.startsWith(page.href); return <SidebarMenuSubItem key={page.href}><SidebarMenuSubButton asChild isActive={active} className={link}><Link href={page.href} onClick={onPick} aria-current={active ? "page" : undefined}><span>{page.name}</span></Link></SidebarMenuSubButton></SidebarMenuSubItem>; })}</SidebarMenuSub>}
+      </SidebarMenuSubItem>
+    </SidebarMenuSub>
+  );
+}
 
 function isNavActive(item: (typeof navigation)[number], pathname: string | null) {
   if (!pathname) return false;
@@ -161,6 +193,7 @@ function AppSidebar() {
                         <span>{item.name}</span>
                       </Link>
                     </SidebarMenuButton>
+                    {item.href === "/interface/affiliation" && <AffiliationSubMenu pathname={pathname ?? ""} onPick={isMobile ? () => toggleSidebar() : undefined} />}
                   </SidebarMenuItem>
                 );
               })}
@@ -261,7 +294,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
         <MobileNav />
-        <main className="py-6 px-4 sm:px-6 lg:px-8">
+        {/* Téléphone : la fin de la page remonte au-dessus de la barre de l'iPhone et des boutons flottants. */}
+        <main className="px-4 pt-6 pb-[calc(env(safe-area-inset-bottom)+6rem)] sm:px-6 md:pb-6 lg:px-8">
           {/* Téléphone : tirer la page vers le bas la recharge. */}
           <PullToRefresh>{children}</PullToRefresh>
         </main>

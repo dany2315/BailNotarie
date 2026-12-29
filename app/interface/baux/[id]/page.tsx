@@ -28,6 +28,7 @@ import { RentCapEditor, RentCapExemptionButton, RentSupplementButton } from "@/c
 import { intakeSummary } from "@/lib/utils/intake-summary";
 import { PartyCheckSection, askedGroupKeys, buildPartyPoints, docPoints, docRowKeys, partyPieceRows, withVerified, type KbisCheck } from "@/components/admin/party-check-section";
 import { CheckList, CheckPoint, CheckSection, StateChip } from "@/components/admin/check-list";
+import { BroughtByBadge } from "@/components/leases/lease-table-cells";
 import { ValidateAllButton } from "@/components/admin/verify-buttons";
 import { NOTAIRE_KEY_PREFIX, isPointVerified, pointKey, summarize, summaryChip } from "@/lib/utils/verification";
 import { prisma } from "@/lib/prisma";
@@ -319,7 +320,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
     take: 5,
   });
 
-  const [tenantClientDocs, ownerClientDocs, propertyDocuments, bailDocuments, missingData, followUp, verificationChecks] = await Promise.all([
+  const [tenantClientDocs, ownerClientDocs, propertyDocuments, bailDocuments, missingData, followUp, verificationChecks, referral] = await Promise.all([
     tenant ? getDocuments({ clientId: tenant.id }) : Promise.resolve([]),
     owner ? getDocuments({ clientId: owner.id }) : Promise.resolve([]),
     lease.property ? getDocuments({ propertyId: lease.property.id }) : Promise.resolve([]),
@@ -327,6 +328,8 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
     getBailMissingData(lease.id),
     getBailFollowUp(lease.id),
     prisma.bailVerificationCheck.findMany({ where: { bailId: lease.id }, select: { pointKey: true } }),
+    // Professionnel affilié qui a amené ce propriétaire
+    lease.property?.ownerId ? prisma.affiliateReferral.findUnique({ where: { clientId: lease.property.ownerId }, select: { affiliate: { select: { id: true, company: true } } } }) : Promise.resolve(null),
   ]);
   const [reminderPanel, complementRequests, missingFieldCounts, complementHistory] = await Promise.all([
     getReminderPanel(lease.id),
@@ -1859,6 +1862,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
                   Frais de dossier non payés
                 </span>
               )}
+              <BroughtByBadge affiliate={referral ? { id: referral.affiliate.id, name: referral.affiliate.company } : null} className="mt-0 h-[30px] rounded-lg px-3 text-[13.5px]" />
               {/* Sur téléphone : les deux pastilles côte à côte, le statut en dessous. */}
               <span className="basis-full text-[13px] text-muted-foreground sm:basis-auto">
                 {STATUS_LABELS[lease.status as keyof typeof STATUS_LABELS] || lease.status}

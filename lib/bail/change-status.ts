@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { BailAuditEventType, BailStatus, Prisma, type PrismaClient } from "@prisma/client";
 import { createBailAuditLog, getActorName } from "@/lib/actions/bail-audit-log";
 import { STATUS_LABELS } from "@/lib/utils/bail-stage";
+import { syncBailCommissionSafely } from "@/lib/affiliation/commissions";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -67,6 +68,8 @@ export async function changeBailStatus(
     },
     db,
   );
+  // Commission du professionnel qui a amené le propriétaire : gagnée à la signature, annulée si elle est retirée.
+  if (from === BailStatus.SIGNED || input.to === BailStatus.SIGNED) await syncBailCommissionSafely(input.bailId, db);
   return { outcome: "changed", from, to: input.to };
 }
 

@@ -157,7 +157,8 @@ export function LpBailFamilies() {
 
         <div className="mt-12 grid gap-5 md:grid-cols-2">
           {FAMILIES.map((family, index) => (
-            <Reveal key={family.key} delay={0.08 * index} className="h-full">
+            <Reveal key={family.key} delay={0.08 * index} className="relative h-full">
+                <span id={family.commercial ? "bail-commercial" : "bail-habitation"} aria-hidden className="absolute -top-28" />
               <SpotlightCard
                 className={cn(
                   "relative h-full rounded-3xl border bg-white p-6 transition-[transform,box-shadow] duration-500 hover:-translate-y-1 sm:p-7",

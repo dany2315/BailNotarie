@@ -22,10 +22,12 @@ export function LeaseListToolbar({
   total,
   paymentCounts,
   notaires,
+  affiliates,
 }: {
   total: number;
   paymentCounts: { unpaid: number; paid: number };
   notaires: Array<{ id: string; name: string }>;
+  affiliates: Array<{ id: string; name: string }>;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -47,7 +49,8 @@ export function LeaseListToolbar({
   const family = searchParams.get("type");
   const notaire = searchParams.get("notaire");
   const sort = searchParams.get("sort") === "attente" ? "attente" : "recent";
-  const anyActive = !!(payment || family || notaire);
+  const affiliate = searchParams.get("apporteur");
+  const anyActive = !!(payment || family || notaire || affiliate);
 
   return (
     <div className={cn("flex flex-wrap items-center gap-2", isPending && "opacity-70")}>
@@ -78,11 +81,20 @@ export function LeaseListToolbar({
         onChange={(value) => update({ notaire: value })}
         options={[{ value: "none", label: "Non assigné" }, ...notaires.map((n) => ({ value: n.id, label: n.name }))]}
       />
+      {(affiliates.length > 0 || affiliate) && (
+        <FilterChip
+          label="Amené par"
+          value={affiliate}
+          disabled={isPending}
+          onChange={(value) => update({ apporteur: value })}
+          options={[{ value: "tous", label: "Tous les professionnels" }, ...affiliates.map((a) => ({ value: a.id, label: a.name }))]}
+        />
+      )}
       {anyActive && (
         <button
           type="button"
           disabled={isPending}
-          onClick={() => update({ payment: null, type: null, notaire: null })}
+          onClick={() => update({ payment: null, type: null, notaire: null, apporteur: null })}
           className="h-8 rounded-full px-2 text-[13px] font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
         >
           Effacer

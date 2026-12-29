@@ -34,7 +34,7 @@ export default function Home() {
       <ScrollReset />
       {/* Accorde les barres du navigateur mobile à la section affichée. */}
       <LpChrome />
-      <LpNav commercialLink />
+      <LpNav />
 
       <main>
         <LpHero bailTypes />

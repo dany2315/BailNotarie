@@ -38,7 +38,7 @@ export function AlreadyClientState({
           <div className="min-w-0 pt-1">
             <h2 className="text-[17px] font-semibold leading-snug text-slate-900">{message}</h2>
             <p className="mt-1.5 text-[14px] leading-relaxed text-slate-600">
-              Vous pouvez suivre l&apos;état de votre demande depuis le bouton ci-dessous.
+              {message.includes("Espace Pro") ? "Ou connectez-vous pour retrouver votre Espace Pro." : "Vous pouvez suivre l'état de votre demande depuis le bouton ci-dessous."}
             </p>
           </div>
         </div>

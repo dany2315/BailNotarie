@@ -10,10 +10,10 @@ import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { OtpCodeInput } from "@/components/ui/otp-code-input";
-import { ArrowLeft, ArrowRight, LayoutDashboard, Lock, Mail, RefreshCw, ShieldCheck, Timer } from "lucide-react";
+import { ArrowLeft, ArrowRight, Lock, Mail, RefreshCw, Timer } from "lucide-react";
 import { authClient, useSession } from "@/lib/auth-client";
 import { LoadingScreen } from "@/components/ui/loading-screen";
-import { SectionLabel, AuroraBackdrop, NoiseOverlay } from "@/components/lp/ui/lp-primitives";
+import { AuroraBackdrop, NoiseOverlay } from "@/components/lp/ui/lp-primitives";
 import { StartCard, StartSubmit } from "@/components/start/start-card";
 import { authErrorMessage } from "@/lib/auth-error-message";
 
@@ -57,12 +57,16 @@ export default function ClientLoginPage() {
           const userData = await userResponse.json();
           
           if (userData.isAuthenticated && userData.user) {
-            const { role, profilType } = userData.user;
+            const { role, profilType, pro, proPending } = userData.user;
             
             // Si c'est un client, rediriger vers son dashboard approprié
             if (role === "UTILISATEUR") {
               const next = nextPath();
-              if (next) {
+              if (pro) {
+                router.push("/pro/espace");
+              } else if (proPending) {
+                router.push("/pro/inscription");
+              } else if (next) {
                 router.push(next);
               } else if (profilType === "PROPRIETAIRE") {
                 router.push("/client/proprietaire");
@@ -271,10 +275,7 @@ export default function ClientLoginPage() {
 
       <div className="relative z-10 w-full max-w-[30rem]">
         <div className="lp-enter-up text-center">
-          <SectionLabel icon={otp ? ShieldCheck : LayoutDashboard}>
-            {otp ? "Vérification" : "Espace client"}
-          </SectionLabel>
-          <h1 className="lp-title lp-balance mt-5 text-[2rem] font-bold leading-[1.1] text-slate-900 sm:text-[2.6rem]">
+          <h1 className="lp-title lp-balance text-[2rem] font-bold leading-[1.1] text-slate-900 sm:text-[2.6rem]">
             {otp ? (
               <>
                 Un code vient de <span className="lp-gradient-text">partir</span>
@@ -407,22 +408,15 @@ export default function ClientLoginPage() {
   );
 }
 
-/** Pour qui n'a pas encore de dossier : « Se connecter » n'en crée pas, « Commencer » oui. */
+/** Montré à tout le monde, sans rien dire de l'adresse saisie. Seul un propriétaire crée son compte ici. */
 function NewClientHint({ waiting = false }: { waiting?: boolean }) {
   return (
-    <div className="mt-5 rounded-2xl bg-slate-50 px-4 py-3.5 text-center text-[13.5px] leading-relaxed text-slate-600">
-      {waiting ? (
-        <>
-          Pas de code après quelques minutes ? Regardez dans vos courriers indésirables. Si vous n&apos;avez encore
-          jamais ouvert de dossier chez nous, aucun code ne peut vous être envoyé ici :
-        </>
-      ) : (
-        <>Pas encore de dossier chez nous ?</>
-      )}{" "}
-      <Link href="/commencer" className="inline-flex items-center gap-1 font-semibold text-[#3563e9] underline-offset-2 hover:underline">
-        {waiting ? "commencez votre bail notarié ici" : "Commencez votre bail notarié"}
-        <ArrowRight className="h-3.5 w-3.5" />
+    <p className="lp-balance mt-6 text-center text-[15px] leading-relaxed text-slate-700">
+      <span className="inline-block">{waiting ? "Pas de code\u00a0? Vous n'avez peut-être pas encore de compte." : "Pas encore de compte\u00a0?"}</span>{" "}
+      <Link href="/commencer" className="inline-flex min-h-11 items-center gap-1 font-semibold text-[#2a4fd4] hover:underline">
+        Créer un compte
+        <ArrowRight className="h-4 w-4" />
       </Link>
-    </div>
+    </p>
   );
 }

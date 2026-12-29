@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * Retours de distribution des e-mails, envoyés par Resend (un webhook par environnement : production et staging,
- * chacun avec les événements email.delivered, email.bounced et email.complained ; son secret de signature va dans
+ * chacun avec les événements email.delivered, email.bounced et email.complained, plus email.opened et email.received (réponses) pour la prospection ; son secret de signature va dans
  * RESEND_WEBHOOK_SECRET de l'environnement). Chaque environnement ne garde que les retours de ses propres envois.
  */
 export async function POST(req: NextRequest) {

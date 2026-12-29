@@ -69,6 +69,8 @@ export const ALERT_KINDS: AlertKind[] = [
   { key: "signup", family: "clients", label: "Inscription sur le site", on: true },
   { key: "intake-submitted", family: "clients", label: "Formulaire reçu", on: true },
   { key: "email-bounced", family: "clients", label: "Adresse e-mail rejetée", on: true },
+  { key: "affiliation", family: "clients", label: "Professionnel : retrait demandé ou compte à vérifier", on: true },
+  { key: "prospect-replied", family: "clients", label: "Prospection : un professionnel a répondu", on: true },
   { key: "dossier-complete", family: "clients", label: "Dossier complet : à vérifier", on: true, urgent: true },
   { key: "complement-submitted", family: "clients", label: "Réponse du client à contrôler", on: true },
   { key: "diagnostics", family: "clients", label: "Diagnostics à contrôler", on: true },
@@ -107,6 +109,9 @@ const SIMPLE_KINDS: Record<string, string> = {
   CLIENT_CREATED_FROM_LANDING_PAGE: "signup",
   INTAKE_SUBMITTED: "intake-submitted",
   EMAIL_BOUNCED: "email-bounced",
+  AFFILIATE_WITHDRAWAL_REQUESTED: "affiliation",
+  AFFILIATE_TO_REVIEW: "affiliation",
+  PROSPECT_REPLIED: "prospect-replied",
   DIAGNOSTICS_TO_REVIEW: "diagnostics",
   COMPLEMENT_REQUESTED_BY_NOTAIRE: "notary-requests",
   CONTACT_REQUEST: "contact-request",
@@ -539,6 +544,36 @@ export function describeNotification(input: NotificationInput): NotificationView
         icon: "form-alert",
         href,
         actionLabel: "Corriger l'adresse",
+      });
+    case "AFFILIATE_WITHDRAWAL_REQUESTED":
+      return view({
+        title: "Retrait demandé par un professionnel",
+        body: `${clean(meta.company) ?? "Un professionnel"} demande ${clean(meta.amount) ?? "un retrait"}. Vérifiez sa facture, puis faites le virement`,
+        level: "TODO",
+        family: "clients",
+        icon: "form-alert",
+        href: "/interface/affiliation?onglet=retraits",
+        actionLabel: "Traiter le retrait",
+      });
+    case "AFFILIATE_TO_REVIEW":
+      return view({
+        title: meta.commission ? "Commission à vérifier" : "Inscription Espace Pro à vérifier",
+        body: `${clean(meta.company) ?? "Un professionnel"} : ${clean(meta.reason) ?? "à regarder avant de payer"}`,
+        level: "TODO",
+        family: "clients",
+        icon: "form-alert",
+        href: "/interface/affiliation?onglet=verifier",
+        actionLabel: "Vérifier",
+      });
+    case "PROSPECT_REPLIED":
+      return view({
+        title: `${clean(meta.name) ?? "Un professionnel"} vous a répondu`,
+        body: clean(meta.excerpt) ?? "Ouvrez la conversation pour lire son message",
+        level: "TODO",
+        family: "clients",
+        icon: "form-alert",
+        href: `/interface/affiliation/prospection/reponses${input.targetId ? `?avec=${encodeURIComponent(input.targetId)}` : ""}`,
+        actionLabel: "Lire et répondre",
       });
     case "INTAKE_STARTED_NOT_SUBMITTED":
       return view({

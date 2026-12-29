@@ -9,6 +9,8 @@
 import { EmailDeliveryStatus, NotificationType, ProfilType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { emailEnvironmentTag } from "@/lib/email-test-marker";
+import type { ReceivedEvent } from "@/lib/prospection/inbound";
+import { handleProspectMailEvent } from "@/lib/prospection/server";
 import { notifyTeamSafely, resolveTeamNotificationsSafely } from "@/lib/notifications/notify";
 import { describeEmailStatus, type EmailStatusView } from "@/lib/utils/email-status-view";
 
@@ -54,9 +56,20 @@ function bounceReason(bounce: { type?: string; subType?: string } | undefined): 
 
 /** Enregistre un retour de Resend (déjà authentifié par sa signature). Sans effet sur les autres environnements. */
 export async function handleResendEvent(event: ResendWebhookEvent): Promise<ResendEventResult> {
+  if (event.type === "email.received") {
+    const { receiveReply } = await import("@/lib/prospection/inbound");
+    const result = await receiveReply(event as ReceivedEvent);
+    return { handled: false, reason: result.handled ? "réponse rangée dans la prospection" : result.reason ?? "réponse ignorée" };
+  }
   const env = eventEnvironment(event.data?.tags);
   const mine = emailEnvironmentTag();
   if (env ? env !== mine : mine !== "production") return { handled: false, reason: "autre environnement" };
+
+  // E-mails de prospection : suivis à part, jamais mélangés aux adresses des clients.
+  const permanent = event.type === "email.bounced" && event.data?.bounce?.type === "Permanent";
+  if (await handleProspectMailEvent(event.data?.email_id, event.type, permanent ? bounceReason(event.data?.bounce) : "")) {
+    return { handled: false, reason: "e-mail de prospection" };
+  }
 
   const recipients = (Array.isArray(event.data?.to) ? event.data?.to : [event.data?.to]).filter(
     (to): to is string => typeof to === "string" && to.includes("@"),

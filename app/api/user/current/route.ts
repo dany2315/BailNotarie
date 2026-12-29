@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth-helpers";
 import { prisma } from "@/lib/prisma";
 import { ProfilType } from "@prisma/client";
+import { hasProSignup } from "@/lib/affiliation/signup";
 
 /**
  * API route pour récupérer l'utilisateur actuel avec ses informations client
@@ -18,12 +19,16 @@ export async function GET() {
     // Récupérer le clientId et profilType si l'utilisateur est un UTILISATEUR
     let clientId: string | null = null;
     let profilType: ProfilType | null = null;
+    // Espace Pro : nom de la société, ou inscription commencée et pas finie
+    let pro: { company: string } | null = null;
+    let proPending = false;
     if (user.role === "UTILISATEUR") {
       try {
         const userWithClient = await prisma.user.findUnique({
           where: { id: user.id },
           select: { 
             clientId: true,
+            affiliate: { select: { company: true } },
             client: {
               select: {
                 profilType: true,
@@ -33,6 +38,8 @@ export async function GET() {
         });
         clientId = userWithClient?.clientId || null;
         profilType = userWithClient?.client?.profilType || null;
+        pro = userWithClient?.affiliate ?? null;
+        proPending = !pro && !clientId && (await hasProSignup(user.email));
       } catch (clientError) {
         console.error("Error getting client info:", clientError);
         // Continuer sans clientId/profilType plutôt que de faire échouer la requête
@@ -50,6 +57,8 @@ export async function GET() {
         image: user.image,
         clientId,
         profilType,
+        pro,
+        proPending,
       },
       isAuthenticated: true,
     });

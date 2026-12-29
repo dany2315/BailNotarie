@@ -54,10 +54,14 @@ export async function createUserForClient(clientId: string) {
   // Vérifier si un User existe déjà avec cet email
   const existingUser = await prisma.user.findUnique({
     where: { email: normalizedEmail },
+    include: { affiliate: { select: { id: true } } },
   });
 
   // Si un User existe déjà
   if (existingUser) {
+    // Une adresse ne sert qu'à un seul espace : un Espace Pro ne devient pas un compte client.
+    if (existingUser.affiliate) throw new Error(`L'adresse ${normalizedEmail} sert déjà pour un Espace Pro.`);
+
     // Si c'est déjà un UTILISATEUR avec le même clientId, retourner l'existant
     if (existingUser.role === Role.UTILISATEUR && existingUser.clientId === clientId) {
       return existingUser;

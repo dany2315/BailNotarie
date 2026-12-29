@@ -27,7 +27,7 @@ export function OwnerScrollArea({
   );
 
   return (
-    <main className={cn("min-h-0 flex-1 overflow-y-auto", !dockHidden && "pb-[76px] sm:pb-0", className)}>
+    <main className={cn("min-h-0 flex-1 overflow-y-auto", !dockHidden && "pb-[calc(env(safe-area-inset-bottom)+76px)] sm:pb-0", className)}>
       {children}
     </main>
   );

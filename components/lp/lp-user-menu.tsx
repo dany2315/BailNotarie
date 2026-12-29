@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Building2,
   ChevronDown,
@@ -38,6 +38,8 @@ interface CurrentUser {
   image: string | null;
   clientId: string | null;
   profilType: string | null;
+  /** Espace Pro de cette personne, s'il y en a un */
+  pro?: { company: string } | null;
 }
 
 interface ClientInfo {
@@ -49,6 +51,7 @@ interface ClientInfo {
 
 export interface ClientSession {
   status: "loading" | "guest" | "client";
+  isPro: boolean;
   displayName: string;
   email: string;
   initials: string;
@@ -58,6 +61,7 @@ export interface ClientSession {
 
 const EMPTY: ClientSession = {
   status: "loading",
+  isPro: false,
   displayName: "",
   email: "",
   initials: "",
@@ -108,6 +112,7 @@ function buildClientSession(user: CurrentUser, info: ClientInfo | null): ClientS
   const displayName = info?.name || user.name || "Mon espace";
   return {
     status: "client",
+    isPro: false,
     displayName,
     email: info?.email || user.email || "",
     initials: buildInitials(displayName),
@@ -136,6 +141,11 @@ async function loadClientSession() {
     if (current !== generation) return;
 
     const user = data?.isAuthenticated ? data.user : null;
+    if (user?.pro) {
+      const name = user.pro.company;
+      publish({ status: "client", isPro: true, displayName: name, email: user.email || "", initials: buildInitials(name), isCompany: true, profilLabel: "Espace Pro" });
+      return;
+    }
     const isClient = user?.role === "UTILISATEUR" && Boolean(user?.clientId);
 
     if (!user || !isClient) {
@@ -350,7 +360,7 @@ export function LpUserMenu({ session, className }: { session: ClientSession; cla
     return (
       <Link
         href="/client/login"
-        aria-label="Se connecter à mon espace client"
+        aria-label="Se connecter à mon espace"
         className={cn(
           "inline-flex h-11 shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-[13.5px] font-semibold text-slate-700 transition-colors hover:border-[#4373f5]/30 hover:text-[#3563e9] sm:h-10 xl:px-3.5",
           className,
@@ -428,13 +438,17 @@ export function useDossierCta(): { href: string; label: string; connected: boole
      serveur — et sans ce filtre, le second passage ferait re-rendre tous les
      boutons pour rien. React abandonne le rendu quand la valeur ne change pas. */
   const [connected, setConnected] = React.useState(sessionState.status === "client");
+  const [isPro, setIsPro] = React.useState(sessionState.isPro);
   useSessionSubscription(React.useCallback((session: ClientSession) => {
     setConnected(session.status === "client");
+    setIsPro(session.isPro);
   }, []));
+  // Sur les pages des partenaires, on ne propose pas d'ouvrir un dossier de propriétaire.
+  const onPro = usePathname()?.startsWith("/pro") ?? false;
 
   return {
-    href: connected ? "/client" : "/commencer",
-    label: connected ? "Mon espace client" : "Constituer mon dossier",
+    href: connected ? (isPro ? "/pro/espace" : "/client") : onPro ? "/pro/inscription" : "/commencer",
+    label: connected ? (isPro ? "Mon Espace Pro" : "Mon espace client") : onPro ? "Créer mon Espace Pro" : "Constituer mon dossier",
     connected,
   };
 }

@@ -1,0 +1,610 @@
+import { parisDay, siteUrl } from "@/lib/affiliation/format";
+
+/* Prospection de futurs professionnels : règles pures, partagées par l'écran et le serveur.
+   Les changements passent par ./store (navigateur) et ./server. */
+
+export const JOBS = ["Agence immobilière", "Gestionnaire", "Mandataire", "Courtier en prêt", "Courtier en assurance", "Marchand de biens", "Autre"] as const;
+export type Job = (typeof JOBS)[number];
+export type ProspectStatus = "a_contacter" | "contacte" | "interesse" | "inscrit" | "pas_interesse" | "stop";
+export const STATUSES: ProspectStatus[] = ["a_contacter", "contacte", "interesse", "inscrit", "pas_interesse", "stop"];
+export const STATUS_LABELS: Record<ProspectStatus, string> = {
+  a_contacter: "À contacter",
+  contacte: "Contacté",
+  interesse: "Intéressé",
+  inscrit: "Inscrit",
+  pas_interesse: "Pas intéressé",
+  stop: "Ne plus contacter",
+};
+
+export type EventKind = "import" | "email" | "whatsapp" | "appel" | "note" | "statut" | "reponse" | "ouvert" | "stop" | "inscrit" | "absence";
+export type Social = { name: "Instagram" | "Facebook" | "LinkedIn" | "YouTube"; url: string };
+/** Réponse reçue par e-mail. `from` : seulement si elle vient d'une autre adresse que celle de la fiche. */
+export type MailMeta = { subject?: string; from?: string; files?: Array<{ id: string; name: string; size: number }>; quoted?: boolean; unsure?: boolean; signature?: string; social?: Social[] };
+/** `more` : le message complet se lit à l'ouverture de la fiche. */
+export type ProspectEvent = { id: string; at: string; kind: EventKind; title: string; text?: string; more?: boolean; time?: string; mail?: MailMeta };
+/** Les colonnes du fichier, dans l'ordre du modèle. */
+export type Contact = {
+  societe: string;
+  metier: Job;
+  prenom: string;
+  nom: string;
+  email: string;
+  telephone: string;
+  site: string;
+  ville: string;
+  code_postal: string;
+  siret: string;
+  source: string;
+  source_url: string;
+  collecte_le: string;
+};
+export type Prospect = Contact & {
+  id: string;
+  status: ProspectStatus;
+  /** Relance décidée à la main. Les relances automatiques se lisent dans les envois. */
+  relance: string | null;
+  /** Il a répondu et attend une réponse de l'équipe. */
+  waiting?: boolean;
+  /** Il s'est désinscrit lui-même : l'équipe ne peut pas revenir dessus. */
+  optedOut?: boolean;
+  proId?: string;
+  history: ProspectEvent[];
+};
+
+export type Template = { id: string; kind: "email" | "whatsapp"; name: string; subject: string; body: string };
+export type SequenceStep = { templateId: string; delay: number };
+export type Recipient = {
+  id: string;
+  company: string;
+  sent: string[];
+  next: string | null;
+  state: "en_cours" | "fini" | "arrete";
+  reason?: string;
+  opened?: boolean;
+  replied?: boolean;
+  registered?: boolean;
+};
+export type Campaign = {
+  id: string;
+  name: string;
+  created: string;
+  /** Message 1, puis chaque relance, figés au moment de l'envoi. */
+  messages: Array<{ subject: string; body: string; delay: number }>;
+  recipients: Recipient[];
+  status: "en_cours" | "pause" | "arrete";
+};
+/** Campagne commencée, pas encore lancée. */
+export type CampaignDraft = {
+  id: string;
+  name: string;
+  /** null : personne n'a encore été choisi à la main. */
+  ids: string[] | null;
+  messages: Array<{ templateId: string; subject: string; body: string; delay: number }> | null;
+  step: number;
+  at: string;
+};
+export type Blocked = { id: string; societe: string; ville: string; email: string; telephone: string; siret: string; at: string };
+
+export type KnownPro = { id: string; company: string; email: string };
+export type ProspectionState = {
+  day: string;
+  /** E-mails par jour au maximum. null : pas encore choisi, rien ne part. */
+  limit: number | null;
+  sender: { name: string; role: string; email: string };
+  fallbacks: Record<string, string>;
+  /** Boîte qui reçoit une copie de chaque réponse. */
+  replyCopy: string;
+  prospects: Prospect[];
+  templates: Template[];
+  campaigns: Campaign[];
+  drafts: CampaignDraft[];
+  /** Survit à la suppression d'une fiche et aux imports. */
+  blocked: Blocked[];
+  /** Professionnels déjà inscrits : jamais à prospecter. */
+  pros: KnownPro[];
+  /** Hors production : les e-mails ne partent que vers l'équipe et les adresses d'essai. */
+  testSite?: boolean;
+};
+
+/* ---------- Dates ---------- */
+
+const toDate = (iso: string) => new Date(`${iso}T12:00:00Z`);
+export const addDays = (iso: string, n: number) => {
+  const d = toDate(iso);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+const holidays = new Map<string, Set<string>>();
+/** Les 11 jours fériés français d'une année, Pâques comprise. */
+function holidaysOf(year: string) {
+  let days = holidays.get(year);
+  if (!days) {
+    const y = Number(year), a = y % 19, b = Math.floor(y / 100), c = y % 100;
+    const h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30;
+    const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - (c % 4)) % 7;
+    const n = h + l - 7 * Math.floor((a + 11 * h + 22 * l) / 451) + 114;
+    const easter = `${year}-${String(Math.floor(n / 31)).padStart(2, "0")}-${String((n % 31) + 1).padStart(2, "0")}`;
+    days = new Set([...["01-01", "05-01", "05-08", "07-14", "08-15", "11-01", "11-11", "12-25"].map((d) => `${year}-${d}`), ...[1, 39, 50].map((d) => addDays(easter, d))]);
+    holidays.set(year, days);
+  }
+  return days;
+}
+export const isHoliday = (iso: string) => holidaysOf(iso.slice(0, 4)).has(iso);
+export const isOff = (iso: string) => [0, 6].includes(toDate(iso).getUTCDay()) || isHoliday(iso);
+/** Le jour même, ou le premier jour suivant qui n'est ni un week-end ni un jour férié. */
+export const workday = (iso: string) => {
+  let d = iso;
+  while (isOff(d)) d = addDays(d, 1);
+  return d;
+};
+export const daysBetween = (a: string, b: string) => Math.round((toDate(b).getTime() - toDate(a).getTime()) / 86400000);
+export const longDate = (iso: string) => {
+  const sameYear = iso.slice(0, 4) === parisDay().slice(0, 4);
+  return toDate(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "long", ...(sameYear ? {} : { year: "numeric" }), timeZone: "UTC" }).replace(/^1 /, "1er ");
+};
+export const weekDate = (iso: string) => toDate(iso).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).replace(/ 1 /, " 1er ");
+export const relativeDay = (iso: string, today: string) => {
+  const n = daysBetween(iso, today);
+  if (n === 0) return "aujourd'hui";
+  if (n === 1) return "hier";
+  if (n === -1) return "demain";
+  if (n > 1 && n < 31) return `il y a ${n} jours`;
+  if (n < -1 && n > -31) return `dans ${-n} jours`;
+  return `le ${longDate(iso)}`;
+};
+
+/* ---------- Coordonnées ---------- */
+
+export const fold = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+export const cleanEmail = (value: string) => {
+  const v = value.trim().replace(/^mailto:/i, "").toLowerCase();
+  return /^[^\s@;,<>]+@[^\s@;,<>]+\.[a-z]{2,}$/.test(v) ? v : "";
+};
+/** « +33 6 00 00 00 41 », « 600000041 » (zéro perdu par Excel) → « 06 00 00 00 41 ». */
+export const cleanPhone = (value: string) => {
+  let d = value.replace(/\(0\)/g, "").replace(/[^\d+]/g, "");
+  if (d.startsWith("+33")) d = d.slice(3);
+  else if (d.startsWith("0033")) d = d.slice(4);
+  else if (/^33\d{9}$/.test(d)) d = d.slice(2);
+  if (/^[1-9]\d{8}$/.test(d)) d = `0${d}`;
+  return /^0[1-9]\d{8}$/.test(d) ? d.replace(/(\d{2})(?=\d)/g, "$1 ") : "";
+};
+export const cleanSiret = (value: string) => {
+  const d = value.replace(/\D/g, "");
+  return d.length === 14 ? d : "";
+};
+export const isMobile = (phone: string) => /^0[67]/.test(phone.replace(/\s/g, ""));
+export const toJob = (value: string): Job => {
+  const v = fold(value);
+  const exact = JOBS.find((job) => fold(job) === v);
+  if (exact) return exact;
+  if (/assurance/.test(v)) return "Courtier en assurance";
+  if (/courtier|courtage|pret|credit/.test(v)) return "Courtier en prêt";
+  if (/marchand/.test(v)) return "Marchand de biens";
+  if (/mandataire|agent commercial/.test(v)) return "Mandataire";
+  if (/gestion|syndic|administrateur de biens|property management/.test(v)) return "Gestionnaire";
+  if (/agence|immobili|estate agent/.test(v)) return "Agence immobilière";
+  return "Autre";
+};
+export const contactName = (p: Pick<Contact, "prenom" | "nom">) => `${p.prenom} ${p.nom}`.trim();
+
+/* ---------- Variables des messages ---------- */
+
+export const VARIABLES = [
+  ["prenom", "Prénom"],
+  ["nom", "Nom"],
+  ["societe", "Société"],
+  ["metier", "Métier"],
+  ["ville", "Ville"],
+  ["lien_inscription", "Lien d'inscription"],
+  ["expediteur", "Votre nom"],
+] as const;
+export type VariableKey = (typeof VARIABLES)[number][0];
+export const FALLBACK_KEYS = ["prenom", "nom", "societe", "metier", "ville"] as const;
+export const DEFAULT_FALLBACKS: Record<string, string> = { prenom: "", nom: "", societe: "votre société", metier: "professionnel de l'immobilier", ville: "votre ville" };
+
+/** Un exemple quand aucun destinataire n'est choisi (écran des modèles). */
+export const SAMPLE: Prospect = {
+  id: "exemple", societe: "Agence Exemple", metier: "Agence immobilière", prenom: "Camille", nom: "Exemple", email: "camille@exemple.fr", telephone: "06 00 00 00 40",
+  site: "", ville: "Lyon", code_postal: "69003", siret: "", source: "Site de la société", source_url: "", collecte_le: "", status: "a_contacter", relance: null, history: [],
+};
+
+/** Ce qu'il faut pour écrire un message : la signature et les mots de secours. */
+export type Writer = Pick<ProspectionState, "sender" | "fallbacks">;
+const valueOf = (key: string, p: Prospect, s: Writer): string => {
+  if (key === "lien_inscription") return `${siteUrl()}/pro/inscription?de=${p.id}`;
+  if (key === "expediteur") return s.sender.name;
+  if (key === "metier") return p.metier === "Autre" ? "" : p.metier.toLowerCase();
+  return String(p[key as keyof Contact] ?? "").trim();
+};
+const VARIABLE = /( ?)\{\{\s*([a-z_]+)\s*\}\}/gi;
+/** Remplace les variables. Sans valeur ni secours, l'espace d'avant part aussi : « Bonjour, ». */
+export function fill(text: string, p: Prospect, s: Writer) {
+  return text.replace(VARIABLE, (whole, space: string, raw: string) => {
+    const key = raw.toLowerCase();
+    if (!VARIABLES.some(([k]) => k === key)) return whole;
+    const value = valueOf(key, p, s) || (s.fallbacks[key] ?? "").trim();
+    return value ? space + value : "";
+  });
+}
+export const usedVariables = (text: string) => Array.from(new Set(Array.from(text.matchAll(VARIABLE), (m) => m[2].toLowerCase())));
+/** Variables mal écrites, accolades oubliées comprises : elles partiraient telles quelles. */
+export const unknownVariables = (text: string) => {
+  const unknown = usedVariables(text).filter((k) => !VARIABLES.some(([v]) => v === k)).map((k) => `{{${k}}}`);
+  const rest = text.replace(VARIABLE, "");
+  return /\{\{|\}\}/.test(rest) ? [...unknown, "accolades {{ }} mal fermées"] : unknown;
+};
+export const missingFor = (text: string, p: Prospect, s: Writer) =>
+  usedVariables(text).filter((k) => (FALLBACK_KEYS as readonly string[]).includes(k) && !valueOf(k, p, s));
+
+/** D'où vient l'adresse, tel qu'écrit en bas de chaque e-mail. */
+export const originSentence = (p: Contact) => {
+  const source = p.source.trim();
+  if (/^site/i.test(source) || !source) return source ? "Nous avons trouvé votre adresse sur votre site." : "Nous avons trouvé votre adresse dans une source publique.";
+  if (/donn[ée]e? par|rencontr|salon/i.test(source)) return `Vous nous avez donné votre adresse (${source}).`;
+  return `Nous avons trouvé votre adresse dans une source publique : ${source}.`;
+};
+
+/* ---------- Modèles de départ ---------- */
+
+export const DEFAULT_TEMPLATES: Template[] = [
+  {
+    id: "premier", kind: "email", name: "Premier contact", subject: "Vos propriétaires et le bail notarié",
+    body: `Bonjour {{prenom}},
+
+Je vous écris car {{societe}} travaille avec des propriétaires qui louent leur bien.
+
+BailNotarie prépare leur bail notarié en ligne. En cas de loyer impayé, il permet d'agir sans attendre un jugement.
+
+Vous leur envoyez votre lien, nous nous occupons du reste. Vous gagnez 15 € par bail d'habitation signé, puis 20 € dès le 11e, et 25 € par bail commercial.
+
+{{lien_inscription}}
+
+L'inscription est gratuite. Une question ? Répondez à cet e-mail.`,
+  },
+  {
+    id: "relance1", kind: "email", name: "Relance 1", subject: "Vos propriétaires et le bail notarié",
+    body: `Bonjour {{prenom}},
+
+Je reviens vers vous au sujet du bail notarié pour vos propriétaires.
+
+En pratique, vous partagez un lien ou un QR code. Vous suivez chaque dossier dans votre espace, et vous retirez vos gains dès 30 €.
+
+{{lien_inscription}}
+
+Est-ce que cela peut intéresser {{societe}} ?`,
+  },
+  {
+    id: "relance2", kind: "email", name: "Relance 2", subject: "Dernier message au sujet du bail notarié",
+    body: `Bonjour {{prenom}},
+
+C'est mon dernier message à ce sujet.
+
+Si un propriétaire vous parle un jour de loyers impayés, vous pourrez lui proposer un bail notarié avec votre lien :
+
+{{lien_inscription}}
+
+Si ce n'est pas le bon moment, vous n'avez rien à faire.`,
+  },
+  {
+    id: "whatsapp", kind: "whatsapp", name: "Message WhatsApp", subject: "",
+    body: `Bonjour {{prenom}}, {{expediteur}} de BailNotarie. Nous préparons des baux notariés en ligne pour les propriétaires. Quand l'un des vôtres signe, {{societe}} touche 15 €. Je peux vous expliquer en deux minutes ? Si vous préférez ne plus recevoir de message, dites-le moi.`,
+  },
+];
+
+const CONTACT_KINDS: EventKind[] = ["email", "whatsapp", "appel"];
+/** Dernière chose faite ou reçue (l'import et les ouvertures ne comptent pas s'il y a mieux). */
+export const lastAction = (p: Prospect) => p.history.find((e) => e.kind !== "ouvert") ?? p.history[0];
+export const lastContact = (p: Prospect) => p.history.find((e) => CONTACT_KINDS.includes(e.kind));
+
+const same = (a: Pick<Contact, "email" | "telephone" | "siret" | "societe" | "ville">, b: Pick<Contact, "email" | "telephone" | "siret" | "societe" | "ville">): string | null => {
+  if (a.email && a.email === b.email) return "même e-mail";
+  if (a.siret && a.siret === b.siret) return "même SIRET";
+  if (a.telephone && a.telephone === b.telephone) return "même téléphone";
+  if (a.societe && a.ville && fold(a.societe) === fold(b.societe) && fold(a.ville) === fold(b.ville)) return "même société et même ville";
+  return null;
+};
+export const findSame = same;
+export const matchesBlocked = (p: Prospect, b: Blocked) => !!same(p, b);
+
+export const CALL_RESULTS = [
+  ["absent", "Pas de réponse", "Relance dans 2 jours"],
+  ["rappeler", "À rappeler", "Vous choisissez le jour"],
+  ["interesse", "Intéressé", "Relance dans 2 jours"],
+  ["refus", "Pas intéressé", "Aucune relance"],
+  ["numero", "Mauvais numéro", "Le numéro est retiré"],
+  ["stop", "Ne plus contacter", "Bloqué, même après un import"],
+] as const;
+export type CallResult = (typeof CALL_RESULTS)[number][0];
+/* ---------- Envois ---------- */
+
+/** L'envoi n'est ouvert qu'une fois les réglages remplis. */
+export const canSend = (s: Pick<ProspectionState, "sender" | "limit">) => !!s.sender.email && !!s.limit;
+export const knownPro = (c: Pick<Contact, "email" | "societe">, s: Pick<ProspectionState, "pros">) => s.pros.find((p) => (c.email && p.email === c.email) || fold(p.company) === fold(c.societe));
+/** Numéro français pour wa.me : « 06 00 00 00 41 » → « 33600000041 ». */
+export const whatsappUrl = (phone: string, text: string) => `https://wa.me/33${phone.replace(/\D/g, "").slice(1)}?text=${encodeURIComponent(text)}`;
+
+/** Prochaine relance automatique, si la personne est dans un envoi en cours. */
+export const autoNext = (id: string, s: ProspectionState) => {
+  for (const c of s.campaigns) {
+    if (c.status === "arrete") continue;
+    const r = c.recipients.find((x) => x.id === id && x.state === "en_cours");
+    if (r?.next) return { date: expectedDate(c.id, id, s) ?? (r.next < s.day ? s.day : r.next), campaign: c, step: r.sent.length };
+  }
+  return null;
+};
+export const RECENT_DAYS = 7;
+export const isBlocked = (p: Prospect, s: Pick<ProspectionState, "blocked">) => p.status === "stop" || s.blocked.some((b) => matchesBlocked(p, b));
+
+/** Pourquoi une personne ne recevra pas l'envoi. */
+export function splitRecipients(ps: Prospect[], s: ProspectionState) {
+  const ok: Prospect[] = [];
+  const out: Array<{ p: Prospect; reason: string }> = [];
+  const seen = new Set<string>();
+  for (const p of ps) {
+    const recent = lastContact(p);
+    let reason = "";
+    if (isBlocked(p, s)) reason = "Ne plus contacter";
+    else if (p.status === "inscrit" || knownPro(p, s)) reason = "Déjà professionnel affilié";
+    else if (!p.email) reason = "Sans e-mail";
+    else if (p.status === "pas_interesse") reason = "Pas intéressé";
+    else if (p.status === "interesse" || p.waiting) reason = "Déjà en discussion avec vous";
+    else if (autoNext(p.id, s)) reason = "Déjà dans une campagne en cours";
+    else if (recent && daysBetween(recent.at, s.day) < RECENT_DAYS) reason = `Contacté il y a moins de ${RECENT_DAYS} jours`;
+    else if (seen.has(p.email)) reason = "Doublon : même e-mail";
+    if (reason) out.push({ p, reason });
+    else { ok.push(p); seen.add(p.email); }
+  }
+  return { ok, out };
+}
+
+const parisHour = () => Number(new Date().toLocaleString("en-GB", { timeZone: "Europe/Paris", hour: "2-digit", hour12: false }));
+/** On n'écrit pas la nuit : de 8 h à 19 h, à l'heure de Paris. */
+export const sendingHours = () => parisHour() >= 8 && parisHour() < 19;
+/** Premier jour où un e-mail peut encore partir. */
+export const sendDay = (day: string) => workday(day === parisDay() && parisHour() >= 19 ? addDays(day, 1) : day);
+
+/** E-mails partis ce jour-là, écrits un par un compris. */
+const sentOn = (s: ProspectionState, day: string) => Math.max(sentByCampaigns(s.campaigns, day), s.prospects.reduce((n, p) => n + p.history.filter((e) => e.kind === "email" && e.at === day).length, 0));
+const sentByCampaigns = (campaigns: Campaign[], day: string) => campaigns.reduce((n, c) => n + c.recipients.reduce((m, r) => m + r.sent.filter((d) => d === day).length, 0), 0);
+const dueOn = (campaigns: Campaign[], day: string, late = false) => campaigns.reduce((n, c) => n + (c.status !== "en_cours" ? 0 : c.recipients.filter((r) => r.state === "en_cours" && r.next && (workday(r.next) === day || (late && r.next < day))).length), 0);
+type Planned = { key: string; step: number; delays: number[]; next: string };
+/** Rejoue les jours à venir dans le même ordre que le serveur : la date réelle du prochain e-mail de chacun. */
+function simulate(s: ProspectionState, extra: Planned[] = []) {
+  let queue: Planned[] = [...s.campaigns].reverse().filter((c) => c.status === "en_cours")
+    .flatMap((c) => c.recipients.filter((r) => r.state === "en_cours" && r.next).map((r) => ({ key: `${c.id}/${r.id}`, step: r.sent.length, delays: c.messages.map((m) => m.delay), next: r.next as string })))
+    .concat(extra);
+  const dates = new Map<string, string>();
+  const total = queue.length;
+  let day = sendDay(s.day);
+  for (let guard = 0; dates.size < total && guard < 2000; guard++) {
+    let room = Math.max(0, (s.limit ?? Infinity) - (day === s.day ? sentOn(s, day) : 0));
+    const sent = new Set(queue.filter((x) => x.next <= day).sort((x, y) => y.step - x.step).filter(() => room-- > 0));
+    queue = queue.flatMap((x) => {
+      if (!sent.has(x)) return [x];
+      if (!dates.has(x.key)) dates.set(x.key, day);
+      const delay = x.delays[x.step + 1];
+      return delay === undefined ? [] : [{ ...x, step: x.step + 1, next: workday(addDays(day, delay)) }];
+    });
+    day = workday(addDays(day, 1));
+  }
+  return dates;
+}
+const schedules = new WeakMap<ProspectionState, Map<string, string>>();
+/** Date prévue du prochain e-mail d'une personne, limite par jour comprise. */
+export function expectedDate(campaignId: string, id: string, s: ProspectionState) {
+  let dates = schedules.get(s);
+  if (!dates) schedules.set(s, (dates = simulate(s)));
+  return dates.get(`${campaignId}/${id}`) ?? null;
+}
+/** Combien de premiers e-mails partent chaque jour. Ce qui est déjà prévu passe avant, retards compris. */
+export function plan(count: number, s: ProspectionState, delays: number[] = [0]) {
+  const dates = simulate(s, Array.from({ length: count }, (_, i) => ({ key: `nouveau/${i}`, step: 0, delays, next: s.day })));
+  const days = new Map<string, number>();
+  for (let i = 0; i < count; i++) { const day = dates.get(`nouveau/${i}`); if (day) days.set(day, (days.get(day) ?? 0) + 1); }
+  return Array.from(days, ([day, n]) => ({ day, count: n })).sort((x, y) => x.day.localeCompare(y.day));
+}
+
+/** Un message se corrige tant qu'il n'est parti chez personne. */
+export const canEditMessage = (c: Campaign, i: number) => c.status !== "arrete" && c.recipients.some((r) => r.state === "en_cours") && !c.recipients.some((r) => r.sent.length > i);
+/** Prochains départs d'une campagne, jour par jour. */
+export function departures(c: Campaign, s: ProspectionState) {
+  const days = new Map<string, number[]>();
+  if (c.status === "en_cours") for (const r of c.recipients) {
+    if (r.state !== "en_cours" || !r.next) continue;
+    const day = expectedDate(c.id, r.id, s) ?? r.next;
+    const n = days.get(day) ?? c.messages.map(() => 0);
+    n[r.sent.length]++;
+    days.set(day, n);
+  }
+  return Array.from(days, ([day, steps]) => ({ day, steps, count: steps.reduce((a, b) => a + b, 0) })).sort((x, y) => x.day.localeCompare(y.day));
+}
+export const campaignStats = (c: Campaign) => ({
+  total: c.recipients.length,
+  reached: c.recipients.filter((r) => r.sent.length).length,
+  opened: c.recipients.filter((r) => r.opened).length,
+  replied: c.recipients.filter((r) => r.replied).length,
+  registered: c.recipients.filter((r) => r.registered).length,
+  mails: c.recipients.reduce((n, r) => n + r.sent.length, 0),
+  pending: c.recipients.filter((r) => r.state === "en_cours").length,
+});
+
+/* ---------- À faire aujourd'hui ---------- */
+
+export type Task = { p: Prospect; why: string; action: "email" | "whatsapp" | "appel" | "ouvrir" };
+export function todayTasks(s: ProspectionState) {
+  const replies: Task[] = [];
+  const followUps: Task[] = [];
+  for (const p of s.prospects) {
+    if (p.status === "stop") continue;
+    // Une réponse passe avant tout, même après un refus ou une inscription.
+    if (p.waiting) {
+      const reply = p.history.find((e) => e.kind === "reponse");
+      replies.push({ p, why: reply?.text || (reply?.mail?.files ? "Il a envoyé une pièce jointe." : "Il a répondu."), action: "ouvrir" });
+      continue;
+    }
+    if (p.status === "pas_interesse" || p.status === "inscrit" || !p.relance || p.relance > s.day) continue;
+    const last = lastContact(p);
+    const mails = p.history.filter((e) => e.kind === "email").length;
+    const via = last?.kind === "email" ? "E-mail envoyé" : last?.kind === "whatsapp" ? "WhatsApp envoyé" : last?.title ?? "";
+    const why = last ? `${via}${last.kind === "appel" ? "," : ""} ${relativeDay(last.at, s.day)}${last.kind === "appel" ? "" : ", sans réponse"}` : "Relance prévue, jamais contacté";
+    let action: Task["action"] = p.email ? "email" : p.telephone ? "appel" : "ouvrir";
+    if (p.telephone && (p.status === "interesse" || (last?.kind === "appel" && !/pas de réponse/.test(last.title)))) action = "appel";
+    else if (mails >= 2 && isMobile(p.telephone)) action = "whatsapp";
+    else if (mails >= 2 && p.telephone) action = "appel";
+    followUps.push({ p, why, action });
+  }
+  followUps.sort((a, b) => Number(b.p.status === "interesse") - Number(a.p.status === "interesse") || a.p.relance!.localeCompare(b.p.relance!));
+  const fresh = splitRecipients(s.prospects.filter((p) => p.status === "a_contacter"), s).ok;
+  const toCall = s.prospects.filter((p) => p.status === "a_contacter" && !p.email && p.telephone && !p.relance);
+  return { replies, followUps, fresh, toCall, autoToday: isOff(s.day) ? 0 : dueOn(s.campaigns, s.day, true), sentToday: sentOn(s, s.day) };
+}
+
+/* ---------- Import et export ---------- */
+
+export const FIELDS = [
+  ["societe", "Société"],
+  ["metier", "Métier"],
+  ["prenom", "Prénom"],
+  ["nom", "Nom"],
+  ["email", "E-mail"],
+  ["telephone", "Téléphone"],
+  ["site", "Site"],
+  ["ville", "Ville"],
+  ["code_postal", "Code postal"],
+  ["siret", "SIRET"],
+  ["source", "Source"],
+  ["source_url", "Adresse de la source"],
+  ["collecte_le", "Trouvé le"],
+  ["notes", "Notes"],
+] as const;
+export type Field = (typeof FIELDS)[number][0];
+
+/** Lit un CSV ou des lignes collées depuis un tableur : « ; », « , » ou tabulation, guillemets compris. */
+export function parseTable(input: string): string[][] {
+  const text = input.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  const first = (() => { let q = false; let out = ""; for (const c of text) { if (c === '"') q = !q; if (c === "\n" && !q) { if (out.trim()) break; out = ""; continue; } if (!q) out += c; } return out; })();
+  const count = (c: string) => first.split(c).length - 1;
+  const sep = count("\t") ? "\t" : count(";") >= count(",") ? ";" : ",";
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (c === '"') quoted = false;
+      else cell += c;
+    } else if (c === '"' && !cell.trim()) { quoted = true; cell = ""; }
+    else if (c === sep) { row.push(cell.trim()); cell = ""; }
+    else if (c === "\n") { row.push(cell.trim()); rows.push(row); row = []; cell = ""; }
+    else cell += c;
+  }
+  row.push(cell.trim());
+  rows.push(row);
+  return rows.filter((r) => r.some(Boolean));
+}
+
+/** Les fichiers enregistrés par Excel en France ne sont pas toujours en UTF-8. */
+export function decode(buffer: ArrayBuffer) {
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(buffer); } catch { return new TextDecoder("windows-1252").decode(buffer); }
+}
+
+const ALIASES: Record<Field, string[]> = {
+  societe: ["societe", "entreprise", "raison sociale", "nom societe", "nom de la societe", "nom entreprise", "enseigne", "agence", "company", "nom commercial"],
+  metier: ["metier", "activite", "categorie", "profession", "type"],
+  prenom: ["prenom", "first name"],
+  nom: ["nom", "nom de famille", "last name", "nom contact"],
+  email: ["email", "e mail", "mail", "courriel", "adresse email", "adresse e mail", "adresse mail"],
+  telephone: ["telephone", "tel", "portable", "mobile", "numero", "phone", "numero de telephone"],
+  site: ["site", "site web", "site internet", "website", "url"],
+  ville: ["ville", "commune", "city"],
+  code_postal: ["code postal", "cp", "postal code"],
+  siret: ["siret", "n siret", "numero siret"],
+  source: ["source", "origine", "provenance"],
+  source_url: ["source url", "url source", "lien source", "adresse de la source"],
+  collecte_le: ["collecte le", "date de collecte", "trouve le", "date"],
+  notes: ["notes", "note", "commentaire", "commentaires", "remarque", "remarques"],
+};
+const byName = (header: string): Field | "" => (Object.keys(ALIASES) as Field[]).find((f) => ALIASES[f].includes(fold(header))) ?? "";
+export const looksLikeHeader = (row: string[]) => row.filter((c) => byName(c)).length >= Math.min(2, row.length);
+const byContent = (values: string[]): Field | "" => {
+  const filled = values.filter(Boolean);
+  const most = (test: (v: string) => boolean) => filled.length > 0 && filled.filter(test).length > filled.length / 2;
+  if (most((v) => !!cleanEmail(v))) return "email";
+  if (most((v) => !!cleanSiret(v) && v.replace(/[\d\s]/g, "") === "")) return "siret";
+  if (most((v) => !!cleanPhone(v))) return "telephone";
+  if (most((v) => /^\d{5}$/.test(v))) return "code_postal";
+  if (most((v) => /^(https?:\/\/|www\.)\S+$/i.test(v))) return "site";
+  if (most((v) => toJob(v) !== "Autre" && JOBS.some((j) => fold(j) === fold(v)))) return "metier";
+  return "";
+};
+/** « M », « Mme » : une civilité, jamais un nom de société. */
+const isTitle = (v: string) => /^(m|mr|mme|mlle|monsieur|madame|mademoiselle)\.?$/i.test(v.trim());
+/** Devine à quoi sert chaque colonne, par son titre puis par son contenu. */
+export function guessMapping(rows: string[][], header: boolean): Array<Field | ""> {
+  const width = Math.max(...rows.map((r) => r.length));
+  const body = header ? rows.slice(1) : rows;
+  const used = new Set<string>();
+  const take = (f: Field | "") => (f && !used.has(f) ? (used.add(f), f) : "");
+  const named = Array.from({ length: width }, (_, i) => take(header ? byName(rows[0][i] ?? "") : ""));
+  const mapping = named.map((f, i) => f || take(byContent(body.slice(0, 50).map((r) => r[i] ?? ""))));
+  // Sans titre, la première colonne de texte restante est presque toujours la société.
+  if (!used.has("societe")) {
+    const i = mapping.findIndex((f, k) => !f && body.some((r) => /[a-z]/i.test(r[k] ?? "") && !isTitle(r[k] ?? "")));
+    if (i >= 0) mapping[i] = "societe";
+  }
+  return mapping;
+}
+
+const keysOf = (c: Pick<Contact, "email" | "telephone" | "siret" | "societe" | "ville">): Array<[key: string, why: string]> => [
+  ...(c.email ? [[`e:${c.email}`, "même e-mail"] as [string, string]] : []),
+  ...(c.siret ? [[`s:${c.siret}`, "même SIRET"] as [string, string]] : []),
+  ...(c.telephone ? [[`t:${c.telephone}`, "même téléphone"] as [string, string]] : []),
+  ...(c.societe && c.ville ? [[`v:${fold(c.societe)}|${fold(c.ville)}`, "même société et même ville"] as [string, string]] : []),
+];
+
+export type ImportLine = { line: number; contact: Contact; notes: string; kind: "nouveau" | "doublon" | "bloque" | "incomplet"; why: string; existing?: string };
+export function classify(rows: string[][], header: boolean, mapping: Array<Field | "">, defaultSource: string, s: ProspectionState): ImportLine[] {
+  const body = header ? rows.slice(1) : rows;
+  // Une table par clé : un fichier de plusieurs milliers de lignes reste immédiat.
+  const known = new Map<string, string>();
+  for (const p of s.prospects) for (const [k] of keysOf(p)) if (!known.has(k)) known.set(k, p.id);
+  const stopped = new Set([...s.blocked, ...s.prospects.filter((p) => p.status === "stop")].flatMap((b) => keysOf(b).map(([k]) => k)));
+  const kept = new Set<string>();
+  return body.map((row, i) => {
+    const raw = (f: Field) => { const k = mapping.indexOf(f); return k < 0 ? "" : (row[k] ?? "").trim(); };
+    const contact: Contact = {
+      societe: isTitle(raw("societe")) ? "" : raw("societe"), metier: raw("metier") ? toJob(raw("metier")) : "Autre", prenom: raw("prenom"), nom: raw("nom"), email: cleanEmail(raw("email")), telephone: cleanPhone(raw("telephone")),
+      site: raw("site"), ville: raw("ville"), code_postal: raw("code_postal").replace(/^(\d{4})$/, "0$1"), siret: cleanSiret(raw("siret")), source: raw("source") || defaultSource, source_url: raw("source_url"), collecte_le: raw("collecte_le"),
+    };
+    const base = { line: i + (header ? 2 : 1), contact, notes: raw("notes") };
+    const broken = [raw("email") && !contact.email && "e-mail illisible", raw("telephone") && !contact.telephone && "téléphone illisible", raw("siret") && !contact.siret && "SIRET illisible"].filter(Boolean).join(", ");
+    // Le blocage passe avant tout le reste : il ne doit jamais dépendre d'une ligne complète.
+    const keys = keysOf(contact);
+    if (keys.some(([k]) => stopped.has(k))) return { ...base, kind: "bloque", why: "Ne plus contacter" };
+    if (!contact.societe) return { ...base, kind: "incomplet", why: "Société manquante" };
+    if (!contact.email && !contact.telephone) return { ...base, kind: "incomplet", why: broken ? `Aucun moyen de le joindre : ${broken}` : "Ni e-mail ni téléphone" };
+    if (knownPro(contact, s)) return { ...base, kind: "doublon", why: "Déjà professionnel affilié" };
+    const old = keys.find(([k]) => known.has(k));
+    if (old) return { ...base, kind: "doublon", why: `Déjà dans la liste : ${old[1]}`, existing: known.get(old[0]) };
+    const twice = keys.find(([k]) => kept.has(k));
+    if (twice) return { ...base, kind: "doublon", why: `Deux fois dans le fichier : ${twice[1]}` };
+    keys.forEach(([k]) => kept.add(k));
+    return { ...base, kind: "nouveau", why: broken ? `Ignoré : ${broken}` : "" };
+  });
+}
+
+const csvCell = (value: string) => {
+  // Une cellule qui commence par = + - @ serait exécutée comme une formule par le tableur.
+  const safe = /^[=+\-@\t]/.test(value) ? `'${value}` : value;
+  return /[;"\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+};
+const HEADERS = FIELDS.map(([k]) => k as string);
+export const toCsv = (ps: Prospect[], s: ProspectionState) =>
+  "\uFEFF" + [
+    [...HEADERS, "statut", "prochaine_relance"].join(";"),
+    ...ps.map((p) => [...FIELDS.map(([k]) => (k === "notes" ? p.history.filter((e) => e.kind === "note").map((e) => e.text).join("\n") : p[k])), STATUS_LABELS[p.status], autoNext(p.id, s)?.date ?? p.relance ?? ""].map((v) => csvCell(String(v ?? ""))).join(";")),
+  ].join("\r\n");
+export const MODEL_CSV = "\uFEFF" + [HEADERS.join(";"), "Agence Exemple;Agence immobilière;Camille;Exemple;camille@exemple.fr;06 00 00 00 40;https://exemple.fr;Lyon;69003;;Site de la société;https://exemple.fr/contact;2026-12-28;Gère une centaine de lots"].join("\r\n");

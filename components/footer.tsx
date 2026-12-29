@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { ArrowUpRight, Mail, Phone } from "lucide-react";
 import { openConsentBanner } from "@/components/consent/analytics-consent";
 
@@ -51,7 +52,7 @@ const COLUMNS: Array<{ title: string; links: Array<{ label: string; href: string
       { label: "Constituer mon dossier", href: "/commencer" },
       { label: "Questions fréquentes", href: "/#faq" },
       { label: "Nous contacter", href: "/#contact" },
-      { label: "Espace client", href: "/client/login" },
+      { label: "Se connecter", href: "/client/login" },
       { label: "Espace notaire", href: "/notaire/login" },
     ],
   },
@@ -62,6 +63,7 @@ const COLUMNS: Array<{ title: string; links: Array<{ label: string; href: string
       { label: "Confidentialité", href: "/politique-confidentialite" },
       { label: "CGU", href: "/cgu" },
       { label: "CGV", href: "/cgv" },
+      { label: "Conditions Espace Pro", href: "/pro/conditions" },
     ],
   },
 ];
@@ -71,6 +73,8 @@ const linkClass = "inline-flex min-h-9 items-center text-[14px] text-white/80 tr
 export function Footer() {
   const socials = SOCIALS.filter((social) => social.href);
   const year = new Date().getFullYear();
+  // Rien sur l'Espace Pro hors de ses propres pages.
+  const onPro = usePathname()?.startsWith("/pro") ?? false;
 
   return (
     <footer className="relative isolate overflow-hidden bg-[#2b4fc9] text-white">
@@ -145,7 +149,7 @@ export function Footer() {
               <div key={column.title} className={column.title === "Informations" ? "col-span-2 sm:col-span-1" : undefined}>
                 <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/55">{column.title}</p>
                 <ul className={column.title === "Informations" ? "mt-4 grid grid-cols-2 gap-x-6 sm:flex sm:flex-col" : "mt-4 flex flex-col"}>
-                  {column.links.map((link) => (
+                  {column.links.filter((link) => onPro || !link.href.startsWith("/pro")).map((link) => (
                     <li key={link.href}>
                       <Link href={link.href} className={linkClass}>
                         {link.label}
