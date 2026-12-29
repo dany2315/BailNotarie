@@ -701,7 +701,7 @@ export function callStep(id: string, s: Pick<ProspectionState, "campaigns">) {
 export const lastNote = (p: Prospect) => p.history.find((e) => !!e.text && (e.kind === "note" || e.kind === "appel" || (e.kind === "statut" && /à rappeler/i.test(e.title))));
 
 /** Un partenaire inscrit qui n'a encore recommandé personne revient dans la liste après ce délai. */
-export const FIRST_OWNER_DAYS = 5;
+export const FIRST_OWNER_DAYS = 30;
 /** Un « pas intéressé » peut être rappelé après ce délai. */
 export const RETRY_DAYS = 182;
 const partners = memo((pros: ProspectionState["pros"]) => new Map(pros.map((x) => [x.id, x])));
@@ -821,7 +821,7 @@ export function situation(p: Prospect, s: ProspectionState): Situation {
     if (p.relance && p.relance > s.day) return make(`Le rappeler ${meetingDate(p.relance, p.heure, s.day)}`, pro?.owners ? `${plural(pro.owners, "propriétaire envoyé", "propriétaires envoyés")}` : "Aucun propriétaire envoyé pour l'instant", ["appeler", "deplacer", "note"], false);
     if (pro?.off) return make("Rien à faire", "Son compte partenaire est suspendu ou refusé", ["note"]);
     return pro?.owners ? make("Rien à faire pour l'instant", `${plural(pro.owners, "propriétaire envoyé", "propriétaires envoyés")}`, ["appeler", "ecrire", "note"], false)
-      : make("Attendre son premier propriétaire", "Il reviendra dans Aujourd'hui s'il n'envoie personne", ["appeler", "lien", "note"], false);
+      : make("Attendre son premier propriétaire", "Il reviendra dans Aujourd'hui 1 mois après son inscription, s'il n'envoie personne", ["appeler", "lien", "note"], false);
   }
   if (p.status === "pas_interesse") return task ? make("Réessayer", why, ["appeler", "ecrire", "note"]) : make("Rien à faire", p.relance ? `À réessayer le ${longDate(p.relance)}` : "Plus rien ne part pour cette personne", ["reprendre", "note"], false);
   if (p.status === "a_rappeler" && p.relance) return task ? make("L'appeler", why, ["appeler", "deplacer", "note"]) : make(`Le rappeler ${meetingDate(p.relance, p.heure, s.day)}`, p.heure ? "Une alerte vous prévient 10 minutes avant" : "", ["appeler", "deplacer", "note"], false);
