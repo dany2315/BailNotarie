@@ -332,9 +332,10 @@ export async function sendEmailWithRateLimit<T>(
  * Fonction helper pour envoyer un email avec rate limiting et retry automatique
  * Gère automatiquement les erreurs 429 de Resend
  * Hors production, l'email est marqué comme envoi de test ([TEST] + bandeau)
+ * `client` : un autre compte ou une autre clé que la clé habituelle (prospection, dont le domaine est à part)
  */
-export async function resendSendEmail(options: Parameters<typeof resend.emails.send>[0]) {
+export async function resendSendEmail(options: Parameters<typeof resend.emails.send>[0], client: typeof resend = resend) {
   const preparedOptions = withEnvironmentTag(await markEmailIfNotProduction(options));
-  return sendEmailWithRateLimit(() => resend.emails.send(preparedOptions));
+  return sendEmailWithRateLimit(() => client.emails.send(preparedOptions));
 }
 

@@ -8,7 +8,7 @@ import { resend } from "@/lib/resend";
 import type { Patch } from "@/lib/prospection/patch";
 import { addDays, cleanEmail, fill, isBlocked, JOBS, SAMPLE, STATUSES, unknownVariables, workday } from "@/lib/prospection/rules";
 import type { StoredMeta } from "@/lib/prospection/inbound";
-import { receptionState, replyDomain, type ReceptionState } from "@/lib/prospection/reception";
+import { inboundClient, receptionState, replyDomain, type ReceptionState } from "@/lib/prospection/reception";
 import { resolveTeamNotificationsSafely } from "@/lib/notifications/notify";
 import { deliverProspectMail, requestSending, sentToday } from "@/lib/prospection/send";
 import { applyPatch, loadBlocked, optOut, PatchError, prospectionSettings, settingsState, stopFollowUps, toProspect } from "@/lib/prospection/server";
@@ -128,7 +128,7 @@ export async function checkSenderDomain(email: string): Promise<{ ready: boolean
   const domain = cleanEmail(email).split("@")[1];
   if (!domain) return { ready: false };
   try {
-    const { data, error } = await resend.domains.list();
+    const { data, error } = await (inboundClient() ?? resend).domains.list();
     if (error || !data) return { ready: null };
     return { ready: data.data.some((d) => d.name.toLowerCase() === domain && d.status === "verified") };
   } catch {

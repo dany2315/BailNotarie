@@ -1,5 +1,5 @@
-// Module serveur interne : réception des réponses par Resend. Lire un message reçu demande une clé « accès complet »,
-// gardée à part de celle qui envoie (RESEND_INBOUND_API_KEY).
+// Module serveur interne : réception des réponses par Resend. Lire un message reçu demande une clé « accès complet »
+// (RESEND_INBOUND_API_KEY). Elle sert aussi à envoyer la prospection : la clé habituelle est limitée à bailnotarie.fr.
 import { Resend } from "resend";
 import { siteUrl } from "@/lib/affiliation/format";
 import { fold } from "./rules";

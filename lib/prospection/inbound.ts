@@ -95,7 +95,7 @@ export async function receiveReply(event: ReceivedEvent): Promise<{ handled: boo
         subject: `${name} vous a répondu`,
         react: ReplyCopyEmail({ name, company: p.societe, text: shown, files: files.map((f) => f.name), href: `${siteUrl()}/interface/affiliation/prospection/reponses?avec=${encodeURIComponent(p.id)}` }),
         tags: [{ name: "type", value: "copie-reponse" }],
-      });
+      }, inboundClient() ?? undefined);
     } catch (error) {
       // La réponse est déjà rangée : une copie manquée ne la fait pas revenir.
       console.error("[prospection] copie non envoyée", error);

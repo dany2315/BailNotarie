@@ -6,7 +6,7 @@ import { inngest } from "@/lib/inngest/client";
 import { isProductionEmailEnvironment } from "@/lib/email-test-marker";
 import { resendSendEmail } from "@/lib/resend-rate-limited";
 import { ProspectEmail } from "./email";
-import { receptionState, replyAddress } from "./reception";
+import { inboundClient, receptionState, replyAddress } from "./reception";
 import { addDays, canSend, fill, isOff, knownPro, matchesBlocked, originSentence, sendingHours, workday, type Campaign, type Prospect } from "./rules";
 import { loadBlocked, prospectionSettings, settingsState, stopFollowUps, toProspect } from "./server";
 
@@ -42,7 +42,8 @@ export async function deliverProspectMail(p: Prospect, mail: { subject: string; 
       ...(options.thread ? { "In-Reply-To": options.thread.id, References: options.thread.refs } : {}),
     },
     tags: [{ name: "type", value: "prospection" }],
-  });
+    // La clé habituelle du site est limitée à bailnotarie.fr : le domaine de prospection part avec l'autre.
+  }, inboundClient() ?? undefined);
   if (result.data?.id) return { ok: true, id: result.data.id };
   const { message = "", name = "" } = result.error ?? {};
   if (/domain|from|api.?key|quota|testing emails/i.test(`${name} ${message}`)) {
