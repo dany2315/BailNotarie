@@ -16,9 +16,11 @@ export const STATUS_LABELS: Record<ProspectStatus, string> = {
   stop: "Ne plus contacter",
 };
 
-export type EventKind = "import" | "email" | "whatsapp" | "appel" | "note" | "statut" | "reponse" | "ouvert" | "stop" | "inscrit";
+export type EventKind = "import" | "email" | "whatsapp" | "appel" | "note" | "statut" | "reponse" | "ouvert" | "stop" | "inscrit" | "absence";
+/** Réponse reçue par e-mail. `from` : seulement si elle vient d'une autre adresse que celle de la fiche. */
+export type MailMeta = { subject?: string; from?: string; files?: Array<{ id: string; name: string; size: number }>; quoted?: boolean; unsure?: boolean };
 /** `more` : le message complet se lit à l'ouverture de la fiche. */
-export type ProspectEvent = { id: string; at: string; kind: EventKind; title: string; text?: string; more?: boolean };
+export type ProspectEvent = { id: string; at: string; kind: EventKind; title: string; text?: string; more?: boolean; time?: string; mail?: MailMeta };
 /** Les colonnes du fichier, dans l'ordre du modèle. */
 export type Contact = {
   societe: string;
@@ -89,6 +91,8 @@ export type ProspectionState = {
   limit: number | null;
   sender: { name: string; role: string; email: string };
   fallbacks: Record<string, string>;
+  /** Boîte qui reçoit une copie de chaque réponse. */
+  replyCopy: string;
   prospects: Prospect[];
   templates: Template[];
   campaigns: Campaign[];
@@ -431,13 +435,14 @@ export function todayTasks(s: ProspectionState) {
   const replies: Task[] = [];
   const followUps: Task[] = [];
   for (const p of s.prospects) {
-    if (p.status === "stop" || p.status === "pas_interesse" || p.status === "inscrit") continue;
+    if (p.status === "stop") continue;
+    // Une réponse passe avant tout, même après un refus ou une inscription.
     if (p.waiting) {
       const reply = p.history.find((e) => e.kind === "reponse");
-      replies.push({ p, why: reply?.text ?? "Il a répondu.", action: "ouvrir" });
+      replies.push({ p, why: reply?.text || (reply?.mail?.files ? "Il a envoyé une pièce jointe." : "Il a répondu."), action: "ouvrir" });
       continue;
     }
-    if (!p.relance || p.relance > s.day) continue;
+    if (p.status === "pas_interesse" || p.status === "inscrit" || !p.relance || p.relance > s.day) continue;
     const last = lastContact(p);
     const mails = p.history.filter((e) => e.kind === "email").length;
     const via = last?.kind === "email" ? "E-mail envoyé" : last?.kind === "whatsapp" ? "WhatsApp envoyé" : last?.title ?? "";

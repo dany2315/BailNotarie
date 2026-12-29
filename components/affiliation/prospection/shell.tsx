@@ -6,17 +6,24 @@ import { usePathname } from "next/navigation";
 import { useSidebar } from "@/components/ui/sidebar";
 import { Button } from "@/components/ui/button";
 import { loadProspection, todayTasks, useProspection, useProspectionStatus } from "@/lib/prospection/store";
+import { TEAM_NOTIFICATION_EVENT } from "@/components/notifications/team-live";
 import { cn } from "@/lib/utils";
 import { TOUCH } from "./sheet";
 import { HOME, Pill, TRACK, usePill } from "./ui";
 
-const PAGES = [["", "Aujourd'hui"], ["/contacts", "Contacts"], ["/campagnes", "Campagnes"], ["/modeles", "Modèles"], ["/reglages", "Réglages"]] as const;
+const PAGES = [["", "Aujourd'hui"], ["/reponses", "Réponses"], ["/contacts", "Contacts"], ["/campagnes", "Campagnes"], ["/modeles", "Modèles"], ["/reglages", "Réglages"]] as const;
 
 /** Reste en place d'une page à l'autre : l'onglet touché s'allume tout de suite. */
 export function ProspectionShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() ?? "";
   const main = PAGES.some(([path]) => pathname === `${HOME}${path}`);
   const status = useProspectionStatus();
+  // Une réponse arrive : la liste se met à jour sans recharger la page.
+  React.useEffect(() => {
+    const onLive = (e: Event) => { const key = (e as CustomEvent<{ eventKey?: string }>).detail?.eventKey; if (key?.startsWith("PROSPECT_REPLIED:")) void loadProspection(); };
+    window.addEventListener(TEAM_NOTIFICATION_EVENT, onLive);
+    return () => window.removeEventListener(TEAM_NOTIFICATION_EVENT, onLive);
+  }, []);
   return (
     <div data-prospection className={cn("space-y-5", TOUCH)}>
       {main && <Pages pathname={pathname} />}
@@ -37,7 +44,7 @@ function Pages({ pathname }: { pathname: string }) {
   const current = asked ?? pathname;
   const { ref, box } = usePill<HTMLElement>(current);
   const { replies, followUps } = todayTasks(s);
-  const todo = replies.length + followUps.length;
+  const badges: Record<string, number> = { "": followUps.length, "/reponses": replies.length };
   return (
     // Sur ordinateur, ces pages sont dans le menu de gauche.
     <nav ref={ref} aria-label="Pages de la prospection" className={cn(TRACK, "flex justify-between overflow-x-auto [scrollbar-width:none]", state === "expanded" && !isMobile && "md:hidden", "md:w-fit")}>
@@ -47,7 +54,7 @@ function Pages({ pathname }: { pathname: string }) {
         const active = href === current;
         return (
           <Link key={path} href={href} data-active={active} aria-current={href === pathname ? "page" : undefined} onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) setAsked(href); }} className={cn("relative flex min-h-11 flex-auto items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1.5 text-[13px] font-semibold transition-colors md:min-h-10 md:px-3 md:text-sm", active ? "text-foreground" : "text-slate-600 hover:text-foreground dark:text-muted-foreground")}>
-            {label}{path === "" && !!todo && <span className="rounded-full bg-amber-200 px-1.5 text-xs font-medium tabular-nums text-amber-950">{todo}</span>}
+            {label}{!!badges[path] && <span className="rounded-full bg-amber-200 px-1.5 text-xs font-medium tabular-nums text-amber-950">{badges[path]}</span>}
           </Link>
         );
       })}

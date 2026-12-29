@@ -3,13 +3,13 @@ import type { Blocked, Campaign, CampaignDraft, Contact, Prospect, ProspectEvent
 /* Ce qui a changé entre deux états : le navigateur l'envoie au serveur, qui n'écrit que ces lignes. */
 
 export type ProspectFields = Contact & { status: ProspectStatus; relance: string | null; waiting: boolean };
-export type EventRow = Omit<ProspectEvent, "more"> & { prospectId: string };
+export type EventRow = Omit<ProspectEvent, "more" | "time" | "mail"> & { prospectId: string };
 /** Seulement ce qui a changé : une ouverture arrivée entre-temps n'est jamais effacée. */
 export type RecipientFields = Pick<Recipient, "state" | "next"> & { reason: string | null; opened: boolean; replied: boolean; registered: boolean };
 export type RecipientChange = { campaignId: string; id: string; fields: Partial<RecipientFields> };
 export type CampaignCreate = Pick<Campaign, "id" | "name" | "created" | "messages"> & { ids: string[] };
 export type Patch = {
-  settings?: { sender?: ProspectionState["sender"]; limit?: number | null; fallbacks?: Record<string, string> };
+  settings?: { sender?: ProspectionState["sender"]; limit?: number | null; fallbacks?: Record<string, string>; replyCopy?: string };
   templates?: Template[];
   templatesRemoved?: string[];
   drafts?: CampaignDraft[];
@@ -60,6 +60,7 @@ export function patchesBetween(a: ProspectionState, b: ProspectionState): Patch[
     ...(differs(a.sender, b.sender) ? { sender: b.sender } : {}),
     ...(a.limit !== b.limit ? { limit: b.limit } : {}),
     ...(differs(a.fallbacks, b.fallbacks) ? { fallbacks: b.fallbacks } : {}),
+    ...(a.replyCopy !== b.replyCopy ? { replyCopy: b.replyCopy } : {}),
   };
   const templates = byId(a.templates, b.templates);
   const drafts = byId(a.drafts, b.drafts);

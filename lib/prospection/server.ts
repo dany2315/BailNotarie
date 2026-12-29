@@ -3,8 +3,9 @@ import { Prisma, type Affiliate, type Prospect as ProspectRow, type ProspectionS
 import { prisma } from "@/lib/prisma";
 import { parisDay } from "@/lib/affiliation/format";
 import { isProductionEmailEnvironment } from "@/lib/email-test-marker";
+import { resolveTeamNotificationsSafely } from "@/lib/notifications/notify";
 import type { Patch } from "./patch";
-import { canSend, DEFAULT_FALLBACKS, DEFAULT_TEMPLATES, matchesBlocked, sendDay, type Blocked, type Campaign, type CampaignDraft, type Prospect, type ProspectEvent, type ProspectionState, type Recipient, type Template } from "./rules";
+import { canSend, DEFAULT_FALLBACKS, DEFAULT_TEMPLATES, matchesBlocked, sendDay, type Blocked, type Campaign, type CampaignDraft, type MailMeta, type Prospect, type ProspectEvent, type ProspectionState, type Recipient, type Template } from "./rules";
 
 export type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -20,8 +21,9 @@ export async function prospectionSettings(db: Db = prisma): Promise<ProspectionS
   await db.prospectTemplate.createMany({ data: DEFAULT_TEMPLATES.map((t, i) => ({ ...t, createdAt: new Date(at + i) })), skipDuplicates: true });
   return db.prospectionSettings.findUniqueOrThrow({ where: { id: SETTINGS_ID } });
 }
-export const settingsState = (s: ProspectionSettings): Pick<ProspectionState, "limit" | "sender" | "fallbacks"> => ({
+export const settingsState = (s: ProspectionSettings): Pick<ProspectionState, "limit" | "sender" | "fallbacks" | "replyCopy"> => ({
   limit: s.dailyLimit,
+  replyCopy: s.replyCopy,
   sender: { name: s.senderName, role: s.senderRole, email: s.senderEmail },
   fallbacks: { ...DEFAULT_FALLBACKS, ...((s.fallbacks as Record<string, string> | null) ?? {}) },
 });
@@ -39,13 +41,20 @@ export const loadBlocked = async (db: Db = prisma) => (await db.prospectBlocked.
 /** Les messages plus longs se lisent à l'ouverture de la fiche. */
 const SHORT = 200;
 const ALWAYS = new Set(["reponse", "note"]);
+/** Ce qui se lit comme une conversation porte son heure. */
+const TALK = new Set(["email", "whatsapp", "reponse", "absence"]);
+function mailOf(meta: Prisma.JsonValue): Pick<ProspectEvent, "mail"> {
+  if (!meta || typeof meta !== "object") return {};
+  const { subject, from, files, quoted, unsure } = meta as MailMeta;
+  return { mail: { subject, from, files, quoted, unsure } };
+}
 
 /** Tout l'état, sans les longs messages. Les cases vides ne sont pas envoyées : la liste reste légère. */
 export async function loadProspectionState() {
   const settings = await prospectionSettings();
   const [prospects, events, templates, campaigns, recipients, drafts, blocked, pros] = await Promise.all([
     prisma.prospect.findMany({ orderBy: [{ createdAt: "desc" }, { id: "asc" }] }),
-    prisma.prospectEvent.findMany({ orderBy: { createdAt: "desc" }, select: { id: true, prospectId: true, day: true, kind: true, title: true, text: true } }),
+    prisma.prospectEvent.findMany({ orderBy: { createdAt: "desc" }, select: { id: true, prospectId: true, day: true, kind: true, title: true, text: true, createdAt: true, meta: true } }),
     prisma.prospectTemplate.findMany({ orderBy: { createdAt: "asc" } }),
     prisma.prospectCampaign.findMany({ orderBy: { createdAt: "desc" } }),
     prisma.prospectRecipient.findMany({ orderBy: { position: "asc" } }),
@@ -57,7 +66,7 @@ export async function loadProspectionState() {
   for (const e of events) {
     const list = history.get(e.prospectId) ?? [];
     const keep = !!e.text && (e.text.length <= SHORT || ALWAYS.has(e.kind));
-    list.push({ id: e.id, at: e.day, kind: e.kind as ProspectEvent["kind"], title: e.title, ...(keep ? { text: e.text! } : e.text ? { more: true } : {}) });
+    list.push({ id: e.id, at: e.day, kind: e.kind as ProspectEvent["kind"], title: e.title, ...(keep ? { text: e.text! } : e.text ? { more: true } : {}), ...(TALK.has(e.kind) ? { time: e.createdAt.toISOString() } : {}), ...mailOf(e.meta) });
     history.set(e.prospectId, list);
   }
   const people = new Map<string, Recipient[]>();
@@ -108,10 +117,10 @@ export async function applyPatch(patch: Patch, author: string): Promise<boolean>
   let launch = false;
   await prisma.$transaction(async (db) => {
     if (patch.settings) {
-      const { sender, limit, fallbacks } = patch.settings;
+      const { sender, limit, fallbacks, replyCopy } = patch.settings;
       await db.prospectionSettings.update({
         where: { id: SETTINGS_ID },
-        data: { ...(sender ? { senderName: sender.name, senderRole: sender.role, senderEmail: sender.email } : {}), ...(limit !== undefined ? { dailyLimit: limit } : {}), ...(fallbacks ? { fallbacks } : {}) },
+        data: { ...(sender ? { senderName: sender.name, senderRole: sender.role, senderEmail: sender.email } : {}), ...(limit !== undefined ? { dailyLimit: limit } : {}), ...(fallbacks ? { fallbacks } : {}), ...(replyCopy !== undefined ? { replyCopy } : {}) },
       });
     }
     for (const t of patch.templates ?? []) await db.prospectTemplate.upsert({ where: { id: t.id }, create: t, update: { name: t.name, subject: t.subject, body: t.body } });
@@ -191,13 +200,16 @@ export async function applyPatch(patch: Patch, author: string): Promise<boolean>
       launch = true;
     }
   }, { timeout: 60_000, maxWait: 10_000 });
+  // Réponse traitée par quelqu'un de l'équipe : l'alerte se ferme pour tous.
+  const treated = (patch.prospectsChanged ?? []).filter((p) => p.fields.waiting === false).slice(0, 50);
+  for (const p of treated) await resolveTeamNotificationsSafely({ targetType: "PROSPECT", targetId: p.id });
   return launch;
 }
 
 /* ---------- Ce que la personne fait de son côté ---------- */
 
 /** Arrête la suite automatique de cette personne, dans toutes les campagnes. */
-export async function stopFollowUps(prospectId: string, reason: string, extra: { opened?: boolean; registered?: boolean } = {}, db: Db = prisma) {
+export async function stopFollowUps(prospectId: string, reason: string, extra: { opened?: boolean; replied?: boolean; registered?: boolean } = {}, db: Db = prisma) {
   if (Object.keys(extra).length) await db.prospectRecipient.updateMany({ where: { prospectId, sent: { isEmpty: false } }, data: extra });
   await db.prospectRecipient.updateMany({ where: { prospectId, state: "en_cours" }, data: { state: "arrete", reason, next: null } });
 }

@@ -16,6 +16,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   contacts: "Contacts",
   campagnes: "Campagnes",
   nouvelle: "Nouvelle",
+  reponses: "Réponses",
   modeles: "Modèles",
   importer: "Importer",
   reglages: "Réglages",

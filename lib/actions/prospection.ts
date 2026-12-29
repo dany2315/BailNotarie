@@ -7,6 +7,9 @@ import { parisDay } from "@/lib/affiliation/format";
 import { resend } from "@/lib/resend";
 import type { Patch } from "@/lib/prospection/patch";
 import { addDays, cleanEmail, fill, isBlocked, JOBS, SAMPLE, STATUSES, unknownVariables, workday } from "@/lib/prospection/rules";
+import type { StoredMeta } from "@/lib/prospection/inbound";
+import { receptionState, replyDomain, type ReceptionState } from "@/lib/prospection/reception";
+import { resolveTeamNotificationsSafely } from "@/lib/notifications/notify";
 import { deliverProspectMail, requestSending, sentToday } from "@/lib/prospection/send";
 import { applyPatch, loadBlocked, optOut, PatchError, prospectionSettings, settingsState, stopFollowUps, toProspect } from "@/lib/prospection/server";
 
@@ -30,6 +33,7 @@ const patchSchema = z.object({
     sender: z.object({ name: text(80), role: text(120), email: text(254).refine((v) => !v || cleanEmail(v) === v) }).optional(),
     limit: z.number().int().min(1).max(10_000).nullable().optional(),
     fallbacks: z.record(z.string().max(30), text(200)).optional(),
+    replyCopy: text(254).refine((v) => !v || cleanEmail(v) === v).optional(),
   }).optional(),
   templates: z.array(z.object({ id, kind: z.enum(["email", "whatsapp"]), name: text(120), subject: text(300), body: text(20_000) })).max(500).optional(),
   templatesRemoved: ids.optional(),
@@ -40,7 +44,7 @@ const patchSchema = z.object({
   prospectsAdded: z.array(z.object({ id, ...contact, ...follow, optedOut: z.boolean().optional(), proId: id.optional() })).max(2000).optional(),
   prospectsChanged: z.array(z.object({ id, fields: z.object({ ...contact, ...follow }).partial() })).max(2000).optional(),
   prospectsRemoved: ids.optional(),
-  events: z.array(z.object({ id, at: day, kind: z.enum(["import", "email", "whatsapp", "appel", "note", "statut", "reponse", "ouvert", "stop", "inscrit"]), title: text(500), text: text(20_000).optional(), prospectId: id })).max(20_000).optional(),
+  events: z.array(z.object({ id, at: day, kind: z.enum(["import", "email", "whatsapp", "appel", "note", "statut", "reponse", "ouvert", "stop", "inscrit", "absence"]), title: text(500), text: text(20_000).optional(), prospectId: id })).max(20_000).optional(),
   recipients: z.array(z.object({ campaignId: id, id, fields: z.object({ state: z.enum(["en_cours", "fini", "arrete"]), next: day.nullable(), reason: text(200).nullable(), opened: z.boolean(), replied: z.boolean(), registered: z.boolean() }).partial() })).max(5000).optional(),
   campaignsChanged: z.array(z.object({ id, status: z.enum(["en_cours", "pause", "arrete"]).optional(), messages: z.array(message).min(1).max(10).optional() })).max(200).optional(),
   campaignsCreated: z.array(z.object({ id, name: text(200), created: day, messages: z.array(message).min(1).max(10), ids: ids.min(1) })).max(5).optional(),
@@ -82,7 +86,9 @@ export async function sendProspectEmail(input: { id: string; subject: string; bo
   const mail = { subject: fill(parsed.data.subject, p, settings), body: fill(parsed.data.body, p, settings) };
   let sent: Awaited<ReturnType<typeof deliverProspectMail>>;
   try {
-    sent = await deliverProspectMail(p, mail, settings);
+    const last = await prisma.prospectEvent.findFirst({ where: { prospectId: p.id, kind: "reponse", messageId: { not: null } }, orderBy: { createdAt: "desc" }, select: { meta: true } });
+    const { rfc, refs } = (last?.meta as StoredMeta | null) ?? {};
+    sent = await deliverProspectMail(p, mail, settings, rfc ? { thread: { id: rfc, refs: refs || rfc } } : {});
   } catch (error) {
     console.error("[prospection] e-mail non envoyé", error);
     return fail("L'e-mail n'est pas parti. Réessayez dans un instant.");
@@ -94,6 +100,7 @@ export async function sendProspectEmail(input: { id: string; subject: string; bo
     await db.prospect.update({ where: { id: p.id }, data: { waiting: false, relance: workday(addDays(today, 4)), ...(p.status === "a_contacter" ? { status: "contacte" } : {}) } });
     await stopFollowUps(p.id, "Vous avez pris le relais", {}, db);
   });
+  await resolveTeamNotificationsSafely({ targetType: "PROSPECT", targetId: p.id });
   return { success: true };
 }
 
@@ -127,6 +134,20 @@ export async function checkSenderDomain(email: string): Promise<{ ready: boolean
   } catch {
     return { ready: null };
   }
+}
+
+/** Où en est la réception des réponses, et à quelle adresse elles arrivent. */
+export async function checkReception(): Promise<{ state: ReceptionState; domain: string }> {
+  await requireStaff();
+  const { senderEmail } = await prospectionSettings();
+  return { state: await receptionState(senderEmail, true), domain: replyDomain(senderEmail) };
+}
+
+/** Le message cité sous une réponse, lu seulement quand on le demande. */
+export async function readQuoted(eventId: string): Promise<string> {
+  await requireStaff();
+  const row = await prisma.prospectEvent.findUnique({ where: { id: String(eventId) }, select: { meta: true } });
+  return (row?.meta as StoredMeta | null)?.rest ?? "";
 }
 
 /* ---------- Public ---------- */

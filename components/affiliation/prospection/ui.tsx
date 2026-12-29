@@ -8,8 +8,9 @@ import { cn } from "@/lib/utils";
 import { STATUS_LABELS, type ProspectStatus } from "@/lib/prospection/store";
 
 export const HOME = "/interface/affiliation/prospection";
-export type View = "aujourdhui" | "contacts" | "campagnes" | "modeles" | "reglages" | "importer" | "nouvelle";
+export type View = "aujourdhui" | "reponses" | "contacts" | "campagnes" | "modeles" | "reglages" | "importer" | "nouvelle";
 export const ficheHref = (id: string, action?: string) => `${HOME}/contacts/${id}${action ? `?faire=${action}` : ""}`;
+export const talkHref = (id: string) => `${HOME}/reponses?avec=${encodeURIComponent(id)}`;
 export const campaignHref = (id: string) => `${HOME}/campagnes/${id}`;
 export const draftHref = (id: string) => `${HOME}/campagnes/nouvelle?brouillon=${id}`;
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;

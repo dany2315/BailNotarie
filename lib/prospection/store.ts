@@ -13,7 +13,7 @@ export * from "./rules";
    s'il n'est pas enregistré, tout est relu et un message le dit. */
 
 // Une date quelconque mais valable : elle ne sert que le temps du chargement.
-const EMPTY: ProspectionState = { day: "2026-01-01", limit: null, sender: { name: "", role: "", email: "" }, fallbacks: DEFAULT_FALLBACKS, prospects: [], templates: [], campaigns: [], drafts: [], blocked: [], pros: [] };
+const EMPTY: ProspectionState = { day: "2026-01-01", limit: null, sender: { name: "", role: "", email: "" }, fallbacks: DEFAULT_FALLBACKS, replyCopy: "", prospects: [], templates: [], campaigns: [], drafts: [], blocked: [], pros: [] };
 let state = EMPTY;
 /** Dernier état que le serveur connaît, ou va connaître. */
 let base = EMPTY;

@@ -75,6 +75,7 @@ const navigation = [
 const PROSPECTION = "/interface/affiliation/prospection";
 const PROSPECTION_PAGES = [
   { name: "À faire aujourd'hui", href: PROSPECTION },
+  { name: "Réponses", href: `${PROSPECTION}/reponses` },
   { name: "Contacts", href: `${PROSPECTION}/contacts` },
   { name: "Campagnes", href: `${PROSPECTION}/campagnes` },
   { name: "Modèles", href: `${PROSPECTION}/modeles` },

@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Eye, FileInput, Mail, MessageCircle, MessageSquareReply, Pencil, Phone, StickyNote, Tag, UserCheck, UserX, type LucideIcon } from "lucide-react";
+import { ArrowRight, Bot, Eye, FileInput, Mail, MessageCircle, MessageSquareReply, Pencil, Phone, StickyNote, Tag, UserCheck, UserX, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,11 +12,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { addDays, addNote, autoNext, contactName, editProspect, isBlocked, isMobile, loadTexts, longDate, prospectReplies, relativeDay, removeProspects, setStatus, STATUS_LABELS, STATUSES, useProspection, workday, type EventKind, type ProspectStatus, getProspection, restoreProspection } from "@/lib/prospection/store";
 import { ContactForm, selectClass } from "./contact-form";
+import { hasReply } from "./conversation";
 import { ProspectActions } from "./prospect-actions";
 import { Confirm, Sheet, SheetFooter, useKept } from "./sheet";
-import { BackLink, HOME, StatusPill } from "./ui";
+import { BackLink, HOME, StatusPill, talkHref } from "./ui";
 
-const ICONS: Record<EventKind, LucideIcon> = { import: FileInput, email: Mail, whatsapp: MessageCircle, appel: Phone, note: StickyNote, statut: Tag, reponse: MessageSquareReply, ouvert: Eye, stop: UserX, inscrit: UserCheck };
+const ICONS: Record<EventKind, LucideIcon> = { import: FileInput, email: Mail, whatsapp: MessageCircle, appel: Phone, note: StickyNote, statut: Tag, reponse: MessageSquareReply, ouvert: Eye, stop: UserX, inscrit: UserCheck, absence: Bot };
 type Doing = "email" | "whatsapp" | "appel" | "modifier" | "supprimer" | "reponse" | null;
 
 export function ProspectFiche({ id }: { id: string }) {
@@ -65,7 +66,7 @@ export function ProspectFiche({ id }: { id: string }) {
         <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-5">
           <p className="font-semibold text-amber-950">{contactName(p) || p.societe} a répondu {relativeDay(reply.at, s.day)}</p>
           <p className="whitespace-pre-line break-words text-[15px] leading-relaxed text-slate-900">{reply.text}</p>
-          <div className="flex flex-wrap gap-2"><Button className="h-11 md:h-10" onClick={() => setDoing("email")} disabled={!p.email}>Répondre</Button><Button variant="outline" className="h-11 md:h-10" onClick={() => change("interesse")}>Marquer intéressé</Button><Button variant="outline" className="h-11 md:h-10" onClick={() => change("pas_interesse")}>Marquer pas intéressé</Button></div>
+          <div className="flex flex-wrap gap-2"><Button asChild className="h-11 md:h-10"><Link href={talkHref(p.id)}>Répondre</Link></Button><Button variant="outline" className="h-11 md:h-10" onClick={() => change("interesse")}>Marquer intéressé</Button><Button variant="outline" className="h-11 md:h-10" onClick={() => change("pas_interesse")}>Marquer pas intéressé</Button></div>
         </div>
       )}
 
@@ -90,7 +91,7 @@ export function ProspectFiche({ id }: { id: string }) {
       </div>
 
       <section className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Notes et historique</h2>{!registered && !p.optedOut && <Button variant="outline" className="h-11 gap-2 md:h-10" onClick={() => setDoing("reponse")}><MessageSquareReply className="size-4" />Il a répondu</Button>}</div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Notes et historique</h2><div className="flex flex-wrap gap-2">{hasReply(p) && <Button asChild variant="outline" className="h-11 md:h-10"><Link href={talkHref(p.id)}><MessageCircle className="mr-2 size-4" />Voir la conversation</Link></Button>}{!registered && !p.optedOut && <Button variant="outline" className="h-11 gap-2 md:h-10" onClick={() => setDoing("reponse")}><MessageSquareReply className="size-4" />Il a répondu ailleurs</Button>}</div></div>
         <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); if (!note.trim()) return; addNote(p.id, note.trim()); setNote(""); toast.success("Note ajoutée"); }}>
           <Label htmlFor="f-note" className="sr-only">Nouvelle note</Label>
           <Textarea id="f-note" rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Écrire une note" />
@@ -116,14 +117,14 @@ export function ProspectFiche({ id }: { id: string }) {
       <Button variant="ghost" className="-ml-3 h-11 text-red-700 hover:text-red-800" onClick={() => setDoing("supprimer")}>Supprimer cette fiche</Button>
 
       <ProspectActions p={p} action={doing === "email" || doing === "whatsapp" || doing === "appel" ? doing : null} onClose={() => setDoing(null)} />
-      <Sheet open={doing === "reponse"} onOpenChange={close} title="Il a répondu" description="Collez sa réponse. Les relances automatiques s'arrêtent."><ReplyForm id={p.id} close={() => { setDoing(null); window.scrollTo({ top: 0 }); }} /></Sheet>
+      <Sheet open={doing === "reponse"} onOpenChange={close} title="Il a répondu ailleurs" description="Par WhatsApp, SMS ou une autre messagerie. Collez sa réponse : les relances automatiques s'arrêtent."><ReplyForm id={p.id} close={() => { setDoing(null); window.scrollTo({ top: 0 }); }} /></Sheet>
       <ContactForm open={doing === "modifier"} onOpenChange={close} prospect={p} />
       <Sheet open={doing === "supprimer"} onOpenChange={close} title={`Supprimer ${p.societe} ?`} description={`Ses notes et son historique sont effacés.${blocked ? " Cette personne reste dans « Ne plus contacter »." : ""}`}><Confirm><Button variant="outline" onClick={() => setDoing(null)}>Annuler</Button><Button variant="destructive" onClick={() => { const before = getProspection(); removeProspects([p.id]); router.push(`${HOME}/contacts`); toast.success("Fiche supprimée", { duration: 10_000, action: { label: "Annuler", onClick: () => restoreProspection(before) } }); }}>Supprimer</Button></Confirm></Sheet>
     </div>
   );
 }
 
-/** La réponse arrive dans votre messagerie : on la recopie ici pour garder le fil. */
+/** Les réponses par e-mail arrivent toutes seules. Les autres se recopient ici, pour garder le fil. */
 function ReplyForm({ id, close }: { id: string; close: () => void }) {
   const [text, setText, forget] = useKept(`reponse/${id}`, () => "");
   return (

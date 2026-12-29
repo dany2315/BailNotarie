@@ -185,6 +185,8 @@ enum NotificationType {
   // Espace Pro : retrait demandé, inscription ou commission à vérifier
   AFFILIATE_WITHDRAWAL_REQUESTED
   AFFILIATE_TO_REVIEW
+  // Prospection : un professionnel a répondu par e-mail
+  PROSPECT_REPLIED
 }
 
 enum DocumentKind {
@@ -2063,6 +2065,8 @@ model ProspectEvent {
   /// Identifiant de l'e-mail chez Resend : retrouve les ouvertures et les adresses en erreur
   messageId  String?  @unique
   authorName String?
+  /// Réponse reçue par e-mail : objet, pièces jointes, message cité, identifiants pour répondre dans le même fil
+  meta       Json?
   createdAt  DateTime @default(now())
 
   @@index([prospectId, createdAt])
@@ -2139,6 +2143,8 @@ model ProspectionSettings {
   senderRole  String   @default("Fondateur de BailNotarie")
   senderEmail String   @default("")
   dailyLimit  Int?
+  /// Boîte habituelle qui reçoit une copie de chaque réponse (vide : pas de copie)
+  replyCopy   String   @default("")
   fallbacks   Json
   updatedAt   DateTime @updatedAt
 }

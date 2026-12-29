@@ -29,3 +29,15 @@ export function ProspectEmail({ body, name, role, origin, unsubscribe }: { body:
     </EmailLayout>
   );
 }
+
+/** Copie d'une réponse, envoyée dans la boîte habituelle de l'équipe. On répond depuis le site : tout reste au même endroit. */
+export function ReplyCopyEmail({ name, company, text, files, href }: { name: string; company: string; text: string; files: string[]; href: string }) {
+  return (
+    <EmailLayout preview={text.slice(0, 140)} reference={["Prospection"]} footerNote="58 rue de Monceau, 75008 Paris">
+      <Lead>{name === company ? name : `${name}, ${company},`} vous a répondu :</Lead>
+      <Text style={{ margin: "0 0 18px", padding: "14px 16px", borderRadius: "12px", backgroundColor: "#f1f5f9", color: "#0f172a", fontSize: "15px", lineHeight: "23px", whiteSpace: "pre-line" }}>{text || "Pièce jointe sans message."}</Text>
+      {files.length > 0 && <Lead>{files.length > 1 ? "Pièces jointes" : "Pièce jointe"} : {files.join(", ")}</Lead>}
+      <Actions primary={{ label: "Répondre", href }} />
+    </EmailLayout>
+  );
+}

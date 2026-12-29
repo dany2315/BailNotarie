@@ -6,6 +6,7 @@ import { inngest } from "@/lib/inngest/client";
 import { isProductionEmailEnvironment } from "@/lib/email-test-marker";
 import { resendSendEmail } from "@/lib/resend-rate-limited";
 import { ProspectEmail } from "./email";
+import { receptionState, replyAddress } from "./reception";
 import { addDays, canSend, fill, isOff, knownPro, matchesBlocked, originSentence, sendingHours, workday, type Campaign, type Prospect } from "./rules";
 import { loadBlocked, prospectionSettings, settingsState, stopFollowUps, toProspect } from "./server";
 
@@ -13,28 +14,32 @@ type Settings = ReturnType<typeof settingsState>;
 export type SendResult = { ok: true; id: string } | { ok: false; kind: "adresse" | "reglage" | "essai"; error: string };
 
 /** Hors production, un e-mail de prospection ne part jamais vers un vrai professionnel. */
-async function allowedHere(to: string) {
+export async function allowedHere(to: string) {
   if (isProductionEmailEnvironment() || to.endsWith("@resend.dev")) return true;
   return !!(await prisma.user.findFirst({ where: { email: { equals: to, mode: "insensitive" }, role: { in: [Role.ADMINISTRATEUR, Role.OPERATEUR, Role.REVIEWER] } }, select: { id: true } }));
 }
 
 /** Met en page et envoie un message déjà rempli. Une panne passagère lève une erreur : rien n'est parti. */
-export async function deliverProspectMail(p: Prospect, mail: { subject: string; body: string }, settings: Settings, options: { to?: string; key?: string } = {}): Promise<SendResult> {
+export async function deliverProspectMail(p: Prospect, mail: { subject: string; body: string }, settings: Settings, options: { to?: string; key?: string; thread?: { id: string; refs: string } } = {}): Promise<SendResult> {
   const to = options.to ?? p.email;
   if (!canSend(settings)) return { ok: false, kind: "reglage", error: "Remplissez d'abord l'adresse d'envoi et le nombre d'e-mails par jour, dans Réglages." };
   if (!(await allowedHere(to))) return { ok: false, kind: "essai", error: "Site de test : cet e-mail ne part pas vers un vrai professionnel." };
   const id = encodeURIComponent(p.id);
   const { sender } = settings;
+  // Tant que la réception n'est pas prête, les réponses vont dans la boîte de l'adresse d'envoi : aucune ne se perd.
+  const replyTo = !options.to && (await receptionState(sender.email)) === "active" ? replyAddress(p.id, sender) : sender.email;
   const result = await resendSendEmail({
     from: `"${`${sender.name}, BailNotarie`.replace(/["<>\\\r\n]/g, " ")}" <${sender.email}>`,
     to,
-    replyTo: sender.email,
+    replyTo,
     subject: mail.subject.replace(/\s+/g, " ").trim(),
     react: ProspectEmail({ body: mail.body, name: sender.name, role: sender.role, origin: originSentence(p), unsubscribe: `${siteUrl()}/desinscription/${id}` }),
     headers: {
       "List-Unsubscribe": `<${siteUrl()}/api/desinscription/${id}>`,
       "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
       ...(options.key ? { "X-Entity-Ref-ID": options.key } : {}),
+      // Range notre message dans la même conversation, chez la personne.
+      ...(options.thread ? { "In-Reply-To": options.thread.id, References: options.thread.refs } : {}),
     },
     tags: [{ name: "type", value: "prospection" }],
   });

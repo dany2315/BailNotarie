@@ -11,6 +11,7 @@ import { Campaigns } from "./campaigns";
 import { ContactForm } from "./contact-form";
 import { ImportFlow } from "./import-flow";
 import { ProspectList } from "./prospect-list";
+import { Replies } from "./replies";
 import { SendFlow } from "./send-flow";
 import { Settings } from "./settings";
 import { Templates } from "./templates";
@@ -36,6 +37,7 @@ export function ProspectionPage({ view }: { view: View }) {
     <div className="space-y-6 pb-16">
       <Header view={view} onWrite={() => write(null)} />
       {view === "aujourdhui" && <Today onWrite={write} />}
+      {view === "reponses" && <React.Suspense fallback={null}><Replies /></React.Suspense>}
       {view === "contacts" && <><Counters /><ProspectList onWrite={write} onImport={() => go("/importer")} /></>}
       {view === "campagnes" && <Campaigns onWrite={() => write(null)} />}
       {view === "modeles" && <Templates />}
@@ -50,10 +52,11 @@ function Header({ view, onWrite }: { view: View; onWrite: () => void }) {
   const [adding, setAdding] = React.useState(false);
   const titles: Partial<Record<View, [string, string]>> = {
     aujourdhui: ["À faire aujourd'hui", weekDate(s.day).replace(/^./, (c) => c.toUpperCase())],
+    reponses: ["Réponses", "Ce que les professionnels vous écrivent."],
     contacts: ["Contacts", "Les professionnels à qui proposer le programme."],
     campagnes: ["Campagnes", "Vos e-mails à plusieurs personnes, avec leurs relances."],
     modeles: ["Modèles", "Vos messages prêts à envoyer."],
-    reglages: ["Réglages", "D'où partent vos e-mails, et combien par jour."],
+    reglages: ["Réglages", "D'où partent vos e-mails, combien par jour, et où arrivent les réponses."],
   };
   return (
     <div className="space-y-5">

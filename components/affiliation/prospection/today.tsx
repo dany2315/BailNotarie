@@ -6,7 +6,7 @@ import { Mail, MessageCircle, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { canSend, contactName, todayTasks, useProspection, type Prospect, type Task } from "@/lib/prospection/store";
 import { ProspectActions, type Action } from "./prospect-actions";
-import { ficheHref, plural, SendingOff, StatusPill } from "./ui";
+import { ficheHref, plural, SendingOff, StatusPill, talkHref } from "./ui";
 
 const ACTIONS = { email: ["Écrire", Mail], whatsapp: ["WhatsApp", MessageCircle], appel: ["Appeler", Phone], ouvrir: ["Ouvrir", null] } as const;
 const who = (p: Prospect) => [contactName(p), p.metier, p.ville].filter(Boolean).join(", ");
@@ -33,7 +33,7 @@ export function Today({ onWrite }: { onWrite: (ids: string[]) => void }) {
   return (
     <div className="space-y-6">
       {replies.length > 0 && <section className="space-y-3"><h2 className="text-lg font-semibold">Ils ont répondu</h2>
-        <ul className="space-y-3">{replies.map(({ p, why }) => <li key={p.id} className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4"><div><Link href={ficheHref(p.id)} className="font-semibold text-slate-950 hover:underline">{p.societe}</Link><p className="text-sm text-slate-700">{who(p)}</p></div><p className="line-clamp-4 whitespace-pre-line break-words text-[15px] leading-relaxed text-slate-900">{why}</p><Button className="h-11 md:h-10" disabled={!p.email} onClick={() => act(p.id, "email")}>Répondre</Button></li>)}</ul></section>}
+        <ul className="space-y-3">{replies.map(({ p, why }) => <li key={p.id} className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4"><div><Link href={ficheHref(p.id)} className="font-semibold text-slate-950 hover:underline">{p.societe}</Link><p className="text-sm text-slate-700">{who(p)}</p></div><p className="line-clamp-4 whitespace-pre-line break-words text-[15px] leading-relaxed text-slate-900">{why}</p><Button asChild className="h-11 md:h-10"><Link href={talkHref(p.id)}>Lire et répondre</Link></Button></li>)}</ul></section>}
       {followUps.length > 0 && <section className="space-y-3"><h2 className="text-lg font-semibold">À relancer</h2><ul className="divide-y rounded-xl border bg-card">{followUps.map((t) => <Row key={t.p.id} task={t} onAct={act} />)}</ul></section>}
       {(fresh.length > 0 || toCall.length > 0) && <section className="space-y-3"><h2 className="text-lg font-semibold">Jamais contactés</h2>
         <ul className="divide-y rounded-xl border bg-card">
