@@ -294,7 +294,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
         <MobileNav />
-        <main className="py-6 px-4 sm:px-6 lg:px-8">
+        {/* Téléphone : la fin de la page remonte au-dessus de la barre de l'iPhone et des boutons flottants. */}
+        <main className="px-4 pt-6 pb-[calc(env(safe-area-inset-bottom)+6rem)] sm:px-6 md:pb-6 lg:px-8">
           {/* Téléphone : tirer la page vers le bas la recharge. */}
           <PullToRefresh>{children}</PullToRefresh>
         </main>

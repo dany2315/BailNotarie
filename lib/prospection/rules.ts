@@ -539,6 +539,8 @@ const byContent = (values: string[]): Field | "" => {
   if (most((v) => toJob(v) !== "Autre" && JOBS.some((j) => fold(j) === fold(v)))) return "metier";
   return "";
 };
+/** « M », « Mme » : une civilité, jamais un nom de société. */
+const isTitle = (v: string) => /^(m|mr|mme|mlle|monsieur|madame|mademoiselle)\.?$/i.test(v.trim());
 /** Devine à quoi sert chaque colonne, par son titre puis par son contenu. */
 export function guessMapping(rows: string[][], header: boolean): Array<Field | ""> {
   const width = Math.max(...rows.map((r) => r.length));
@@ -549,7 +551,7 @@ export function guessMapping(rows: string[][], header: boolean): Array<Field | "
   const mapping = named.map((f, i) => f || take(byContent(body.slice(0, 50).map((r) => r[i] ?? ""))));
   // Sans titre, la première colonne de texte restante est presque toujours la société.
   if (!used.has("societe")) {
-    const i = mapping.findIndex((f, k) => !f && body.some((r) => /[a-z]/i.test(r[k] ?? "")));
+    const i = mapping.findIndex((f, k) => !f && body.some((r) => /[a-z]/i.test(r[k] ?? "") && !isTitle(r[k] ?? "")));
     if (i >= 0) mapping[i] = "societe";
   }
   return mapping;
@@ -573,7 +575,7 @@ export function classify(rows: string[][], header: boolean, mapping: Array<Field
   return body.map((row, i) => {
     const raw = (f: Field) => { const k = mapping.indexOf(f); return k < 0 ? "" : (row[k] ?? "").trim(); };
     const contact: Contact = {
-      societe: raw("societe"), metier: raw("metier") ? toJob(raw("metier")) : "Autre", prenom: raw("prenom"), nom: raw("nom"), email: cleanEmail(raw("email")), telephone: cleanPhone(raw("telephone")),
+      societe: isTitle(raw("societe")) ? "" : raw("societe"), metier: raw("metier") ? toJob(raw("metier")) : "Autre", prenom: raw("prenom"), nom: raw("nom"), email: cleanEmail(raw("email")), telephone: cleanPhone(raw("telephone")),
       site: raw("site"), ville: raw("ville"), code_postal: raw("code_postal").replace(/^(\d{4})$/, "0$1"), siret: cleanSiret(raw("siret")), source: raw("source") || defaultSource, source_url: raw("source_url"), collecte_le: raw("collecte_le"),
     };
     const base = { line: i + (header ? 2 : 1), contact, notes: raw("notes") };

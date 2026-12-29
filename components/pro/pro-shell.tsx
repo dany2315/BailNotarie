@@ -21,7 +21,7 @@ export function ProShell({ children }: { children: React.ReactNode }) {
     <ShareProvider>
       <div className="lp-root relative flex h-full flex-col overflow-hidden">
         <ProScene />
-        <main className="relative min-h-0 flex-1 overflow-y-auto pb-[76px] sm:pb-0">
+        <main className="relative min-h-0 flex-1 overflow-y-auto pb-[calc(env(safe-area-inset-bottom)+76px)] sm:pb-0">
           <OwnerTabsBar tabs={TABS} active={active} className="[&>[aria-hidden]]:hidden" />
           {children}
         </main>

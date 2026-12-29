@@ -20,7 +20,7 @@ export default async function NotaireProtectedLayout({ children }: { children: R
   return (
     <div className="flex h-dvh flex-col overflow-hidden lg:flex-row">
       <NotaireSidebar list={list} user={{ name: user.name ?? null, email: user.email }} defaultCollapsed={collapsed} />
-      <main className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-muted/25">{children}</main>
+      <main className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-muted/25 pb-[env(safe-area-inset-bottom)]">{children}</main>
     </div>
   );
 }
