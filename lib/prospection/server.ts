@@ -32,7 +32,7 @@ export const settingsState = (s: ProspectionSettings): Pick<ProspectionState, "l
 export const toProspect = (p: ProspectRow): Prospect => ({
   id: p.id, societe: p.societe, metier: p.metier as Prospect["metier"], prenom: p.prenom, nom: p.nom, email: p.email, telephone: p.telephone, site: p.site, ville: p.ville,
   code_postal: p.codePostal, siret: p.siret, source: p.source, source_url: p.sourceUrl, collecte_le: p.collecteLe,
-  status: p.status as Prospect["status"], relance: p.relance, waiting: p.waiting, optedOut: p.optedOut, proId: p.affiliateId ?? undefined, history: [],
+  status: p.status as Prospect["status"], relance: p.relance, heure: p.heure, waiting: p.waiting, optedOut: p.optedOut, proId: p.affiliateId ?? undefined, history: [],
 });
 const toBlocked = (b: { id: string; societe: string; ville: string; email: string; telephone: string; siret: string; day: string }): Blocked => ({ id: b.id, societe: b.societe, ville: b.ville, email: b.email, telephone: b.telephone, siret: b.siret, at: b.day });
 export const loadBlocked = async (db: Db = prisma) => (await db.prospectBlocked.findMany({ orderBy: { createdAt: "desc" } })).map(toBlocked);
@@ -184,8 +184,8 @@ export async function applyPatch(patch: Patch, author: string): Promise<boolean>
     }
     for (const group of groupBy(patch.prospectsChanged ?? [], (p) => JSON.stringify(p.fields))) {
       const ids = group.map((p) => p.id);
-      const { status, relance, waiting, ...contact } = group[0].fields;
-      const follow = { ...(status !== undefined ? { status } : {}), ...(relance !== undefined ? { relance } : {}), ...(waiting !== undefined ? { waiting } : {}) };
+      const { status, relance, heure, waiting, ...contact } = group[0].fields;
+      const follow = { ...(status !== undefined ? { status } : {}), ...(relance !== undefined ? { relance } : {}), ...(heure !== undefined ? { heure } : {}), ...(waiting !== undefined ? { waiting } : {}) };
       if (Object.keys(contact).length) await db.prospect.updateMany({ where: { id: { in: ids } }, data: columns(contact) });
       // Le suivi d'une personne désinscrite ou inscrite ne change plus à la main.
       if (Object.keys(follow).length) await db.prospect.updateMany({ where: { id: { in: ids }, optedOut: false, ...(status !== undefined ? { affiliateId: null } : {}) }, data: follow });
@@ -242,7 +242,7 @@ export async function optOut(prospectId: string, title = "Il s'est désinscrit a
   if (p.optedOut) return true;
   const day = parisDay();
   await prisma.$transaction(async (db) => {
-    const { count } = await db.prospect.updateMany({ where: { id: p.id, optedOut: false }, data: { optedOut: true, status: "stop", waiting: false, relance: null } });
+    const { count } = await db.prospect.updateMany({ where: { id: p.id, optedOut: false }, data: { optedOut: true, status: "stop", waiting: false, relance: null, heure: null } });
     if (!count) return;
     await db.prospectBlocked.createMany({ data: [{ id: `n-${p.id}`, societe: p.societe, ville: p.ville, email: p.email, telephone: p.telephone, siret: p.siret, day }], skipDuplicates: true });
     await db.prospectEvent.create({ data: { id: `stop-${p.id}`, prospectId: p.id, day, kind: "stop", title } });
@@ -259,7 +259,7 @@ export async function linkProspectToAffiliate(pro: Affiliate, prospectId: string
   if (!p || (p.affiliateId && p.affiliateId !== pro.id)) return;
   const day = parisDay();
   await prisma.$transaction(async (db) => {
-    await db.prospect.update({ where: { id: p.id }, data: { affiliateId: pro.id, waiting: false, relance: null, ...(p.optedOut ? {} : { status: "inscrit" }) } });
+    await db.prospect.update({ where: { id: p.id }, data: { affiliateId: pro.id, waiting: false, relance: null, heure: null, ...(p.optedOut ? {} : { status: "inscrit" }) } });
     await db.affiliate.update({ where: { id: pro.id }, data: { prospectId: p.id } });
     await db.prospectEvent.createMany({ data: [{ id: `inscrit-${p.id}`, prospectId: p.id, day, kind: "inscrit", title: "Il a créé son compte pro" }], skipDuplicates: true });
     await stopFollowUps(p.id, "Inscrit", { opened: true, registered: true }, db);

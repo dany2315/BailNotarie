@@ -10,8 +10,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { addDays, addNote, autoNext, contactName, editProspect, isBlocked, isCall, isMobile, loadTexts, longDate, prospectReplies, relativeDay, removeProspects, setStatus, stepName, STATUS_LABELS, STATUSES, useProspection, workday, type EventKind, type ProspectStatus, getProspection, restoreProspection } from "@/lib/prospection/store";
+import { addDays, addNote, autoNext, contactName, editProspect, isBlocked, isCall, isMobile, loadTexts, longDate, meetingDate, prospectReplies, relativeDay, removeProspects, setStatus, stepName, STATUS_LABELS, STATUSES, useProspection, workday, type EventKind, type ProspectStatus, getProspection, restoreProspection } from "@/lib/prospection/store";
 import { ContactForm, selectClass } from "./contact-form";
+import { MeetingSheet } from "./meeting";
 import { hasReply } from "./conversation";
 import { ProspectActions } from "./prospect-actions";
 import { Confirm, Sheet, SheetFooter, useKept } from "./sheet";
@@ -19,7 +20,7 @@ import { BackLink, HOME, StatusPill, talkHref } from "./ui";
 import { RichText, Signature } from "./rich-text";
 
 const ICONS: Record<EventKind, LucideIcon> = { import: FileInput, email: Mail, whatsapp: MessageCircle, appel: Phone, note: StickyNote, statut: Tag, reponse: MessageSquareReply, ouvert: Eye, stop: UserX, inscrit: UserCheck, absence: Bot, ligne: PhoneCall };
-type Doing = "email" | "whatsapp" | "appel" | "modifier" | "supprimer" | "reponse" | null;
+type Doing = "email" | "whatsapp" | "appel" | "modifier" | "supprimer" | "reponse" | "rappel" | null;
 
 export function ProspectFiche({ id }: { id: string }) {
   const s = useProspection();
@@ -76,11 +77,13 @@ export function ProspectFiche({ id }: { id: string }) {
         <div className="space-y-4 rounded-xl border bg-card p-5">
           <h2 className="font-semibold">Suivi</h2>
           <div className="space-y-1.5"><Label htmlFor="f-statut">Statut</Label>
-            {registered || p.optedOut ? <p className="text-sm">{registered ? "Inscrit. Ce statut se met tout seul." : "Ne plus contacter, à sa demande."}</p> : <select id="f-statut" className={selectClass} value={p.status} onChange={(e) => change(e.target.value as ProspectStatus)}>{STATUSES.filter((x) => x !== "inscrit").map((x) => <option key={x} value={x}>{STATUS_LABELS[x]}</option>)}</select>}
+            {registered || p.optedOut ? <p className="text-sm">{registered ? "Inscrit. Ce statut se met tout seul." : "Ne plus contacter, à sa demande."}</p> : <select id="f-statut" className={selectClass} value={p.status} onChange={(e) => (e.target.value === "a_rappeler" ? setDoing("rappel") : change(e.target.value as ProspectStatus))}>{STATUSES.filter((x) => x !== "inscrit").map((x) => <option key={x} value={x}>{STATUS_LABELS[x]}</option>)}</select>}
           </div>
-          {!registered && !blocked && <div className="space-y-1.5"><Label htmlFor="f-relance">Prochaine relance</Label>
+          {p.status === "a_rappeler" && p.relance ? <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-violet-50 p-3 text-violet-950"><div><p className="text-[13px]">Rendez-vous téléphonique</p><p className="font-semibold first-letter:uppercase">{meetingDate(p.relance, p.heure, s.day)}</p></div><Button variant="outline" className="h-11 bg-background text-foreground md:h-10" onClick={() => setDoing("rappel")}>Déplacer</Button></div>
+          : !registered && !blocked && <div className="space-y-1.5"><Label htmlFor="f-relance">Prochaine relance</Label>
             <div className="flex gap-2"><Input id="f-relance" type="date" min={s.day} value={p.relance ?? ""} onChange={(e) => editProspect(p.id, { relance: e.target.value || null })} className="h-11 md:h-10 min-w-0 flex-1" />{p.relance && <Button variant="ghost" className="h-11 md:h-10" onClick={() => editProspect(p.id, { relance: null })}>Retirer</Button>}</div>
             <div className="flex flex-wrap gap-2 pt-1">{([["Demain", 1], ["Dans 3 jours", 3], ["Dans une semaine", 7]] as const).map(([l, n]) => <button key={l} type="button" onClick={() => editProspect(p.id, { relance: workday(addDays(s.day, n)) })} className="min-h-11 md:min-h-9 rounded-full border px-3 text-[13px] font-medium hover:bg-muted">{l}</button>)}</div>
+            <Button variant="outline" className="mt-1 h-11 gap-2 md:h-10" onClick={() => setDoing("rappel")}><Phone className="size-4" />Fixer un rendez-vous téléphonique</Button>
           </div>}
           {auto && <p className="rounded-lg bg-muted p-3 text-sm">{stepName(auto.campaign.messages, auto.step)} : {auto.campaign.status === "pause" ? "à la reprise de la campagne" : isCall(auto.campaign.messages[auto.step]) ? `à passer le ${longDate(auto.date)}` : `départ automatique le ${longDate(auto.date)}`}. Une réponse, une inscription ou un refus l&apos;annule.</p>}
         </div>
@@ -120,6 +123,7 @@ export function ProspectFiche({ id }: { id: string }) {
 
       <ProspectActions p={p} action={doing === "email" || doing === "whatsapp" || doing === "appel" ? doing : null} onClose={() => setDoing(null)} />
       <Sheet open={doing === "reponse"} onOpenChange={close} title="Il a répondu ailleurs" description="Par WhatsApp, SMS ou une autre messagerie. Collez sa réponse : les relances automatiques s'arrêtent."><ReplyForm id={p.id} close={() => { setDoing(null); window.scrollTo({ top: 0 }); }} /></Sheet>
+      <MeetingSheet p={p} open={doing === "rappel"} onClose={() => setDoing(null)} />
       <ContactForm open={doing === "modifier"} onOpenChange={close} prospect={p} />
       <Sheet open={doing === "supprimer"} onOpenChange={close} title={`Supprimer ${p.societe} ?`} description={`Ses notes et son historique sont effacés.${blocked ? " Cette personne reste dans « Ne plus contacter »." : ""}`}><Confirm><Button variant="outline" onClick={() => setDoing(null)}>Annuler</Button><Button variant="destructive" onClick={() => { const before = getProspection(); removeProspects([p.id]); router.push(`${HOME}/contacts`); toast.success("Fiche supprimée", { duration: 10_000, action: { label: "Annuler", onClick: () => restoreProspection(before) } }); }}>Supprimer</Button></Confirm></Sheet>
     </div>

@@ -43,8 +43,8 @@ function Pages({ pathname }: { pathname: string }) {
   React.useEffect(() => setAsked(null), [pathname]);
   const current = asked ?? pathname;
   const { ref, box } = usePill<HTMLElement>(current);
-  const { replies, calls, followUps } = todayTasks(s);
-  const badges: Record<string, number> = { "": calls.length + followUps.length, "/reponses": replies.length };
+  const { replies, meetings, calls, followUps } = todayTasks(s);
+  const badges: Record<string, number> = { "": meetings.length + calls.length + followUps.length, "/reponses": replies.length };
   return (
     // Sur ordinateur, ces pages sont dans le menu de gauche.
     <nav ref={ref} aria-label="Pages de la prospection" className={cn(TRACK, "flex justify-between overflow-x-auto [scrollbar-width:none]", state === "expanded" && !isMobile && "md:hidden", "md:w-fit")}>

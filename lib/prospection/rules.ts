@@ -5,11 +5,12 @@ import { parisDay, siteUrl } from "@/lib/affiliation/format";
 
 export const JOBS = ["Agence immobilière", "Gestionnaire", "Mandataire", "Courtier en prêt", "Courtier en assurance", "Marchand de biens", "Autre"] as const;
 export type Job = (typeof JOBS)[number];
-export type ProspectStatus = "a_contacter" | "contacte" | "interesse" | "inscrit" | "pas_interesse" | "stop";
-export const STATUSES: ProspectStatus[] = ["a_contacter", "contacte", "interesse", "inscrit", "pas_interesse", "stop"];
+export type ProspectStatus = "a_contacter" | "contacte" | "a_rappeler" | "interesse" | "inscrit" | "pas_interesse" | "stop";
+export const STATUSES: ProspectStatus[] = ["a_contacter", "contacte", "a_rappeler", "interesse", "inscrit", "pas_interesse", "stop"];
 export const STATUS_LABELS: Record<ProspectStatus, string> = {
   a_contacter: "À contacter",
   contacte: "Contacté",
+  a_rappeler: "À rappeler",
   interesse: "Intéressé",
   inscrit: "Inscrit",
   pas_interesse: "Pas intéressé",
@@ -43,6 +44,8 @@ export type Prospect = Contact & {
   status: ProspectStatus;
   /** Relance décidée à la main. Les relances automatiques se lisent dans les envois. */
   relance: string | null;
+  /** « À rappeler » : l'heure du rendez-vous (« 14:30 »), si elle est fixée. */
+  heure: string | null;
   /** Il a répondu et attend une réponse de l'équipe. */
   waiting?: boolean;
   /** Il s'est désinscrit lui-même : l'équipe ne peut pas revenir dessus. */
@@ -238,7 +241,7 @@ export const DEFAULT_FALLBACKS: Record<string, string> = { prenom: "", nom: "", 
 /** Un exemple quand aucun destinataire n'est choisi (écran des modèles). */
 export const SAMPLE: Prospect = {
   id: "exemple", societe: "Agence Exemple", metier: "Agence immobilière", prenom: "Camille", nom: "Exemple", email: "camille@exemple.fr", telephone: "06 00 00 00 40",
-  site: "", ville: "Lyon", code_postal: "69003", siret: "", source: "Site de la société", source_url: "", collecte_le: "", status: "a_contacter", relance: null, history: [],
+  site: "", ville: "Lyon", code_postal: "69003", siret: "", source: "Site de la société", source_url: "", collecte_le: "", status: "a_contacter", relance: null, heure: null, history: [],
 };
 
 /** Ce qu'il faut pour écrire un message : la signature et les mots de secours. */
@@ -418,7 +421,7 @@ export const matchesBlocked = (p: Prospect, b: Blocked) => !!same(p, b);
 
 export const CALL_RESULTS = [
   ["absent", "Pas de réponse", "La suite continue"],
-  ["rappeler", "À rappeler", "Vous choisissez le jour"],
+  ["rappeler", "À rappeler", "Vous choisissez le jour et l'heure"],
   ["interesse", "Intéressé", "Relance dans 2 jours"],
   ["refus", "Pas intéressé", "Aucune relance"],
   ["numero", "Mauvais numéro", "Le numéro est retiré"],
@@ -457,7 +460,7 @@ export function splitRecipients(ps: Prospect[], s: ProspectionState) {
     else if (p.status === "inscrit" || knownPro(p, s)) reason = "Déjà professionnel affilié";
     else if (!p.email) reason = "Sans e-mail";
     else if (p.status === "pas_interesse") reason = "Pas intéressé";
-    else if (p.status === "interesse" || p.waiting) reason = "Déjà en discussion avec vous";
+    else if (p.status === "interesse" || p.status === "a_rappeler" || p.waiting) reason = "Déjà en discussion avec vous";
     else if (autoNext(p.id, s)) reason = "Déjà dans une campagne en cours";
     else if (recent && daysBetween(recent.at, s.day) < RECENT_DAYS) reason = `Contacté il y a moins de ${RECENT_DAYS} jours`;
     else if (seen.has(p.email)) reason = "Doublon : même e-mail";
@@ -547,6 +550,13 @@ export const campaignStats = (c: Campaign) => ({
   pending: c.recipients.filter((r) => r.state === "en_cours").length,
 });
 
+/** « jeudi 7 janvier à 14 h 30 », ou « aujourd'hui à 14 h ». */
+export function meetingDate(day: string, heure: string | null, today: string) {
+  const n = daysBetween(today, day);
+  const [h, m] = (heure ?? "").split(":");
+  return `${n === 0 ? "aujourd'hui" : n === 1 ? "demain" : n === -1 ? "hier" : weekDate(day)}${heure ? ` à ${Number(h)} h${m === "00" ? "" : ` ${m}`}` : ""}`;
+}
+
 /* ---------- À faire aujourd'hui ---------- */
 
 export type Task = { p: Prospect; why: string; action: "email" | "whatsapp" | "appel" | "ouvrir" };
@@ -565,14 +575,29 @@ export function todayTasks(s: ProspectionState) {
   const replies: Task[] = [];
   const followUps: Task[] = [];
   const calls: Task[] = [];
+  /** Les rappels promis pour aujourd'hui ou en retard, puis ceux des jours suivants. */
+  const meetings: Task[] = [];
+  const soon: Prospect[] = [];
   const due = new Map<string, { c: Campaign; r: Recipient }>();
   for (const c of s.campaigns) if (c.status === "en_cours") for (const r of c.recipients) if (r.state === "en_cours" && r.next && r.next <= s.day && isCall(c.messages[r.sent.length])) due.set(r.id, { c, r });
   for (const p of s.prospects) {
     if (p.status === "stop") continue;
+    const promised = p.status === "a_rappeler" && !!p.relance;
+    if (promised && p.relance! <= s.day) {
+      const said = p.history.find((e) => (e.kind === "appel" || e.kind === "statut") && /à rappeler/i.test(e.title))?.text;
+      const when = meetingDate(p.relance!, p.heure, s.day);
+      meetings.push({ p, why: `${p.relance! < s.day ? `En retard, prévu ${when}` : when.replace(/^./, (c) => c.toUpperCase())}${said ? `. ${said}` : ""}`, action: p.telephone ? "appel" : "ouvrir" });
+    } else if (promised) soon.push(p);
     // Une réponse passe avant tout, même après un refus ou une inscription.
     if (p.waiting) {
       const reply = p.history.find((e) => e.kind === "reponse");
       replies.push({ p, why: reply?.text || (reply?.mail?.files ? "Il a envoyé une pièce jointe." : "Il a répondu."), action: "ouvrir" });
+      continue;
+    }
+    if (promised) {
+      // Il a appelé avant le jour prévu : l'appel reste à noter.
+      const rang = p.relance! > s.day && p.telephone ? calledUs(p) : null;
+      if (rang) calls.push({ p, why: `${rang.title}, ${relativeDay(rang.at, s.day)}`, action: "appel" });
       continue;
     }
     const call = due.get(p.id);
@@ -601,9 +626,13 @@ export function todayTasks(s: ProspectionState) {
   const since = ({ p }: Task) => p.relance ?? due.get(p.id)?.r.next ?? "";
   calls.sort((a, b) => rank(a) - rank(b) || since(a).localeCompare(since(b)));
   followUps.sort((a, b) => Number(b.p.status === "interesse") - Number(a.p.status === "interesse") || a.p.relance!.localeCompare(b.p.relance!));
+  // À l'heure dite d'abord ; ceux sans heure ensuite.
+  const slot = (p: Prospect) => `${p.relance} ${p.heure ?? "99"}`;
+  meetings.sort((a, b) => slot(a.p).localeCompare(slot(b.p)));
+  soon.sort((a, b) => slot(a).localeCompare(slot(b)));
   const fresh = splitRecipients(s.prospects.filter((p) => p.status === "a_contacter"), s).ok;
   const toCall = s.prospects.filter((p) => p.status === "a_contacter" && !p.email && p.telephone && !p.relance);
-  return { replies, calls, followUps, fresh, toCall, autoToday: isOff(s.day) ? 0 : dueOn(s.campaigns, s.day, true), sentToday: sentOn(s, s.day) };
+  return { replies, meetings, soon, calls, followUps, fresh, toCall, autoToday: isOff(s.day) ? 0 : dueOn(s.campaigns, s.day, true), sentToday: sentOn(s, s.day) };
 }
 
 /* ---------- Import et export ---------- */
@@ -751,6 +780,6 @@ const HEADERS = FIELDS.map(([k]) => k as string);
 export const toCsv = (ps: Prospect[], s: ProspectionState) =>
   "\uFEFF" + [
     [...HEADERS, "statut", "prochaine_relance"].join(";"),
-    ...ps.map((p) => [...FIELDS.map(([k]) => (k === "notes" ? p.history.filter((e) => e.kind === "note").map((e) => e.text).join("\n") : p[k])), STATUS_LABELS[p.status], autoNext(p.id, s)?.date ?? p.relance ?? ""].map((v) => csvCell(String(v ?? ""))).join(";")),
+    ...ps.map((p) => [...FIELDS.map(([k]) => (k === "notes" ? p.history.filter((e) => e.kind === "note").map((e) => e.text).join("\n") : p[k])), STATUS_LABELS[p.status], autoNext(p.id, s)?.date ?? [p.relance, p.heure].filter(Boolean).join(" ")].map((v) => csvCell(String(v ?? ""))).join(";")),
   ].join("\r\n");
 export const MODEL_CSV = "\uFEFF" + [HEADERS.join(";"), "Agence Exemple;Agence immobilière;Camille;Exemple;camille@exemple.fr;06 00 00 00 40;https://exemple.fr;Lyon;69003;;Site de la société;https://exemple.fr/contact;2026-12-28;Gère une centaine de lots"].join("\r\n");

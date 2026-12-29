@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { autoNext, contactName, daysBetween, download, fold, getProspection, isCall, JOBS, lastAction, loadTexts, longDate, removeProspects, restoreProspection, setStatus, STATUS_LABELS, STATUSES, todayTasks, toCsv, useProspection, type Prospect } from "@/lib/prospection/store";
+import { autoNext, contactName, daysBetween, download, fold, getProspection, isCall, JOBS, lastAction, loadTexts, longDate, meetingDate, removeProspects, restoreProspection, setStatus, STATUS_LABELS, STATUSES, todayTasks, toCsv, useProspection, type Prospect } from "@/lib/prospection/store";
 import { ficheHref, FilterChip, plural, StatusPill } from "./ui";
 import { Confirm, Sheet } from "./sheet";
 
@@ -28,6 +28,7 @@ const Last = ({ row }: { row: Prospect }) => {
 function useNext(row: Prospect) {
   const s = useProspection();
   if (row.waiting) return { text: "Il attend votre réponse", tone: "text-amber-800 font-semibold" };
+  if (row.status === "a_rappeler" && row.relance) return { text: `${row.relance < s.day ? "En retard, " : ""}${meetingDate(row.relance, row.heure, s.day)}`.replace(/^./, (c) => c.toUpperCase()), tone: row.relance <= s.day ? "text-amber-800 font-semibold" : "" };
   const auto = autoNext(row.id, s);
   if (row.relance && (!auto || row.relance <= auto.date)) {
     const late = daysBetween(row.relance, s.day);
@@ -74,7 +75,7 @@ export function ProspectList({ onWrite, onImport }: { onWrite: (ids: string[]) =
   const [ids, setIds] = React.useState<Set<string>>(new Set());
   const [removing, setRemoving] = React.useState(false);
   const reset = <T,>(set: (v: T) => void) => (v: T) => { set(v); setPage(1); };
-  const today = React.useMemo(() => { const t = todayTasks(s); return new Set([...t.replies, ...t.calls, ...t.followUps].map((x) => x.p.id)); }, [s]);
+  const today = React.useMemo(() => { const t = todayTasks(s); return new Set([...t.replies, ...t.meetings, ...t.calls, ...t.followUps].map((x) => x.p.id)); }, [s]);
   const words = fold(search).split(" ").filter(Boolean);
   const digits = search.replace(/\D/g, "");
   const rows = s.prospects.filter((p) => {
@@ -135,7 +136,7 @@ export function ProspectList({ onWrite, onImport }: { onWrite: (ids: string[]) =
         <div role="region" aria-label="Contacts choisis" className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] z-40 mx-auto flex max-w-2xl items-center gap-1.5 rounded-xl border bg-background p-2 shadow-xl duration-200 animate-in fade-in slide-in-from-bottom-4 motion-reduce:slide-in-from-bottom-0">
           <Button variant="ghost" size="icon" className="size-11 md:size-10 shrink-0" aria-label="Tout décocher" onClick={() => setIds(new Set())}><X className="size-4" /></Button>
           <p className="mr-auto whitespace-nowrap text-sm font-semibold tabular-nums">{chosen.length}<span className="max-sm:sr-only"> {chosen.length > 1 ? "choisis" : "choisi"}</span></p>
-          <DropdownMenu><DropdownMenuTrigger asChild><Button variant="outline" className="h-11 md:h-10 gap-1 px-3">Statut<ChevronDown className="size-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end">{STATUSES.filter((x) => x !== "inscrit").map((x) => <DropdownMenuItem key={x} className="min-h-11 md:min-h-9" onSelect={() => move(x)}>{STATUS_LABELS[x]}</DropdownMenuItem>)}</DropdownMenuContent></DropdownMenu>
+          <DropdownMenu><DropdownMenuTrigger asChild><Button variant="outline" className="h-11 md:h-10 gap-1 px-3">Statut<ChevronDown className="size-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end">{STATUSES.filter((x) => x !== "inscrit" && x !== "a_rappeler").map((x) => <DropdownMenuItem key={x} className="min-h-11 md:min-h-9" onSelect={() => move(x)}>{STATUS_LABELS[x]}</DropdownMenuItem>)}</DropdownMenuContent></DropdownMenu>
           <Button variant="outline" size="icon" className="size-11 md:size-10 shrink-0" aria-label="Exporter les contacts choisis" onClick={() => save(chosen)}><Download className="size-4" /></Button>
           <Button variant="outline" size="icon" className="size-11 md:size-10 shrink-0" aria-label="Supprimer les contacts choisis" onClick={() => setRemoving(true)}><Trash2 className="size-4" /></Button>
           <Button className="h-11 md:h-10 gap-2 px-3" onClick={() => onWrite(chosen.map((p) => p.id))}><Mail className="size-4" />Écrire</Button>

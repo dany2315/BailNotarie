@@ -18,6 +18,7 @@ export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n > 
 const COLORS: Record<ProspectStatus, string> = {
   a_contacter: "bg-slate-100 text-slate-800",
   contacte: "bg-blue-100 text-blue-900",
+  a_rappeler: "bg-violet-100 text-violet-900",
   interesse: "bg-amber-100 text-amber-900",
   inscrit: "bg-green-100 text-green-900",
   pas_interesse: "bg-slate-100 text-slate-600",

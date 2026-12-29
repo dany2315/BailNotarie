@@ -62,6 +62,7 @@ async function refusal(p: Prospect | null, others: { blocked: Awaited<ReturnType
   if (p.status === "inscrit" || knownPro(p, others)) return "Inscrit";
   if (p.status === "pas_interesse") return "Refus";
   if (p.status === "interesse") return "Intéressé";
+  if (p.status === "a_rappeler") return "À rappeler";
   if (p.waiting) return "A répondu";
   if (!p.email) return "Sans e-mail";
   return null;

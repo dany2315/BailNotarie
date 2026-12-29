@@ -1,5 +1,6 @@
 "use server";
 
+import { NotificationType } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireStaff } from "@/lib/auth-helpers";
@@ -10,6 +11,7 @@ import { addDays, cleanEmail, fill, isBlocked, JOBS, SAMPLE, STATUSES, unknownVa
 import { cleanQuoted } from "@/lib/prospection/reply-text";
 import type { StoredMeta } from "@/lib/prospection/inbound";
 import { inboundClient, receptionState, replyDomain, type ReceptionState } from "@/lib/prospection/reception";
+import { planReminders } from "@/lib/prospection/meetings";
 import { resolveTeamNotificationsSafely } from "@/lib/notifications/notify";
 import { deliverProspectMail, requestSending, sentToday } from "@/lib/prospection/send";
 import { applyPatch, loadBlocked, optOut, PatchError, prospectionSettings, settingsState, stopFollowUps, toProspect } from "@/lib/prospection/server";
@@ -26,7 +28,7 @@ const contact = {
   societe: text(300), metier: z.enum(JOBS), prenom: text(120), nom: text(120), email: text(254), telephone: text(40), site: text(500), ville: text(120),
   code_postal: text(20), siret: text(20), source: text(300), source_url: text(1000), collecte_le: text(40),
 };
-const follow = { status: z.enum(STATUSES as [string, ...string[]]), relance: day.nullable(), waiting: z.boolean() };
+const follow = { status: z.enum(STATUSES as [string, ...string[]]), relance: day.nullable(), heure: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().optional(), waiting: z.boolean() };
 const message = z.object({ subject: text(300), body: text(20_000), delay: z.number().int().min(0).max(90), kind: z.literal("appel").optional() });
 const ids = z.array(id).max(20_000);
 const patchSchema = z.object({
@@ -61,6 +63,12 @@ export async function saveProspection(input: Patch): Promise<Result> {
   }
   try {
     if (await applyPatch(parsed.data as Patch, user.name || user.email)) await requestSending();
+    const { prospectsChanged = [], events = [] } = parsed.data;
+    const dated = prospectsChanged.filter((p) => p.fields.heure || p.fields.relance || p.fields.status === "a_rappeler").map((p) => p.id);
+    // Le rendez-vous est enregistré : une alerte impossible à préparer ne doit pas dire le contraire.
+    if (dated.length) await planReminders(dated).catch((error) => console.error("[prospection] alerte de rendez-vous non préparée", error));
+    const called = Array.from(new Set(events.filter((e) => e.kind === "appel").map((e) => e.prospectId))).slice(0, 50);
+    for (const targetId of called) await resolveTeamNotificationsSafely({ targetType: "PROSPECT", targetId, types: [NotificationType.PROSPECT_CALL_MISSED, NotificationType.PROSPECT_CALL_DUE] });
     return { success: true };
   } catch (error) {
     if (error instanceof PatchError) return fail(error.message);
@@ -99,7 +107,7 @@ export async function sendProspectEmail(input: { id: string; subject: string; bo
   const today = parisDay();
   await prisma.$transaction(async (db) => {
     await db.prospectEvent.create({ data: { id: `e-${sent.id}`, prospectId: p.id, day: today, kind: "email", title: `E-mail envoyé : ${mail.subject}`, text: mail.body, messageId: sent.id, authorName: user.name } });
-    await db.prospect.update({ where: { id: p.id }, data: { waiting: false, relance: workday(addDays(today, 4)), ...(p.status === "a_contacter" ? { status: "contacte" } : {}) } });
+    await db.prospect.update({ where: { id: p.id }, data: { waiting: false, ...(p.status === "a_rappeler" ? {} : { relance: workday(addDays(today, 4)) }), ...(p.status === "a_contacter" ? { status: "contacte" } : {}) } });
     await stopFollowUps(p.id, "Vous avez pris le relais", {}, db);
   });
   await resolveTeamNotificationsSafely({ targetType: "PROSPECT", targetId: p.id });

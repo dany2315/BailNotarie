@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { sendProspectEmail } from "@/lib/actions/prospection";
 import { parisDay } from "@/lib/affiliation/format";
 import { patchesBetween, type Patch } from "./patch";
-import { addDays, advance, CALL_RESULTS, callStep, canEditMessage, DEFAULT_FALLBACKS, dueDate, isCall, matchesBlocked, sendDay, STATUS_LABELS, workday, type Blocked, type CallResult, type Campaign, type CampaignDraft, type Contact, type EventKind, type ImportLine, type Prospect, type ProspectEvent, type ProspectionState, type ProspectStatus, type Recipient } from "./rules";
+import { addDays, advance, CALL_RESULTS, callStep, canEditMessage, DEFAULT_FALLBACKS, dueDate, isCall, matchesBlocked, meetingDate, sendDay, STATUS_LABELS, workday, type Blocked, type CallResult, type Campaign, type CampaignDraft, type Contact, type EventKind, type ImportLine, type Prospect, type ProspectEvent, type ProspectionState, type ProspectStatus, type Recipient } from "./rules";
 
 export * from "./rules";
 
@@ -59,7 +59,7 @@ export function flush(): Promise<unknown> {
 const busy = () => saving > 0 || timer !== null;
 
 type Loaded = Omit<ProspectionState, "prospects"> & { prospects: Array<Partial<Prospect> & Pick<Prospect, "id" | "history">> };
-const BLANK: Omit<Prospect, "id" | "history"> = { societe: "", metier: "Autre", prenom: "", nom: "", email: "", telephone: "", site: "", ville: "", code_postal: "", siret: "", source: "", source_url: "", collecte_le: "", status: "a_contacter", relance: null };
+const BLANK: Omit<Prospect, "id" | "history"> = { societe: "", metier: "Autre", prenom: "", nom: "", email: "", telephone: "", site: "", ville: "", code_postal: "", siret: "", source: "", source_url: "", collecte_le: "", status: "a_contacter", relance: null, heure: null };
 /** Relit tout en base. Sans `force`, ne remplace jamais un changement en cours d'enregistrement. */
 export async function loadProspection(force = false) {
   if (!force && (busy() || status === "charge")) return;
@@ -133,7 +133,7 @@ export async function sendEmail(id: string, draft: { subject: string; body: stri
 export const newId = (prefix: string) => `${prefix}${crypto.randomUUID()}`;
 const event = (kind: EventKind, title: string, text?: string): ProspectEvent => ({ id: newId("e"), at: status === "pret" ? state.day : parisDay(), kind, title, ...(text ? { text } : {}) });
 
-const STOP_REASON: Partial<Record<ProspectStatus, string>> = { interesse: "Intéressé", inscrit: "Inscrit", pas_interesse: "Refus", stop: "Ne plus contacter" };
+const STOP_REASON: Partial<Record<ProspectStatus, string>> = { a_rappeler: "À rappeler", interesse: "Intéressé", inscrit: "Inscrit", pas_interesse: "Refus", stop: "Ne plus contacter" };
 
 const halt = (campaigns: Campaign[], ids: string[], reason: string, extra: Partial<Recipient> = {}): Campaign[] =>
   campaigns.map((c) => ({
@@ -165,11 +165,23 @@ export function setStatus(ids: string[], status: ProspectStatus, note?: string) 
     prospects: state.prospects.map((p) => (!moved.includes(p.id) ? p : {
       ...p, status, waiting: false,
       relance: status === "stop" || status === "pas_interesse" ? null : p.relance,
+      heure: null,
       history: [event(status === "stop" ? "stop" : "statut", status === "stop" ? "Marqué « Ne plus contacter »" : `Statut : ${STATUS_LABELS[status]}`, note), ...p.history],
     })),
   });
   return moved.length;
 }
+
+/** Rendez-vous téléphonique : la personne passe « À rappeler », et plus rien ne part tout seul. */
+export function setMeeting(id: string, day: string, heure: string | null, note = "") {
+  commit({
+    ...state,
+    campaigns: halt(state.campaigns, [id], "À rappeler"),
+    prospects: state.prospects.map((p) => (p.id !== id || p.optedOut || p.status === "inscrit" || p.status === "stop" ? p : { ...p, status: "a_rappeler", relance: day, heure, waiting: false, history: [event("statut", `À rappeler : ${fixedDate(day, heure)}`, note.trim() || undefined), ...p.history] })),
+  });
+}
+/** Dans l'historique, la date se lit toujours en entier. */
+const fixedDate = (day: string, heure: string | null) => meetingDate(day, heure, "2000-01-01");
 
 export function removeProspects(ids: string[]) {
   commit({ ...state, prospects: state.prospects.filter((p) => !ids.includes(p.id)), campaigns: halt(state.campaigns, ids, "Fiche supprimée") });
@@ -186,25 +198,27 @@ export function logWhatsapp(id: string, text: string) {
   commit({
     ...state,
     campaigns: halt(state.campaigns, [id], "Vous avez pris le relais"),
-    prospects: state.prospects.map((x) => (x.id !== id ? x : { ...x, waiting: false, status: x.status === "a_contacter" ? "contacte" : x.status, relance: workday(addDays(state.day, 4)), history: [event("whatsapp", "WhatsApp envoyé", text), ...x.history] })),
+    prospects: state.prospects.map((x) => (x.id !== id ? x : { ...x, waiting: false, status: x.status === "a_contacter" ? "contacte" : x.status, relance: x.status === "a_rappeler" ? x.relance : workday(addDays(state.day, 4)), history: [event("whatsapp", "WhatsApp envoyé", text), ...x.history] })),
   });
 }
 
 /** Note un appel. Sans réponse, la campagne passe à l'étape suivante ; s'il a décroché, elle s'arrête. */
-export function logCall(id: string, result: CallResult, note: string, when: string): { mail: string | null } {
+export function logCall(id: string, result: CallResult, note: string, when: { day: string; heure: string }): { mail: string | null } {
   const p = state.prospects.find((x) => x.id === id);
   if (!p) return { mail: null };
   const label = CALL_RESULTS.find(([k]) => k === result)![1];
-  const history = [event("appel", `Appel : ${label.toLowerCase()}`, note.trim() || undefined), ...p.history];
+  const history = [event("appel", `Appel : ${label.toLowerCase()}${result === "rappeler" ? ` ${fixedDate(when.day, when.heure || null)}` : ""}`, note.trim() || undefined), ...p.history];
   const soon = workday(addDays(state.day, 2));
   const reached = result !== "absent" && result !== "numero";
   const at = callStep(id, state);
   const then = at && (reached ? { sent: [...at.r.sent, state.day], next: null, state: "en_cours" as const } : result === "numero" ? advance(at.c.messages, [...at.r.sent, ""], false) : advance(at.c.messages, [...at.r.sent, state.day], !!p.telephone));
   let campaigns = at && then ? state.campaigns.map((c) => (c.id !== at.c.id ? c : { ...c, recipients: c.recipients.map((r) => (r.id === id ? { ...r, ...then } : r)) })) : state.campaigns;
   if (reached) campaigns = halt(campaigns, [id], result === "refus" ? "Refus" : result === "stop" ? "Ne plus contacter" : "Vous l'avez eu au téléphone");
-  const patch: Partial<Prospect> = { history, ...(reached ? { waiting: false } : {}) };
+  const patch: Partial<Prospect> = { history, heure: null, ...(reached ? { waiting: false } : {}) };
   if (result === "absent") Object.assign(patch, { relance: then?.next ? null : then ? workday(addDays(state.day, 7)) : soon, status: p.status === "a_contacter" ? "contacte" : p.status });
-  if (result === "rappeler") Object.assign(patch, { relance: when || soon, status: p.status === "a_contacter" ? "contacte" : p.status });
+  // Rendez-vous manqué : il reste « À rappeler », le jour ouvré suivant.
+  if (result === "absent" && p.status === "a_rappeler") Object.assign(patch, { relance: workday(addDays(state.day, 1)) });
+  if (result === "rappeler") Object.assign(patch, { relance: when.day || soon, heure: when.heure || null, status: "a_rappeler" });
   if (result === "interesse") Object.assign(patch, { relance: soon, status: "interesse" });
   if (result === "refus") Object.assign(patch, { relance: null, status: "pas_interesse" });
   if (result === "stop") Object.assign(patch, { relance: null, status: "stop" });
@@ -287,7 +301,7 @@ export function importLines(lines: ImportLine[], complete: boolean) {
   return { added: added.length, completed };
 }
 function newProspect(contact: Contact, how: string, notes: string): Prospect {
-  return { ...contact, id: newId("p"), status: "a_contacter", relance: null, history: [...(notes ? [event("note", "Note", notes)] : []), event("import", how, contact.source ? `Source : ${contact.source}` : undefined)] };
+  return { ...contact, id: newId("p"), status: "a_contacter", relance: null, heure: null, history: [...(notes ? [event("note", "Note", notes)] : []), event("import", how, contact.source ? `Source : ${contact.source}` : undefined)] };
 }
 export function addProspect(contact: Contact, notes: string) {
   const p = newProspect(contact, "Ajouté à la main", notes);

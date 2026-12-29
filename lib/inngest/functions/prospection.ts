@@ -1,4 +1,5 @@
 import { inngest } from "@/lib/inngest/client";
+import { planReminders, remind, type Reminder } from "@/lib/prospection/meetings";
 import { sendDueBatch } from "@/lib/prospection/send";
 
 /**
@@ -17,4 +18,18 @@ export const sendProspectionMails = inngest.createFunction(
     }
     return { sent };
   },
+);
+
+/** Chaque matin, les alertes des rendez-vous téléphoniques du jour. */
+export const planProspectMeetings = inngest.createFunction(
+  { id: "prospection-meetings", retries: 3 },
+  { cron: "TZ=Europe/Paris 0 6 * * *" },
+  async ({ step }) => ({ planned: await step.run("rendez-vous", () => planReminders()) }),
+);
+
+/** Dix minutes avant un rendez-vous. */
+export const remindProspectMeeting = inngest.createFunction(
+  { id: "prospection-meeting-reminder", retries: 3 },
+  { event: "prospection/meeting.reminder" },
+  async ({ event, step }) => step.run("alerte", () => remind(event.data as Reminder)),
 );

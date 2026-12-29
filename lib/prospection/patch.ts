@@ -2,7 +2,7 @@ import type { Blocked, Campaign, CampaignDraft, Contact, Prospect, ProspectEvent
 
 /* Ce qui a changé entre deux états : le navigateur l'envoie au serveur, qui n'écrit que ces lignes. */
 
-export type ProspectFields = Contact & { status: ProspectStatus; relance: string | null; waiting: boolean };
+export type ProspectFields = Contact & { status: ProspectStatus; relance: string | null; heure: string | null; waiting: boolean };
 export type EventRow = Omit<ProspectEvent, "more" | "time" | "mail"> & { prospectId: string };
 /** Seulement ce qui a changé : une ouverture arrivée entre-temps n'est jamais effacée. */
 export type RecipientFields = Pick<Recipient, "state" | "next"> & { reason: string | null; opened: boolean; replied: boolean; registered: boolean };
@@ -29,7 +29,7 @@ export type Patch = {
   campaignsCreated?: CampaignCreate[];
 };
 
-const FIELDS: Array<keyof ProspectFields> = ["societe", "metier", "prenom", "nom", "email", "telephone", "site", "ville", "code_postal", "siret", "source", "source_url", "collecte_le", "status", "relance", "waiting"];
+const FIELDS: Array<keyof ProspectFields> = ["societe", "metier", "prenom", "nom", "email", "telephone", "site", "ville", "code_postal", "siret", "source", "source_url", "collecte_le", "status", "relance", "heure", "waiting"];
 const fieldsOf = (p: Prospect) => Object.fromEntries(FIELDS.map((k) => [k, k === "waiting" ? !!p.waiting : p[k]])) as ProspectFields;
 const eventsOf = (p: Prospect, known?: Set<string>): EventRow[] => p.history.filter((e) => !known?.has(e.id)).map(({ id, at, kind, title, text }) => ({ id, at, kind, title, ...(text ? { text } : {}), prospectId: p.id }));
 

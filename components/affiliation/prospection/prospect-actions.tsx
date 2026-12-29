@@ -13,6 +13,7 @@ import { addDays, autoNext, CALL_RESULTS, callStep, canSend, contactName, fill, 
 import { cn } from "@/lib/utils";
 import { selectClass } from "./contact-form";
 import { draftError, MessageEditor, Script, SaveTemplateButton, TestButton, type Draft } from "./message-editor";
+import { MeetingFields, type When } from "./meeting";
 import { Sheet, SheetFooter, useKept } from "./sheet";
 import { SendingOff } from "./ui";
 
@@ -109,11 +110,11 @@ function CallBody({ p, close, calls }: { p: Prospect; close: () => void; calls?:
   const after = at?.c.messages[at.step + 1];
   const script = at ? at.c.messages[at.step].body : s.templates.find((t) => t.id === "appel1")?.body ?? "";
   const before = p.history.filter((e) => ["email", "reponse", "note", "appel", "ligne"].includes(e.kind)).slice(0, 3);
-  const absent = after ? (!isCall(after) && after.delay === 0 ? "l'e-mail suivant part tout seul" : "la campagne continue") : at ? "c'était la dernière étape" : "relance dans 2 jours";
+  const absent = after ? (!isCall(after) && after.delay === 0 ? "l'e-mail suivant part tout seul" : "la campagne continue") : at ? "c'était la dernière étape" : p.status === "a_rappeler" ? "il reste à rappeler le prochain jour ouvré" : "relance dans 2 jours";
   const [talked, setTalked] = React.useState(false);
   const [result, setResult] = React.useState<CallResult | null>(null);
   const [note, setNote, forget] = useKept(`appel/${p.id}`, () => "");
-  const [when, setWhen] = React.useState(workday(addDays(s.day, 1)));
+  const [when, setWhen] = React.useState<When>({ day: workday(addDays(s.day, 1)), heure: "" });
   const top = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => { if (talked) top.current?.scrollIntoView({ block: "start" }); }, [talked]);
   const save = (outcome: CallResult) => {
@@ -128,7 +129,7 @@ function CallBody({ p, close, calls }: { p: Prospect; close: () => void; calls?:
       <fieldset><legend className="mb-2 font-semibold">Qu&apos;est-ce que ça a donné ?</legend>
         <div className="divide-y overflow-hidden rounded-xl border bg-card">{CALL_RESULTS.filter(([k]) => k !== "absent").map(([k, l, hint]) => <label key={k} className={cn("flex min-h-14 cursor-pointer items-center justify-between gap-3 px-4 py-2 transition-colors active:bg-muted has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-inset has-[:focus-visible]:ring-ring", result === k ? "bg-primary/[0.07]" : "hover:bg-muted/60")}><input type="radio" name="resultat" className="sr-only" checked={result === k} onChange={() => setResult(k)} /><span><span className="block font-semibold">{l}</span><span className="block text-[13px] leading-snug text-muted-foreground">{hint}</span></span><CheckCircle2 aria-hidden className={cn("size-5 shrink-0 text-primary transition-opacity duration-150", result === k ? "opacity-100" : "opacity-0")} /></label>)}</div>
       </fieldset>
-      {result === "rappeler" && <div className="space-y-1.5"><Label htmlFor="a-jour">Rappeler le</Label><Input id="a-jour" type="date" required min={s.day} value={when} onChange={(e) => setWhen(e.target.value)} />{when && <p className="text-[13px] text-muted-foreground">{weekDate(when)}</p>}</div>}
+      {result === "rappeler" && <MeetingFields value={when} onChange={setWhen} />}
       <div className="space-y-1.5"><Label htmlFor="a-note">Note, si besoin</Label><Textarea id="a-note" rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="3 baux par mois, rappeler le matin" /></div>
       <SheetFooter><Button type="submit" className="h-12 text-base md:flex-1" disabled={!result}>{calls?.left ? "Enregistrer, puis le suivant" : "Enregistrer"}</Button><Button type="button" variant="ghost" className="h-11 md:order-first md:h-12" onClick={() => setTalked(false)}>Revenir au script</Button></SheetFooter>
     </form>
