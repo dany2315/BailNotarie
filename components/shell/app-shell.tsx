@@ -11,6 +11,7 @@ import {
   Link as LinkIcon,
   Settings,
   LogOut,
+  ChevronRight,
   ChevronUp,
   CreditCard,
   BellRing,
@@ -72,8 +73,8 @@ const navigation = [
   { name: "Réglages des alertes", href: "/interface/notifications", icon: BellRing },
 ];
 
-/** Sous-menu d'Affiliation. Les pages de la prospection s'ouvrent quand on y est. */
-const PROSPECTION = "/interface/affiliation/prospection";
+const AFFILIATION = "/interface/affiliation";
+const PROSPECTION = `${AFFILIATION}/prospection`;
 const PROSPECTION_PAGES = [
   { name: "À faire aujourd'hui", href: PROSPECTION },
   { name: "Réponses", href: `${PROSPECTION}/reponses` },
@@ -82,20 +83,49 @@ const PROSPECTION_PAGES = [
   { name: "Modèles", href: `${PROSPECTION}/modeles` },
   { name: "Réglages", href: `${PROSPECTION}/reglages` },
 ];
-function AffiliationSubMenu({ pathname, onPick }: { pathname: string; onPick?: () => void }) {
+/** Lignes du menu : assez hautes pour le doigt sur téléphone. */
+const ROW = "h-11 md:h-8";
+
+/** Partie du menu qui se déplie et se replie. Fermée, elle ne se lit ni ne se touche. */
+function Fold({ id, open, children }: { id: string; open: boolean; children: React.ReactNode }) {
+  return (
+    <div id={id} inert={!open} className={cn("grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none", open ? "grid-rows-[1fr]" : "grid-rows-[0fr] opacity-0")}>
+      <div className="min-h-0 overflow-hidden">{children}</div>
+    </div>
+  );
+}
+const Arrow = ({ open }: { open: boolean }) => <ChevronRight aria-hidden className={cn("ml-auto size-4 shrink-0 text-current! transition-transform duration-200 motion-reduce:transition-none", open && "rotate-90")} />;
+
+/** Affiliation : toucher la ligne ouvre ou ferme la suite. */
+function AffiliationMenu({ item, pathname, onPick }: { item: (typeof navigation)[number]; pathname: string; onPick?: () => void }) {
+  const { state, isMobile } = useSidebar();
   const inside = pathname.startsWith(PROSPECTION);
-  const pros = pathname.startsWith("/interface/affiliation") && !inside;
+  const here = isNavActive(item, pathname);
+  const [open, setOpen] = React.useState(here);
+  const [prospecting, setProspecting] = React.useState(inside);
+  // En arrivant sur une de ces pages, sa place dans le menu se voit.
+  React.useEffect(() => { if (here) setOpen(true); }, [here]);
+  React.useEffect(() => { if (inside) setProspecting(true); }, [inside]);
   // Importer part de la page Contacts.
   const current = /\/importer$/.test(pathname) ? `${PROSPECTION}/contacts` : pathname;
-  const link = "h-9 md:h-8";
+  // Menu réduit aux icônes : pas de place pour la suite, l'icône mène à la page.
+  if (state === "collapsed" && !isMobile) return <SidebarMenuButton asChild isActive={here} tooltip={item.name}><Link href={item.href}><item.icon /><span>{item.name}</span></Link></SidebarMenuButton>;
+  const page = (name: string, href: string, active: boolean) => <SidebarMenuSubItem key={href}><SidebarMenuSubButton asChild isActive={active} className={ROW}><Link href={href} prefetch={href.startsWith(PROSPECTION) || undefined} onClick={onPick} aria-current={active ? "page" : undefined}><span>{name}</span></Link></SidebarMenuSubButton></SidebarMenuSubItem>;
   return (
-    <SidebarMenuSub>
-      <SidebarMenuSubItem><SidebarMenuSubButton asChild isActive={pros} className={link}><Link href="/interface/affiliation" onClick={onPick} aria-current={pros ? "page" : undefined}><span>Professionnels</span></Link></SidebarMenuSubButton></SidebarMenuSubItem>
-      <SidebarMenuSubItem>
-        <SidebarMenuSubButton asChild className={cn(link, inside && "font-semibold")}><Link href={PROSPECTION} onClick={onPick}><span>Prospection</span></Link></SidebarMenuSubButton>
-        {inside && <SidebarMenuSub className="mr-0 pr-0">{PROSPECTION_PAGES.map((page) => { const active = page.href === PROSPECTION ? current === PROSPECTION : current.startsWith(page.href); return <SidebarMenuSubItem key={page.href}><SidebarMenuSubButton asChild isActive={active} className={link}><Link href={page.href} onClick={onPick} aria-current={active ? "page" : undefined}><span>{page.name}</span></Link></SidebarMenuSubButton></SidebarMenuSubItem>; })}</SidebarMenuSub>}
-      </SidebarMenuSubItem>
-    </SidebarMenuSub>
+    <>
+      <SidebarMenuButton isActive={here && !open} className={cn(ROW, here && "font-medium")} aria-expanded={open} aria-controls="menu-affiliation" onClick={() => setOpen(!open)}><item.icon /><span>{item.name}</span><Arrow open={open} /></SidebarMenuButton>
+      <Fold id="menu-affiliation" open={open}>
+        <SidebarMenuSub className="mr-0 pr-0">
+          {page("Partenaires", AFFILIATION, here && !inside)}
+          <SidebarMenuSubItem>
+            <SidebarMenuSubButton asChild isActive={inside && !prospecting} className={cn(ROW, "w-full", inside && "font-medium")}><button type="button" aria-expanded={prospecting} aria-controls="menu-prospection" onClick={() => setProspecting(!prospecting)}><span>Prospection</span><Arrow open={prospecting} /></button></SidebarMenuSubButton>
+            <Fold id="menu-prospection" open={prospecting}>
+              <SidebarMenuSub className="mr-0 pr-0">{PROSPECTION_PAGES.map((x) => page(x.name, x.href, x.href === PROSPECTION ? current === PROSPECTION : current.startsWith(x.href)))}</SidebarMenuSub>
+            </Fold>
+          </SidebarMenuSubItem>
+        </SidebarMenuSub>
+      </Fold>
+    </>
   );
 }
 
@@ -103,47 +133,6 @@ function isNavActive(item: (typeof navigation)[number], pathname: string | null)
   if (!pathname) return false;
   if (item.exact) return pathname === item.href || pathname === item.href + "/";
   return pathname === item.href || pathname.startsWith(item.href + "/");
-}
-
-/**
- * Navigation sur téléphone : une seule ligne qui défile sous l'en-tête, pour
- * changer de section sans ouvrir le menu latéral (qui garde le compte et la
- * déconnexion).
- */
-function MobileNav() {
-  const pathname = usePathname();
-  const listRef = React.useRef<HTMLUListElement>(null);
-
-  // Garder la section active visible (ex. « Notifications », en fin de ligne).
-  React.useEffect(() => {
-    const active = listRef.current?.querySelector<HTMLElement>('[aria-current="page"]');
-    active?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [pathname]);
-
-  return (
-    <nav aria-label="Navigation" className="border-b bg-background md:hidden">
-      <ul ref={listRef} className="flex gap-1 overflow-x-auto px-2 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {navigation.map((item) => {
-          const active = isNavActive(item, pathname);
-          return (
-            <li key={item.href} className="shrink-0">
-              <Link
-                href={item.href}
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  "flex min-h-10 items-center gap-1.5 rounded-lg px-3 text-sm font-medium whitespace-nowrap",
-                  active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                )}
-              >
-                <item.icon className="size-4" />
-                {item.name}
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-    </nav>
-  );
 }
 
 function AppSidebar() {
@@ -186,15 +175,17 @@ function AppSidebar() {
             <SidebarMenu>
               {navigation.map((item) => {
                 const isActive = isNavActive(item, pathname);
+                const pick = isMobile ? () => toggleSidebar() : undefined;
                 return (
-                  <SidebarMenuItem key={item.name} >
-                    <SidebarMenuButton asChild isActive={isActive} tooltip={item.name} >
-                      <Link href={item.href} onClick={isMobile ? () => toggleSidebar() : undefined}>
-                        <item.icon />
-                        <span>{item.name}</span>
-                      </Link>
-                    </SidebarMenuButton>
-                    {item.href === "/interface/affiliation" && <AffiliationSubMenu pathname={pathname ?? ""} onPick={isMobile ? () => toggleSidebar() : undefined} />}
+                  <SidebarMenuItem key={item.name}>
+                    {item.href === AFFILIATION ? <AffiliationMenu item={item} pathname={pathname ?? ""} onPick={pick} /> : (
+                      <SidebarMenuButton asChild isActive={isActive} tooltip={item.name} className={ROW}>
+                        <Link href={item.href} onClick={pick} aria-current={isActive ? "page" : undefined}>
+                          <item.icon />
+                          <span>{item.name}</span>
+                        </Link>
+                      </SidebarMenuButton>
+                    )}
                   </SidebarMenuItem>
                 );
               })}
@@ -202,18 +193,19 @@ function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-      <SidebarFooter>
+      {/* Compte : un cadre net, au-dessus de la barre de l'iPhone. */}
+      <SidebarFooter className="border-t border-sidebar-border max-md:px-3 max-md:pt-3 max-md:pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
         <SidebarMenu>
           <SidebarMenuItem>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <SidebarMenuButton tooltip="Utilisateur" className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground">
-                 <UserIcon className="size-4" />
+                <SidebarMenuButton size="lg" tooltip="Mon compte" className="border border-sidebar-border bg-card shadow-xs group-data-[collapsible=icon]:border-0 group-data-[collapsible=icon]:bg-transparent group-data-[collapsible=icon]:shadow-none data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground max-md:h-14">
+                  <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground uppercase">{session?.user?.name?.trim().charAt(0) || <UserIcon className="size-4" />}</span>
                   <div className="grid flex-1 text-left text-sm leading-tight">
-                    <span className="truncate font-semibold">
+                    <span className="truncate font-semibold capitalize">
                       {session?.user?.name || "Utilisateur"}
                     </span>
-                    <span className="truncate text-xs text-sidebar-foreground/70">
+                    <span className="truncate text-xs text-sidebar-foreground/80">
                       {session?.user?.email || ""}
                     </span>
                   </div>
@@ -284,7 +276,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <AppSidebar />
       <SidebarInset className="rounded-xl overflow-hidden shadow-4xl ">
         <header className="sticky top-0 z-40 flex h-16 shrink-0 items-center gap-x-2 sm:gap-x-4 border-b bg-background px-2 sm:px-6 lg:px-8">
-          <SidebarTrigger className="pl-4 sm:p-0 flex-shrink-0 mr-4" />
+          <SidebarTrigger className="flex-shrink-0 max-md:size-11 md:mr-4" />
           <Separator orientation="vertical" className=" sm:block" />
           <div className="flex flex-1 gap-x-2 sm:gap-x-4 self-stretch lg:gap-x-6 min-w-0 ml-2">
             <div className="flex items-center gap-x-2 sm:gap-x-4 lg:gap-x-6 flex-1 min-w-0 overflow-hidden">
@@ -295,7 +287,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
         </header>
-        <MobileNav />
         {/* Téléphone : la fin de la page remonte au-dessus de la barre de l'iPhone et des boutons flottants. */}
         <main className="px-4 pt-6 pb-[calc(env(safe-area-inset-bottom)+6rem)] sm:px-6 md:pb-6 lg:px-8">
           {/* Téléphone : tirer la page vers le bas la recharge. */}
