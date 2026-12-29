@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useProData } from "@/lib/affiliation/pro-store";
-import { MIN_WITHDRAWAL, TIER_AFTER } from "@/lib/affiliation/types";
+import { TIER_AFTER, withdrawalBlock } from "@/lib/affiliation/types";
 import { AnimatedEuro, euro } from "./pro-ui";
 
 const GOAL = TIER_AFTER;
@@ -30,9 +30,10 @@ export function BlueSlab({ children, className }: { children: React.ReactNode; c
 }
 
 export function BalanceCard({ onWithdraw, stacked = false }: { onWithdraw?: () => void; stacked?: boolean }) {
-  const { balance, coming, requested, signedHousing, rates, suspended, companyPending } = useProData();
+  const data = useProData();
+  const { balance, coming, requested, signedCount, signedHousing, rates } = data;
   const left = Math.max(GOAL - signedHousing, 0);
-  const ready = balance >= MIN_WITHDRAWAL;
+  const block = withdrawalBlock(data);
   const cta = "group inline-flex h-12 items-center justify-between gap-5 rounded-full bg-white pl-6 pr-1.5 text-[14.5px] font-semibold text-[#1f45c4] transition-[transform,background-color] hover:bg-[#eef3ff] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#3563e9]";
   const arrow = (
     <span className="flex size-9 items-center justify-center rounded-full bg-[#3563e9] text-white transition-transform duration-300 group-hover:rotate-45">
@@ -49,22 +50,16 @@ export function BalanceCard({ onWithdraw, stacked = false }: { onWithdraw?: () =
             <AnimatedEuro value={balance} />
           </p>
           <p className="mt-3 min-h-[1.5rem] text-[15px] text-white/90">
-            {coming > 0 ? <><strong className="font-semibold text-white">{euro(coming)}</strong> en route</> : "Votre premier gain arrive avec le premier bail signé"}
-            {requested > 0 && <>, {euro(requested)} en cours de versement</>}
+            {coming > 0 ? <><strong className="font-semibold text-white">{euro(coming)}</strong> en route</> : requested > 0 ? null : signedCount > 0 ? "Votre prochain gain arrive avec le prochain bail signé" : "Votre premier gain arrive avec le premier bail signé"}
+            {requested > 0 && <>{coming > 0 && ", "}{euro(requested)} en cours de versement</>}
           </p>
           <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
-            {suspended ? (
-              <p className="rounded-full bg-white/15 px-4 py-2.5 text-[13.5px] font-medium">Compte suspendu, retraits bloqués</p>
-            ) : companyPending ? (
-              <p className="rounded-full bg-white/15 px-4 py-2.5 text-[13.5px] font-medium">Retraits ouverts dès que votre société est vérifiée</p>
-            ) : ready ? (
-              onWithdraw ? (
-                <button type="button" onClick={onWithdraw} className={cta}>Demander un retrait{arrow}</button>
-              ) : (
-                <Link href="/pro/espace/retraits" className={cta}>Demander un retrait{arrow}</Link>
-              )
+            {block ? (
+              <p className="rounded-3xl bg-white/15 px-4 py-2.5 text-[13.5px] font-medium leading-snug">{block}</p>
+            ) : onWithdraw ? (
+              <button type="button" onClick={onWithdraw} className={cta}>Demander un retrait{arrow}</button>
             ) : (
-              <p className="rounded-full bg-white/15 px-4 py-2.5 text-[13.5px] font-medium">Retrait possible dès 30 €</p>
+              <Link href="/pro/espace/retraits" className={cta}>Demander un retrait{arrow}</Link>
             )}
           </div>
         </div>

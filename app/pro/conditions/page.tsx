@@ -55,7 +55,7 @@ const ARTICLES: Array<{ title: string; body: Block[] }> = [
     "En cas de doute, par exemple un même nom, un même téléphone ou un même dirigeant, BailNotarie peut bloquer la commission le temps de vérifier et demander des explications au Professionnel.",
   ] },
   { title: "Retraits et paiement", body: [
-    "Le Professionnel peut demander un retrait dès que son solde disponible atteint 30 €. Il joint une facture conforme, établie au nom de DS Sync, du montant demandé.",
+    "Le Professionnel peut demander un retrait dès que son solde disponible atteint 30 €, une demande à la fois. Il joint une facture conforme, établie au nom de DS Sync, du montant demandé.",
     "Au premier retrait, il fournit l'IBAN et le RIB d'un compte ouvert au nom de sa société. Après l'enregistrement du compte, BailNotarie efface le RIB et l'IBAN complet et ne garde que les quatre derniers chiffres et une empreinte technique.",
     "Le virement est fait au plus tard 30 jours après la réception d'une facture conforme. Une demande incomplète ou inexacte peut être refusée, avec le motif. La somme revient alors dans le solde.",
     "Le Professionnel déclare lui-même ses revenus et paie ses impôts et cotisations. BailNotarie déclare à l'administration les sommes versées lorsque la loi l'exige.",

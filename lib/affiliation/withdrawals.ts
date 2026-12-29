@@ -1,5 +1,5 @@
 // Module serveur interne : demande de retrait d'un professionnel.
-import { AffiliateCommissionStatus as CS, AffiliateStatus, NotificationType, type Affiliate } from "@prisma/client";
+import { AffiliateCommissionStatus as CS, AffiliateStatus, AffiliateWithdrawalStatus as WS, NotificationType, type Affiliate } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { notifyTeamSafely } from "@/lib/notifications/notify";
 import { deleteFileFromS3, generateS3FileKey, uploadFileToS3 } from "@/lib/utils/s3-client";
@@ -32,6 +32,8 @@ export async function eraseFile(key: string | null | undefined) {
 export async function requestWithdrawal(pro: Affiliate, form: FormData) {
   if (pro.status === AffiliateStatus.REVIEW) throw new WithdrawalError("Nous vérifions encore votre société. Les retraits s'ouvrent ensuite.");
   if (pro.status !== AffiliateStatus.ACTIVE) throw new WithdrawalError("Votre compte est suspendu. Écrivez-nous pour en parler.");
+  // Un retrait à la fois : le RIB et l'IBAN d'une 2e demande ne seraient pas effacés avec ceux de la première.
+  if (await prisma.affiliateWithdrawal.count({ where: { affiliateId: pro.id, status: WS.REQUESTED } })) throw new WithdrawalError("Un retrait est déjà en cours. Vous pourrez en demander un autre dès qu'il sera versé.");
   const available = await prisma.affiliateCommission.aggregate({ where: { affiliateId: pro.id, status: CS.AVAILABLE }, _sum: { amount: true } });
   const balance = available._sum.amount ?? 0;
   if (balance < MIN_WITHDRAWAL * 100) throw new WithdrawalError(`Le retrait est possible dès ${MIN_WITHDRAWAL} €.`);

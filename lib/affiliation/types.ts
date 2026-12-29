@@ -88,6 +88,15 @@ export const MONEY_LABELS: Record<MoneyStatus, string> = {
 
 export const JOBS = ["Agence immobilière", "Gestionnaire", "Mandataire", "Courtier en prêt", "Courtier en assurance", "Marchand de biens"];
 export const MIN_WITHDRAWAL = 30;
+/** Pourquoi un retrait n'est pas possible maintenant, dit au professionnel ; null s'il peut le demander. */
+export function withdrawalBlock(d: Pick<ProData, "balance" | "requested" | "suspended" | "companyPending">): string | null {
+  if (d.suspended) return "Compte suspendu, retraits bloqués";
+  if (d.companyPending) return "Retraits ouverts dès que votre société est vérifiée";
+  if (d.requested > 0) return "Un retrait est en cours. Le prochain s'ouvre dès qu'il est versé";
+  if (d.balance >= MIN_WITHDRAWAL) return null;
+  if (d.balance <= 0) return `Retrait possible dès ${MIN_WITHDRAWAL} €`;
+  return `Encore ${(MIN_WITHDRAWAL - d.balance).toLocaleString("fr-FR")} € pour demander un retrait`;
+}
 /** À partir de ce nombre de baux d'habitation déjà signés, le tarif du palier s'applique. */
 export const TIER_AFTER = 10;
 export const TERMS_VERSION = "2026-12-28";

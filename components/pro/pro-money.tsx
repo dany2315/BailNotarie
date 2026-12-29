@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { useRouter } from "next/navigation";
 import { useProData } from "@/lib/affiliation/pro-store";
-import { MAX_FILES_BYTES, MIN_WITHDRAWAL, formatIban, isValidIban, type MoneyStatus } from "@/lib/affiliation/types";
+import { MAX_FILES_BYTES, formatIban, isValidIban, withdrawalBlock, type MoneyStatus } from "@/lib/affiliation/types";
 import { ProPage, TILE } from "./pro-page";
 import { BalanceCard } from "./balance-card";
 import { CopyButton, ProSheet, euro } from "./pro-ui";
@@ -104,7 +104,7 @@ export function ProMoney() {
               {w.status !== "verse" && (
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
                   <p className="min-w-0 flex-1 text-[14px] leading-snug text-slate-700">{w.status === "demande" ? "Nous vérifions votre facture, puis nous faisons le virement." : `${w.reason} L'argent est revenu dans votre solde.`}</p>
-                  {w.status === "refuse" && index === 0 && !data.suspended && data.balance >= MIN_WITHDRAWAL && <PrimaryAction className="h-11 max-sm:w-full" onClick={start}>Refaire la demande</PrimaryAction>}
+                  {w.status === "refuse" && index === 0 && !withdrawalBlock(data) && <PrimaryAction className="h-11 max-sm:w-full" onClick={start}>Refaire la demande</PrimaryAction>}
                 </div>
               )}
             </div>
