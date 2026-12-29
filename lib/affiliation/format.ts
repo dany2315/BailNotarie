@@ -10,7 +10,9 @@ export function frDay(date: Date | null | undefined): string {
 }
 
 /** AAAA-MM-JJ à Paris. */
-export const parisDay = (date = new Date()) => date.toLocaleDateString("en-CA", { timeZone: PARIS });
+// Préparé une fois : créer ce format à chaque appel est lent sur téléphone.
+const PARIS_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: PARIS });
+export const parisDay = (date = new Date()) => PARIS_DAY.format(date);
 export const parisMonth = (date = new Date()) => parisDay(date).slice(0, 7);
 export const monthName = (date = new Date()) => date.toLocaleDateString("fr-FR", { timeZone: PARIS, month: "long" });
 

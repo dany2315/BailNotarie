@@ -21,6 +21,17 @@ function Row({ task: { p, why, action }, onAct }: { task: Task; onAct: (id: stri
   );
 }
 
+/** Une longue journée s'affiche par morceaux : la page reste rapide. */
+function Rows({ tasks, onAct }: { tasks: Task[]; onAct: (id: string, a: Action) => void }) {
+  const [shown, setShown] = React.useState(20);
+  return (
+    <div className="space-y-3">
+      <ul className="divide-y rounded-xl border bg-card">{tasks.slice(0, shown).map((t) => <Row key={t.p.id} task={t} onAct={onAct} />)}</ul>
+      {tasks.length > shown && <Button variant="outline" className="h-11 w-full md:h-10 md:w-auto" onClick={() => setShown(shown + 20)}>Afficher la suite ({tasks.length - shown})</Button>}
+    </div>
+  );
+}
+
 export function Today({ onWrite }: { onWrite: (ids: string[]) => void }) {
   const s = useProspection();
   // Le panneau s'ouvre sur place : on enchaîne les tâches sans changer de page.
@@ -38,9 +49,9 @@ export function Today({ onWrite }: { onWrite: (ids: string[]) => void }) {
     <div className="space-y-6">
       {replies.length > 0 && <section className="space-y-3"><h2 className="text-lg font-semibold">Ils ont répondu</h2>
         <ul className="space-y-3">{replies.map(({ p, why }) => <li key={p.id} className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4"><div><Link href={ficheHref(p.id)} className="font-semibold text-slate-950 hover:underline">{p.societe}</Link><p className="text-sm text-slate-700">{who(p)}</p></div><p className="line-clamp-4 whitespace-pre-line break-words text-[15px] leading-relaxed text-slate-900">{why}</p><Button asChild className="h-11 md:h-10"><Link href={talkHref(p.id)}>Lire et répondre</Link></Button></li>)}</ul></section>}
-      {meetings.length > 0 && <section className="space-y-3"><h2 className="text-lg font-semibold">Vos rendez-vous</h2><ul className="divide-y rounded-xl border bg-card">{meetings.map((t) => <Row key={t.p.id} task={t} onAct={act} />)}</ul></section>}
-      {calls.length > 0 && <section className="space-y-3"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold">À appeler</h2>{calls.length > 1 && <Button className="h-11 gap-2 md:h-10" onClick={() => { setPassed([]); act(calls[0].p.id, "appel"); }}><Phone className="size-4" />Commencer les {calls.length} appels</Button>}</div><ul className="divide-y rounded-xl border bg-card">{calls.map((t) => <Row key={t.p.id} task={t} onAct={act} />)}</ul></section>}
-      {followUps.length > 0 && <section className="space-y-3"><h2 className="text-lg font-semibold">À relancer</h2><ul className="divide-y rounded-xl border bg-card">{followUps.map((t) => <Row key={t.p.id} task={t} onAct={act} />)}</ul></section>}
+      {meetings.length > 0 && <section className="space-y-3"><h2 className="text-lg font-semibold">Vos rendez-vous</h2><Rows tasks={meetings} onAct={act} /></section>}
+      {calls.length > 0 && <section className="space-y-3"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold">À appeler</h2>{calls.length > 1 && <Button className="h-11 gap-2 md:h-10" onClick={() => { setPassed([]); act(calls[0].p.id, "appel"); }}><Phone className="size-4" />Commencer les {calls.length} appels</Button>}</div><Rows tasks={calls} onAct={act} /></section>}
+      {followUps.length > 0 && <section className="space-y-3"><h2 className="text-lg font-semibold">À relancer</h2><Rows tasks={followUps} onAct={act} /></section>}
       {(fresh.length > 0 || toCall.length > 0) && <section className="space-y-3"><h2 className="text-lg font-semibold">Jamais contactés</h2>
         <ul className="divide-y rounded-xl border bg-card">
           {fresh.length > 0 && <li className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><p className="font-semibold">{plural(fresh.length, "personne")} avec un e-mail</p><p className="line-clamp-2 text-sm text-muted-foreground">{fresh.slice(0, 5).map((p) => p.societe).join(", ")}{fresh.length > 5 && `, et ${fresh.length - 5} de plus`}</p></div><Button variant="outline" className="h-11 md:h-10 shrink-0 gap-2" onClick={() => onWrite(fresh.map((p) => p.id))}><Mail className="size-4" />Créer une campagne</Button></li>}

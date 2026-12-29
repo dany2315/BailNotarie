@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { addDays, canSend, contactName, createCampaign, DEFAULT_PATH, deleteDraft, fold, getProspection, isCall, JOBS, longDate, newId, plan, saveDraft, splitRecipients, STATUS_LABELS, STATUSES, stepName, useProspection, weekDate, workday, type Step } from "@/lib/prospection/store";
+import { addDays, canSend, contactName, createCampaign, DEFAULT_PATH, deleteDraft, fold, getProspection, isCall, JOBS, longDate, newId, plan, saveDraft, splitRecipients, STATUS_LABELS, STATUSES, stepName, useProspection, weekDate, workday, type Step, citiesOf, searchText } from "@/lib/prospection/store";
 import { selectClass } from "./contact-form";
 import { draftError, MessageEditor, PreviewCard, SaveTemplateButton, TestButton } from "./message-editor";
 import { DelayInput, MailCards } from "./campaign-mail";
@@ -29,8 +29,8 @@ export function SendFlow({ draftId, initial, onBack, onSent }: { draftId: string
   const [step, setStep] = React.useState(saved?.step ?? 0);
   const [ids, setIds] = React.useState<Set<string> | null>(() => { const from = saved ? saved.ids : initial; return from ? new Set(from) : null; });
   // Sans choix fait avant : tous ceux qui n'ont encore rien reçu.
-  const picked = ids ?? new Set(s.prospects.filter((p) => p.status === "a_contacter").map((p) => p.id));
-  const chosen = s.prospects.filter((p) => picked.has(p.id));
+  const picked = React.useMemo(() => ids ?? new Set(s.prospects.filter((p) => p.status === "a_contacter").map((p) => p.id)), [ids, s.prospects]);
+  const chosen = React.useMemo(() => s.prospects.filter((p) => picked.has(p.id)), [s.prospects, picked]);
   const { ok, out } = React.useMemo(() => splitRecipients(chosen, s), [s, ids]); // eslint-disable-line react-hooks/exhaustive-deps
   const [messages, setMessages] = React.useState<Message[] | null>(saved?.messages?.filter((m) => (m as { on?: boolean }).on !== false) ?? null);
   const load = (id: string, delay: number, kind?: "appel"): Message => { const t = s.templates.find((x) => x.id === id) ?? s.templates.find((x) => x.kind === (kind ?? "email")); return { templateId: t?.id ?? "", subject: t?.subject ?? "", body: t?.body ?? "", delay, ...(kind ? { kind } : {}) }; };
@@ -60,7 +60,9 @@ export function SendFlow({ draftId, initial, onBack, onSent }: { draftId: string
   }, [id]);
   React.useEffect(() => { const timer = setTimeout(keep, 500); return () => clearTimeout(timer); }, [work, keep]);
   React.useEffect(() => { window.addEventListener("pagehide", keep); return () => { window.removeEventListener("pagehide", keep); keep(); }; }, [keep]);
-  const days = plan(ok, s, list);
+  // Le calendrier dépend des étapes et de leurs délais, pas du texte : écrire ne le recalcule pas.
+  const shape = list.map((m) => `${m.kind ?? "email"} ${m.delay}`).join();
+  const days = React.useMemo(() => (step < 2 ? [] : plan(ok, s, list)), [ok, s, shape, step < 2]); // eslint-disable-line react-hooks/exhaustive-deps
   const next = step === 0 ? { label: ok.length ? `Écrire à ${plural(ok.length, "personne")}` : "Personne à qui écrire", off: !ok.length, run: () => go(1) } : step === 1 ? { label: "Vérifier la campagne", off: bad >= 0, run: () => go(2) } : { label: `Envoyer à ${plural(ok.length, "personne")}`, off: !ok.length || bad >= 0 || !canSend(s), run: () => setConfirming(true) };
 
   const send = () => {
@@ -89,9 +91,9 @@ export function SendFlow({ draftId, initial, onBack, onSent }: { draftId: string
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="space-y-4 rounded-xl border bg-card p-5">
             <div><p className="text-3xl font-bold tabular-nums">{plural(ok.length, "personne")}</p><p className="text-sm text-muted-foreground">{ok.length > 1 ? "recevront" : "recevra"} le premier e-mail, sur {plural(chosen.length, "personne choisie", "personnes choisies")}.</p></div>
-            <details className="text-sm"><summary className="inline-flex min-h-11 md:min-h-9 cursor-pointer items-center font-semibold text-primary">Voir la liste</summary><ul className="mt-1 max-h-64 space-y-1.5 overflow-y-auto">{ok.map((p) => <li key={p.id} className="break-words">{p.societe}<span className="text-muted-foreground">, {p.email}</span></li>)}</ul></details>
+            <details className="text-sm"><summary className="inline-flex min-h-11 md:min-h-9 cursor-pointer items-center font-semibold text-primary">Voir la liste</summary><ul className="mt-1 max-h-64 space-y-1.5 overflow-y-auto">{ok.slice(0, 200).map((p) => <li key={p.id} className="break-words">{p.societe}<span className="text-muted-foreground">, {p.email}</span></li>)}{ok.length > 200 && <li className="text-muted-foreground">Et {plural(ok.length - 200, "autre")}.</li>}</ul></details>
             <div className="border-t pt-4"><h2 className="font-semibold">Exclus : {out.length}</h2>
-              {out.length === 0 ? <p className="mt-1 text-sm text-muted-foreground">Tout le monde peut recevoir l&apos;e-mail.</p> : <dl className="mt-2 space-y-2.5 text-sm">{Array.from(new Set(out.map((x) => x.reason))).map((reason) => { const g = out.filter((x) => x.reason === reason); return <div key={reason}><dt className="flex justify-between gap-3 font-medium"><span>{reason}</span><span className="tabular-nums">{g.length}</span></dt><dd className="line-clamp-3 text-muted-foreground">{g.map((x) => x.p.societe).join(", ")}</dd></div>; })}</dl>}
+              {out.length === 0 ? <p className="mt-1 text-sm text-muted-foreground">Tout le monde peut recevoir l&apos;e-mail.</p> : <dl className="mt-2 space-y-2.5 text-sm">{Array.from(new Set(out.map((x) => x.reason))).map((reason) => { const g = out.filter((x) => x.reason === reason); return <div key={reason}><dt className="flex justify-between gap-3 font-medium"><span>{reason}</span><span className="tabular-nums">{g.length}</span></dt><dd className="line-clamp-3 text-muted-foreground">{g.slice(0, 20).map((x) => x.p.societe).join(", ")}</dd></div>; })}</dl>}
             </div>
           </div>
           <div className="space-y-4 rounded-xl border bg-card p-5">
@@ -124,17 +126,18 @@ function Recipients({ picked, onChange, excluded }: { picked: Set<string>; onCha
   const [city, setCity] = React.useState<string | null>(null);
   const [only, setOnly] = React.useState(false);
   const [shown, setShown] = React.useState(SHOWN);
-  const rows = s.prospects.filter((p) => (!only || picked.has(p.id)) && (!status || p.status === status) && (!job || p.metier === job) && (!city || fold(p.ville) === city) && fold(`${p.societe} ${p.prenom} ${p.nom} ${p.email} ${p.ville}`).includes(fold(search)));
+  const wanted = React.useDeferredValue(search);
+  const rows = React.useMemo(() => { const q = fold(wanted); return s.prospects.filter((p) => (!only || picked.has(p.id)) && (!status || p.status === status) && (!job || p.metier === job) && (!city || fold(p.ville) === city) && (!q || searchText(p).text.includes(q))); }, [s.prospects, wanted, status, job, city, only, picked]);
   const all = rows.length > 0 && rows.every((p) => picked.has(p.id));
   const set = (ids: string[], on: boolean) => { const next = new Set(picked); ids.forEach((id) => (on ? next.add(id) : next.delete(id))); onChange(next); };
-  const cities = Array.from(new Map(s.prospects.filter((p) => p.ville).map((p) => [fold(p.ville), p.ville]))).sort((a, b) => a[1].localeCompare(b[1], "fr"));
+  const cities = citiesOf(s.prospects);
   return (
     <div className="space-y-4">
       <div className="relative"><Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input aria-label="Rechercher" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Société, nom, e-mail..." className="h-11 md:h-10 pl-9" /></div>
       <div className="flex flex-wrap gap-2">
         <FilterChip label="Statut" value={status} onChange={setStatus} options={STATUSES.map((x) => ({ value: x, label: STATUS_LABELS[x] }))} />
         <FilterChip label="Métier" value={job} onChange={setJob} options={JOBS.filter((x) => s.prospects.some((p) => p.metier === x)).map((x) => ({ value: x, label: x }))} />
-        <FilterChip label="Ville" value={city} onChange={setCity} options={cities.map(([value, label]) => ({ value, label }))} />
+        <FilterChip label="Ville" value={city} onChange={setCity} options={cities} />
       </div>
       <div className="flex min-h-11 md:min-h-9 flex-wrap items-center justify-between gap-x-4 text-sm"><label className="flex min-h-11 md:min-h-9 cursor-pointer items-center gap-2.5 pl-4 font-medium"><Checkbox checked={all} onCheckedChange={() => set(rows.map((p) => p.id), !all)} />Tout choisir ({rows.length})</label><button type="button" aria-pressed={only} onClick={() => setOnly(!only)} className="min-h-11 md:min-h-9 font-semibold text-primary hover:underline">{only ? "Voir tout le monde" : `Voir les ${picked.size} choisis`}</button></div>
       <ul className="divide-y rounded-xl border bg-card">

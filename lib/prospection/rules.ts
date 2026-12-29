@@ -116,11 +116,22 @@ export type ProspectionState = {
 /* ---------- Dates ---------- */
 
 const toDate = (iso: string) => new Date(`${iso}T12:00:00Z`);
-export const addDays = (iso: string, n: number) => {
-  const d = toDate(iso);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
+/** Les mêmes dates reviennent des milliers de fois : chacune n'est calculée qu'une fois. */
+const once = <V>(compute: (key: string) => V) => {
+  const known = new Map<string, V>();
+  return (key: string): V => {
+    let value = known.get(key);
+    if (value === undefined) { if (known.size > 20_000) known.clear(); known.set(key, (value = compute(key))); }
+    return value;
+  };
 };
+const shifted = once((key) => {
+  const [iso, n] = key.split(" ");
+  const d = toDate(iso);
+  d.setUTCDate(d.getUTCDate() + Number(n));
+  return d.toISOString().slice(0, 10);
+});
+export const addDays = (iso: string, n: number) => shifted(`${iso} ${n}`);
 const holidays = new Map<string, Set<string>>();
 /** Les 11 jours fériés français d'une année, Pâques comprise. */
 function holidaysOf(year: string) {
@@ -139,17 +150,17 @@ function holidaysOf(year: string) {
 export const isHoliday = (iso: string) => holidaysOf(iso.slice(0, 4)).has(iso);
 export const isOff = (iso: string) => [0, 6].includes(toDate(iso).getUTCDay()) || isHoliday(iso);
 /** Le jour même, ou le premier jour suivant qui n'est ni un week-end ni un jour férié. */
-export const workday = (iso: string) => {
+export const workday = once((iso) => {
   let d = iso;
   while (isOff(d)) d = addDays(d, 1);
   return d;
-};
+});
 export const daysBetween = (a: string, b: string) => Math.round((toDate(b).getTime() - toDate(a).getTime()) / 86400000);
-export const longDate = (iso: string) => {
-  const sameYear = iso.slice(0, 4) === parisDay().slice(0, 4);
-  return toDate(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "long", ...(sameYear ? {} : { year: "numeric" }), timeZone: "UTC" }).replace(/^1 /, "1er ");
-};
-export const weekDate = (iso: string) => toDate(iso).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).replace(/ 1 /, " 1er ");
+const DAY_MONTH = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", timeZone: "UTC" });
+const DAY_MONTH_YEAR = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+const WEEK_DAY = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+export const longDate = (iso: string) => (iso.slice(0, 4) === parisDay().slice(0, 4) ? DAY_MONTH : DAY_MONTH_YEAR).format(toDate(iso)).replace(/^1 /, "1er ");
+export const weekDate = (iso: string) => WEEK_DAY.format(toDate(iso)).replace(/ 1 /, " 1er ");
 export const relativeDay = (iso: string, today: string) => {
   const n = daysBetween(iso, today);
   if (n === 0) return "aujourd'hui";
@@ -190,7 +201,27 @@ export function advance(messages: Step[], done: string[], hasPhone: boolean): { 
 
 /* ---------- Coordonnées ---------- */
 
-export const fold = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const plain = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const folded = new Map<string, string>();
+/** Sans accents ni majuscules, pour comparer. */
+export const fold = (value: string) => {
+  let text = folded.get(value);
+  if (text === undefined) {
+    text = plain(value);
+    if (folded.size > 50_000) folded.clear();
+    folded.set(value, text);
+  }
+  return text;
+};
+/** Un calcul gardé tant que l'objet dont il dépend n'a pas changé : l'état est toujours remplacé, jamais modifié. */
+export function memo<K extends object, V>(compute: (key: K) => V) {
+  const known = new WeakMap<K, V>();
+  return (key: K): V => {
+    let value = known.get(key);
+    if (value === undefined) known.set(key, (value = compute(key)));
+    return value;
+  };
+}
 export const cleanEmail = (value: string) => {
   const v = value.trim().replace(/^mailto:/i, "").toLowerCase();
   return /^[^\s@;,<>]+@[^\s@;,<>]+\.[a-z]{2,}$/.test(v) ? v : "";
@@ -404,6 +435,16 @@ Et si une autre personne s'occupe des locations chez {{societe}}, pouvez-vous me
 /** Le parcours proposé à chaque nouvelle campagne : jours 1, 2, 2, 5 et 7. */
 export const DEFAULT_PATH: Array<[templateId: string, delay: number]> = [["parcours1", 0], ["appel1", 1], ["parcours2", 0], ["appel2", 3], ["parcours3", 2]];
 
+/** Ce que la recherche lit dans une fiche. */
+export const searchText = memo((p: Prospect) => ({ text: plain(`${p.societe} ${p.prenom} ${p.nom} ${p.email} ${p.ville} ${p.code_postal} ${p.metier}`), phone: p.telephone.replace(/\s/g, "") }));
+/** Les villes des contacts, avec leur nombre, dans l'ordre alphabétique. */
+export const citiesOf = memo((prospects: Prospect[]) => {
+  const seen = new Map<string, { value: string; label: string; count: number }>();
+  for (const p of prospects) if (p.ville) { const value = fold(p.ville); const c = seen.get(value); if (c) c.count++; else seen.set(value, { value, label: p.ville, count: 1 }); }
+  return Array.from(seen.values()).sort((a, b) => FRENCH.compare(a.label, b.label));
+});
+const FRENCH = new Intl.Collator("fr");
+
 const CONTACT_KINDS: EventKind[] = ["email", "whatsapp", "appel"];
 /** Dernière chose faite ou reçue (l'import et les ouvertures ne comptent pas s'il y a mieux). */
 export const lastAction = (p: Prospect) => p.history.find((e) => e.kind !== "ouvert") ?? p.history[0];
@@ -432,21 +473,41 @@ export type CallResult = (typeof CALL_RESULTS)[number][0];
 
 /** L'envoi n'est ouvert qu'une fois les réglages remplis. */
 export const canSend = (s: Pick<ProspectionState, "sender" | "limit">) => !!s.sender.email && !!s.limit;
-export const knownPro = (c: Pick<Contact, "email" | "societe">, s: Pick<ProspectionState, "pros">) => s.pros.find((p) => (c.email && p.email === c.email) || fold(p.company) === fold(c.societe));
+const prosIndex = memo((pros: ProspectionState["pros"]) => {
+  const emails = new Map<string, number>();
+  const companies = new Map<string, number>();
+  pros.forEach((p, i) => { if (!emails.has(p.email)) emails.set(p.email, i); if (!companies.has(fold(p.company))) companies.set(fold(p.company), i); });
+  return { emails, companies };
+});
+export const knownPro = (c: Pick<Contact, "email" | "societe">, s: Pick<ProspectionState, "pros">) => {
+  const { emails, companies } = prosIndex(s.pros);
+  const at = Math.min((c.email ? emails.get(c.email) : undefined) ?? Infinity, companies.get(fold(c.societe)) ?? Infinity);
+  return s.pros[at] as ProspectionState["pros"][number] | undefined;
+};
 /** Numéro français pour wa.me : « 06 00 00 00 41 » → « 33600000041 ». */
 export const whatsappUrl = (phone: string, text: string) => `https://wa.me/33${phone.replace(/\D/g, "").slice(1)}?text=${encodeURIComponent(text)}`;
 
 /** Prochaine relance automatique, si la personne est dans un envoi en cours. */
+const inCampaign = memo((campaigns: Campaign[]) => {
+  const found = new Map<string, { c: Campaign; r: Recipient }>();
+  for (const c of campaigns) if (c.status !== "arrete") for (const r of c.recipients) if (r.state === "en_cours" && r.next && !found.has(r.id)) found.set(r.id, { c, r });
+  return found;
+});
 export const autoNext = (id: string, s: ProspectionState) => {
-  for (const c of s.campaigns) {
-    if (c.status === "arrete") continue;
-    const r = c.recipients.find((x) => x.id === id && x.state === "en_cours");
-    if (r?.next) return { date: expectedDate(c.id, id, s) ?? (r.next < s.day ? s.day : r.next), campaign: c, step: r.sent.length };
-  }
-  return null;
+  const at = inCampaign(s.campaigns).get(id);
+  if (!at) return null;
+  const { c, r } = at;
+  return { date: expectedDate(c.id, id, s) ?? (r.next! < s.day ? s.day : r.next!), campaign: c, step: r.sent.length };
 };
 export const RECENT_DAYS = 7;
-export const isBlocked = (p: Prospect, s: Pick<ProspectionState, "blocked">) => p.status === "stop" || s.blocked.some((b) => matchesBlocked(p, b));
+const place = (c: Pick<Contact, "societe" | "ville">) => (c.societe && c.ville ? `${fold(c.societe)}|${fold(c.ville)}` : "");
+const blockedKeys = memo((blocked: Blocked[]) => new Set(blocked.flatMap((b) => [b.email && `e:${b.email}`, b.siret && `s:${b.siret}`, b.telephone && `t:${b.telephone}`, place(b) && `p:${place(b)}`])));
+export const isBlocked = (p: Prospect, s: Pick<ProspectionState, "blocked">) => {
+  if (p.status === "stop") return true;
+  if (!s.blocked.length) return false;
+  const keys = blockedKeys(s.blocked);
+  return (!!p.email && keys.has(`e:${p.email}`)) || (!!p.siret && keys.has(`s:${p.siret}`)) || (!!p.telephone && keys.has(`t:${p.telephone}`)) || (!!place(p) && keys.has(`p:${place(p)}`));
+};
 
 /** Pourquoi une personne ne recevra pas l'envoi. */
 export function splitRecipients(ps: Prospect[], s: ProspectionState) {
@@ -461,7 +522,7 @@ export function splitRecipients(ps: Prospect[], s: ProspectionState) {
     else if (!p.email) reason = "Sans e-mail";
     else if (p.status === "pas_interesse") reason = "Pas intéressé";
     else if (p.status === "interesse" || p.status === "a_rappeler" || p.waiting) reason = "Déjà en discussion avec vous";
-    else if (autoNext(p.id, s)) reason = "Déjà dans une campagne en cours";
+    else if (inCampaign(s.campaigns).has(p.id)) reason = "Déjà dans une campagne en cours";
     else if (recent && daysBetween(recent.at, s.day) < RECENT_DAYS) reason = `Contacté il y a moins de ${RECENT_DAYS} jours`;
     else if (seen.has(p.email)) reason = "Doublon : même e-mail";
     if (reason) out.push({ p, reason });
@@ -484,27 +545,44 @@ type Planned = { key: string; sent: string[]; messages: Step[]; phone: boolean; 
 /** Rejoue les jours à venir dans le même ordre que le serveur : la date réelle de la prochaine étape de chacun, si chaque appel est fait le jour dit. */
 function simulate(s: ProspectionState, extra: Planned[] = []) {
   const phones = new Set(s.prospects.filter((p) => p.telephone).map((p) => p.id));
-  let queue: Planned[] = [...s.campaigns].reverse().filter((c) => c.status === "en_cours")
+  const people: Planned[] = [...s.campaigns].reverse().filter((c) => c.status === "en_cours")
     .flatMap((c) => c.recipients.filter((r) => r.state === "en_cours" && r.next).map((r) => ({ key: `${c.id}/${r.id}`, sent: r.sent, messages: c.messages, phone: phones.has(r.id), next: r.next as string })))
     .concat(extra);
   const dates = new Map<string, string>();
-  const total = queue.length;
   let day = sendDay(s.day);
-  const done = (x: Planned): Planned | null => {
+  // Chacun attend sa date, rangé par jour ; puis son tour, rangé par étape : seules les personnes concernées sont relues.
+  const later = new Map<string, number[]>();
+  const ready: number[][] = [];
+  const wait = (i: number) => { const list = later.get(people[i].next); if (list) list.push(i); else later.set(people[i].next, [i]); };
+  const done = (i: number) => {
+    const x = people[i];
     if (!dates.has(x.key)) dates.set(x.key, day);
     const { sent, next } = advance(x.messages, [...x.sent, day], x.phone);
-    return next ? { ...x, sent, next } : null;
+    if (next) people[i] = { ...x, sent, next };
+    return !!next;
   };
+  people.forEach((_, i) => wait(i));
+  const total = new Set(people.map((x) => x.key)).size;
   for (let guard = 0; dates.size < total && guard < 2000; guard++) {
     // Les appels d'abord : l'e-mail qui suit un appel part le même jour.
-    queue = queue.flatMap((x) => {
-      let at: Planned | null = x;
-      while (at && at.next <= day && isCall(at.messages[at.sent.length])) at = done(at);
-      return at ?? [];
-    });
+    const touched = new Set<number>();
+    for (const [at, list] of Array.from(later)) {
+      if (at > day) continue;
+      later.delete(at);
+      for (const i of list) {
+        let more = true;
+        while (more && people[i].next <= day && isCall(people[i].messages[people[i].sent.length])) more = done(i);
+        if (!more) continue;
+        if (people[i].next > day) wait(i);
+        else { const step = people[i].sent.length; (ready[step] ??= []).push(i); touched.add(step); }
+      }
+    }
+    touched.forEach((step) => ready[step].sort((a, b) => a - b));
     let room = Math.max(0, (s.limit ?? Infinity) - (day === s.day ? sentOn(s, day) : 0));
-    const leaving = new Set(queue.filter((x) => x.next <= day).sort((x, y) => y.sent.length - x.sent.length).filter(() => room-- > 0));
-    queue = queue.flatMap((x) => (leaving.has(x) ? done(x) ?? [] : [x]));
+    const leaving: number[] = [];
+    // Les personnes les plus avancées dans leur campagne partent d'abord.
+    for (let step = ready.length - 1; step >= 0 && room > 0; step--) if (ready[step]?.length) { const go = ready[step].splice(0, room); room -= go.length; leaving.push(...go); }
+    for (const i of leaving) if (done(i)) wait(i);
     day = workday(addDays(day, 1));
   }
   return dates;
@@ -571,7 +649,8 @@ export function callStep(id: string, s: Pick<ProspectionState, "campaigns">) {
   }
   return null;
 }
-export function todayTasks(s: ProspectionState) {
+/** Calculé une fois par changement : le menu, la page du jour et la liste s'en servent ensemble. */
+export const todayTasks = memo((s: ProspectionState) => {
   const replies: Task[] = [];
   const followUps: Task[] = [];
   const calls: Task[] = [];
@@ -633,7 +712,7 @@ export function todayTasks(s: ProspectionState) {
   const fresh = splitRecipients(s.prospects.filter((p) => p.status === "a_contacter"), s).ok;
   const toCall = s.prospects.filter((p) => p.status === "a_contacter" && !p.email && p.telephone && !p.relance);
   return { replies, meetings, soon, calls, followUps, fresh, toCall, autoToday: isOff(s.day) ? 0 : dueOn(s.campaigns, s.day, true), sentToday: sentOn(s, s.day) };
-}
+});
 
 /* ---------- Import et export ---------- */
 

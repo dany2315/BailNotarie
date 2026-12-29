@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { autoNext, contactName, daysBetween, download, fold, getProspection, isCall, JOBS, lastAction, loadTexts, longDate, meetingDate, removeProspects, restoreProspection, setStatus, STATUS_LABELS, STATUSES, todayTasks, toCsv, useProspection, type Prospect } from "@/lib/prospection/store";
+import { autoNext, citiesOf, contactName, daysBetween, download, fold, getProspection, isCall, JOBS, lastAction, loadTexts, longDate, meetingDate, removeProspects, restoreProspection, searchText, setStatus, STATUS_LABELS, STATUSES, todayTasks, toCsv, useProspection, type Prospect } from "@/lib/prospection/store";
 import { ficheHref, FilterChip, plural, StatusPill } from "./ui";
 import { Confirm, Sheet } from "./sheet";
 
@@ -19,7 +19,7 @@ function Check({ row }: { row: Prospect }) {
   const { ids, toggle } = React.useContext(Pick);
   return <label className="relative z-10 -m-3.5 flex size-11 cursor-pointer md:-m-2 md:size-9 items-center justify-center"><Checkbox aria-label={`Choisir ${row.societe}`} checked={ids.has(row.id)} onCheckedChange={() => toggle(row.id)} /></label>;
 }
-const Name = ({ row }: { row: Prospect }) => <div className="flex min-w-0 flex-col gap-0.5 whitespace-normal md:min-w-[150px]"><Link href={ficheHref(row.id)} className="break-words font-semibold hover:underline max-md:after:absolute max-md:after:-inset-3">{row.societe}</Link><span className="text-xs text-muted-foreground">{contactName(row) || "Contact inconnu"}</span></div>;
+const Name = ({ row }: { row: Prospect }) => <div className="flex min-w-0 flex-col gap-0.5 whitespace-normal md:min-w-[150px]"><Link prefetch href={ficheHref(row.id)} className="break-words font-semibold hover:underline max-md:after:absolute max-md:after:-inset-3">{row.societe}</Link><span className="text-xs text-muted-foreground">{contactName(row) || "Contact inconnu"}</span></div>;
 const Last = ({ row }: { row: Prospect }) => {
   const e = lastAction(row);
   return e ? <span className="block max-w-[210px] whitespace-normal text-[13px] leading-snug"><span className="line-clamp-2">{e.title}</span><span className="text-xs text-muted-foreground">{longDate(e.at)}</span></span> : null;
@@ -76,28 +76,39 @@ export function ProspectList({ onWrite, onImport }: { onWrite: (ids: string[]) =
   const [removing, setRemoving] = React.useState(false);
   const reset = <T,>(set: (v: T) => void) => (v: T) => { set(v); setPage(1); };
   const today = React.useMemo(() => { const t = todayTasks(s); return new Set([...t.replies, ...t.meetings, ...t.calls, ...t.followUps].map((x) => x.p.id)); }, [s]);
-  const words = fold(search).split(" ").filter(Boolean);
-  const digits = search.replace(/\D/g, "");
-  const rows = s.prospects.filter((p) => {
-    if (status && p.status !== status) return false;
-    if (job && p.metier !== job) return false;
-    if (city && fold(p.ville) !== city) return false;
-    if (due && !today.has(p.id)) return false;
-    if (!words.length) return true;
-    const text = fold(`${p.societe} ${p.prenom} ${p.nom} ${p.email} ${p.ville} ${p.code_postal} ${p.metier}`);
-    return words.every((w) => text.includes(w)) || (digits.length >= 4 && p.telephone.replace(/\s/g, "").includes(digits));
-  });
+  // Prépare la recherche pendant les temps morts : la première lettre ne fait pas attendre.
+  React.useEffect(() => {
+    let at = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const work = () => { for (const end = at + 150; at < end && at < s.prospects.length; at++) searchText(s.prospects[at]); if (at < s.prospects.length) timer = setTimeout(work, 30); };
+    timer = setTimeout(work, 400);
+    return () => clearTimeout(timer);
+  }, [s.prospects]);
+  // La lettre s'affiche tout de suite, la liste suit.
+  const wanted = React.useDeferredValue(search);
+  const rows = React.useMemo(() => {
+    const words = fold(wanted).split(" ").filter(Boolean);
+    const digits = wanted.replace(/\D/g, "");
+    return s.prospects.filter((p) => {
+      if (status && p.status !== status) return false;
+      if (job && p.metier !== job) return false;
+      if (city && fold(p.ville) !== city) return false;
+      if (due && !today.has(p.id)) return false;
+      if (!words.length) return true;
+      const { text, phone } = searchText(p);
+      return words.every((w) => text.includes(w)) || (digits.length >= 4 && phone.includes(digits));
+    });
+  }, [s.prospects, wanted, status, job, city, due, today]);
   const pages = Math.max(1, Math.ceil(rows.length / size));
   const at = Math.min(page, pages);
-  const count = (test: (p: Prospect) => boolean) => s.prospects.filter(test).length;
-  // Compté en un seul passage : la liste peut contenir des milliers de villes.
-  const cities = React.useMemo(() => {
-    const seen = new Map<string, { value: string; label: string; count: number }>();
-    for (const p of s.prospects) if (p.ville) { const value = fold(p.ville); const c = seen.get(value); if (c) c.count++; else seen.set(value, { value, label: p.ville, count: 1 }); }
-    return Array.from(seen.values()).sort((a, b) => a.label.localeCompare(b.label, "fr"));
+  const counts = React.useMemo(() => {
+    const seen = new Map<string, number>();
+    for (const p of s.prospects) for (const k of [`statut ${p.status}`, `metier ${p.metier}`]) seen.set(k, (seen.get(k) ?? 0) + 1);
+    return seen;
   }, [s.prospects]);
-  const chosen = s.prospects.filter((p) => ids.has(p.id));
-  const allIn = rows.length > 0 && rows.every((p) => ids.has(p.id));
+  const cities = citiesOf(s.prospects);
+  const chosen = React.useMemo(() => (ids.size ? s.prospects.filter((p) => ids.has(p.id)) : []), [s.prospects, ids]);
+  const allIn = rows.length > 0 && ids.size >= rows.length && rows.every((p) => ids.has(p.id));
   const toggle = React.useCallback((id: string) => setIds((old) => { const next = new Set(old); if (!next.delete(id)) next.add(id); return next; }), []);
   const context = React.useMemo(() => ({ ids, toggle }), [ids, toggle]);
   const bar = chosen.length > 0;
@@ -123,8 +134,8 @@ export function ProspectList({ onWrite, onImport }: { onWrite: (ids: string[]) =
         belowSearchContent={<div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" aria-pressed={due} onClick={() => reset(setDue)(!due)} className={cn("inline-flex h-11 md:h-9 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium", due ? "border-primary/30 bg-primary/[0.06] font-semibold text-primary" : "border-dashed border-muted-foreground/35 text-muted-foreground hover:text-foreground")}>À relancer<span className="tabular-nums">{today.size}</span></button>
-            <FilterChip label="Statut" value={status} onChange={reset(setFilterStatus)} options={STATUSES.map((x) => ({ value: x, label: STATUS_LABELS[x], count: count((p) => p.status === x) }))} />
-            <FilterChip label="Métier" value={job} onChange={reset(setJob)} options={JOBS.map((x) => ({ value: x, label: x, count: count((p) => p.metier === x) })).filter((x) => x.count)} />
+            <FilterChip label="Statut" value={status} onChange={reset(setFilterStatus)} options={STATUSES.map((x) => ({ value: x, label: STATUS_LABELS[x], count: counts.get(`statut ${x}`) ?? 0 }))} />
+            <FilterChip label="Métier" value={job} onChange={reset(setJob)} options={JOBS.map((x) => ({ value: x, label: x, count: counts.get(`metier ${x}`) ?? 0 })).filter((x) => x.count)} />
             <FilterChip label="Ville" value={city} onChange={reset(setCity)} options={cities} />
           </div>
           <div className="flex min-h-11 md:min-h-9 items-center justify-between gap-3 text-sm">
