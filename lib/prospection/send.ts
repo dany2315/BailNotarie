@@ -165,8 +165,8 @@ export async function sendDueBatch(size = 20): Promise<{ sent: number; more: boo
     }
     sent++;
     await prisma.prospectEvent.updateMany({ where: { id: eventId }, data: { messageId: result.id } });
-    // Suite terminée sans réponse : la personne revient dans « Aujourd'hui » une semaine plus tard.
-    await prisma.prospect.updateMany({ where: { id: p.id, optedOut: false, affiliateId: null }, data: { relance: then.next ? null : workday(addDays(day, 7)) } });
+    // Suite terminée sans réponse : on ne dérange plus la personne.
+    await prisma.prospect.updateMany({ where: { id: p.id, optedOut: false, affiliateId: null }, data: { relance: null } });
     await prisma.prospect.updateMany({ where: { id: p.id, status: "a_contacter" }, data: { status: "contacte" } });
   }
   return { sent, more: allowed.length > batch.length };

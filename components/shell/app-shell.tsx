@@ -75,14 +75,6 @@ const navigation = [
 
 const AFFILIATION = "/interface/affiliation";
 const PROSPECTION = `${AFFILIATION}/prospection`;
-const PROSPECTION_PAGES = [
-  { name: "À faire aujourd'hui", href: PROSPECTION },
-  { name: "Réponses", href: `${PROSPECTION}/reponses` },
-  { name: "Contacts", href: `${PROSPECTION}/contacts` },
-  { name: "Campagnes", href: `${PROSPECTION}/campagnes` },
-  { name: "Modèles", href: `${PROSPECTION}/modeles` },
-  { name: "Réglages", href: `${PROSPECTION}/reglages` },
-];
 /** Lignes du menu : assez hautes pour le doigt sur téléphone. */
 const ROW = "h-11 md:h-8";
 
@@ -102,12 +94,8 @@ function AffiliationMenu({ item, pathname, onPick }: { item: (typeof navigation)
   const inside = pathname.startsWith(PROSPECTION);
   const here = isNavActive(item, pathname);
   const [open, setOpen] = React.useState(here);
-  const [prospecting, setProspecting] = React.useState(inside);
   // En arrivant sur une de ces pages, sa place dans le menu se voit.
   React.useEffect(() => { if (here) setOpen(true); }, [here]);
-  React.useEffect(() => { if (inside) setProspecting(true); }, [inside]);
-  // Importer part de la page Contacts.
-  const current = /\/importer$/.test(pathname) ? `${PROSPECTION}/contacts` : pathname;
   // Menu réduit aux icônes : pas de place pour la suite, l'icône mène à la page.
   if (state === "collapsed" && !isMobile) return <SidebarMenuButton asChild isActive={here} tooltip={item.name}><Link href={item.href}><item.icon /><span>{item.name}</span></Link></SidebarMenuButton>;
   const page = (name: string, href: string, active: boolean) => <SidebarMenuSubItem key={href}><SidebarMenuSubButton asChild isActive={active} className={ROW}><Link href={href} prefetch={href.startsWith(PROSPECTION) || undefined} onClick={onPick} aria-current={active ? "page" : undefined}><span>{name}</span></Link></SidebarMenuSubButton></SidebarMenuSubItem>;
@@ -117,12 +105,7 @@ function AffiliationMenu({ item, pathname, onPick }: { item: (typeof navigation)
       <Fold id="menu-affiliation" open={open}>
         <SidebarMenuSub className="mr-0 pr-0">
           {page("Partenaires", AFFILIATION, here && !inside)}
-          <SidebarMenuSubItem>
-            <SidebarMenuSubButton asChild isActive={inside && !prospecting} className={cn(ROW, "w-full", inside && "font-medium")}><button type="button" aria-expanded={prospecting} aria-controls="menu-prospection" onClick={() => setProspecting(!prospecting)}><span>Prospection</span><Arrow open={prospecting} /></button></SidebarMenuSubButton>
-            <Fold id="menu-prospection" open={prospecting}>
-              <SidebarMenuSub className="mr-0 pr-0">{PROSPECTION_PAGES.map((x) => page(x.name, x.href, x.href === PROSPECTION ? current === PROSPECTION : current.startsWith(x.href)))}</SidebarMenuSub>
-            </Fold>
-          </SidebarMenuSubItem>
+          {page("Prospection", PROSPECTION, inside)}
         </SidebarMenuSub>
       </Fold>
     </>

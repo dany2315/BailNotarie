@@ -178,7 +178,7 @@ export function TestButton({ draft, p }: { draft: Draft; p?: Prospect }) {
     try {
       await flush();
       const result = await sendTestEmail({ subject: draft.subject, body: draft.body, prospectId: p?.id });
-      if (result.success) toast.success("Test envoyé", { description: `${result.message} Répondre à ce test vous écrit à vous : seules les réponses des contacts arrivent dans Réponses.` });
+      if (result.success) toast.success("Test envoyé", { description: `${result.message} Répondre à ce test vous écrit à vous : seules les réponses des prospects arrivent dans la Messagerie.` });
       else toast.error("Le test n'est pas parti", { description: result.error });
     } catch { toast.error("Le test n'est pas parti", { description: "Vérifiez votre connexion, puis réessayez." }); }
     setBusy(false);

@@ -30,7 +30,9 @@ const dayTitle = (day: string, today: string) => {
 export function History({ p }: { p: Prospect }) {
   const { day: today } = useProspection();
   const [all, setAll] = React.useState(false);
-  const shown = all ? p.history : p.history.slice(0, FIRST);
+  // Certaines messageries ouvrent les e-mails toutes seules : une ouverture ne dit rien, elle ne s'affiche pas.
+  const history = React.useMemo(() => p.history.filter((e) => e.kind !== "ouvert"), [p.history]);
+  const shown = all ? history : history.slice(0, FIRST);
   const days: Array<{ day: string; events: ProspectEvent[] }> = [];
   for (const e of shown) {
     const last = days[days.length - 1];
@@ -46,7 +48,7 @@ export function History({ p }: { p: Prospect }) {
           <ol>{events.map((e, j) => <Line key={e.id} e={e} last={j === events.length - 1} />)}</ol>
         </section>
       ))}
-      {p.history.length > shown.length && <Button variant="ghost" className="mb-2 h-11 w-full text-primary" onClick={() => setAll(true)}>Voir tout l&apos;historique ({p.history.length})</Button>}
+      {history.length > shown.length && <Button variant="ghost" className="mb-2 h-11 w-full text-primary" onClick={() => setAll(true)}>Voir tout l&apos;historique ({history.length})</Button>}
     </div>
   );
 }

@@ -3,7 +3,6 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useSidebar } from "@/components/ui/sidebar";
 import { Button } from "@/components/ui/button";
 import { loadProspection, todayTasks, useProspection, useProspectionStatus } from "@/lib/prospection/store";
 import { TEAM_NOTIFICATION_EVENT } from "@/components/notifications/team-live";
@@ -11,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { TOUCH } from "./sheet";
 import { HOME, Pill, TRACK, usePill } from "./ui";
 
-const PAGES = [["", "Aujourd'hui"], ["/reponses", "Réponses"], ["/contacts", "Contacts"], ["/campagnes", "Campagnes"], ["/modeles", "Modèles"], ["/reglages", "Réglages"]] as const;
+const PAGES = [["", "Aujourd'hui"], ["/messagerie", "Messagerie"], ["/contacts", "Prospects"], ["/campagnes", "Campagnes"]] as const;
 
 /** Reste en place d'une page à l'autre : l'onglet touché s'allume tout de suite. */
 export function ProspectionShell({ children }: { children: React.ReactNode }) {
@@ -38,22 +37,20 @@ export function ProspectionShell({ children }: { children: React.ReactNode }) {
 
 function Pages({ pathname }: { pathname: string }) {
   const s = useProspection();
-  const { state, isMobile } = useSidebar();
   const [asked, setAsked] = React.useState<string | null>(null);
   React.useEffect(() => setAsked(null), [pathname]);
   const current = asked ?? pathname;
   const { ref, box } = usePill<HTMLElement>(current);
-  const { replies, meetings, calls, followUps } = todayTasks(s);
-  const badges: Record<string, number> = { "": meetings.length + calls.length + followUps.length, "/reponses": replies.length };
+  const { tasks, waiting } = todayTasks(s);
+  const badges: Record<string, number> = { "": tasks.length, "/messagerie": waiting };
   return (
-    // Sur ordinateur, ces pages sont dans le menu de gauche.
-    <nav ref={ref} aria-label="Pages de la prospection" className={cn(TRACK, "flex justify-between overflow-x-auto [scrollbar-width:none]", state === "expanded" && !isMobile && "md:hidden", "md:w-fit")}>
+    <nav ref={ref} aria-label="Pages de la prospection" className={cn(TRACK, "flex justify-between overflow-x-auto [scrollbar-width:none] md:w-fit")}>
       <Pill box={box} />
       {PAGES.map(([path, label]) => {
         const href = `${HOME}${path}`;
         const active = href === current;
         return (
-          <Link key={path} prefetch href={href} data-active={active} aria-current={href === pathname ? "page" : undefined} onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) setAsked(href); }} className={cn("relative flex min-h-11 flex-auto items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1.5 text-[13px] font-semibold transition-colors md:min-h-10 md:px-3 md:text-sm", active ? "text-foreground" : "text-slate-600 hover:text-foreground dark:text-muted-foreground")}>
+          <Link key={path} prefetch href={href} data-active={active} aria-current={href === pathname ? "page" : undefined} onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) setAsked(href); }} className={cn("relative flex min-h-11 flex-auto items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1 text-[13px] font-semibold tracking-tight transition-colors md:min-h-10 md:px-4 md:text-sm md:tracking-normal", active ? "text-foreground" : "text-slate-600 hover:text-foreground dark:text-muted-foreground")}>
             {label}{!!badges[path] && <span className="rounded-full bg-amber-200 px-1.5 text-xs font-medium tabular-nums text-amber-950">{badges[path]}</span>}
           </Link>
         );

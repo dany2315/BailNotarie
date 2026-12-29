@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { canEditMessage, contactName, departures, editCampaignMessage, eventDate, expectedDate, fill, isCall, longDate, memo, SAMPLE, stepName, useProspection, type Campaign, type Prospect, type ProspectionState, type Recipient, type Step } from "@/lib/prospection/store";
+import { canEditMessage, departures, displayName, editCampaignMessage, eventDate, expectedDate, fill, isCall, longDate, memo, SAMPLE, stepName, useProspection, type Campaign, type Prospect, type ProspectionState, type Recipient, type Step, underName } from "@/lib/prospection/store";
 import { cn } from "@/lib/utils";
 import { draftError, MessageEditor, PreviewCard, useEmailHtml, type Draft } from "./message-editor";
 import { Sheet, SheetFooter } from "./sheet";
@@ -119,7 +119,7 @@ export function CampaignMailSheet({ c, opened, onChange }: { c: Campaign; opened
   const save = () => { if (!draft) return; editCampaignMessage(c.id, index, draft); setDraft(null); toast.success(call ? "Script enregistré" : "E-mail enregistré"); };
   const name = stepName(c.messages, index);
   return (
-    <Sheet open={!!opened} onOpenChange={(v) => !v && onChange(null)} size={draft ? "lg" : "md"} title={draft ? `Modifier : ${name.toLowerCase()}` : r ? r.company : c.name} description={draft ? (call ? "Le script affiché pendant l'appel." : "Ce message n'est encore parti chez personne.") : r ? [contactName(people[0]), people[0].email].filter((x) => x && x !== r.company).join(", ") : undefined}>
+    <Sheet open={!!opened} onOpenChange={(v) => !v && onChange(null)} size={draft ? "lg" : "md"} title={draft ? `Modifier : ${name.toLowerCase()}` : r ? displayName(people[0]) : c.name} description={draft ? (call ? "Le script affiché pendant l'appel." : "Ce message n'est encore parti chez personne.") : r ? [underName(people[0], false), people[0].email].filter(Boolean).join(", ") : undefined}>
       {draft ? (
         <div className="space-y-4">
           {index > 0 && !c.recipients.some((x) => x.sent.length > index) && <DelayInput min={!call && isCall(c.messages[index - 1]) ? 0 : 1} value={draft.delay} onChange={(delay) => setDraft({ ...draft, delay })} />}

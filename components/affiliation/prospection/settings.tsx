@@ -12,7 +12,7 @@ import { canSend, cleanEmail, patchProspection, useProspection } from "@/lib/pro
 import { cn } from "@/lib/utils";
 import { selectClass } from "./contact-form";
 import { TestButton } from "./message-editor";
-import { myPost, setMyPost } from "./prospect-actions";
+import { myPost, setMyPost } from "./call-sheet";
 import { plural } from "./ui";
 
 const MAX = 10_000;
@@ -70,7 +70,7 @@ function Sending() {
 }
 
 const STATES: Record<Awaited<ReturnType<typeof checkReception>>["state"], [string, (domain: string) => string]> = {
-  active: ["Réception ouverte", () => "Chaque réponse arrive dans l'onglet Réponses, et les relances de cette personne s'arrêtent."],
+  active: ["Réception ouverte", () => "Chaque réponse arrive dans la Messagerie, et les relances de cette personne s'arrêtent."],
   adresse: ["Pas encore réglée", () => "Choisissez d'abord l'adresse d'envoi, juste au-dessus."],
   cle: ["Clé manquante", () => "Il manque la clé Resend « accès complet » (RESEND_INBOUND_API_KEY) dans Vercel. Elle sert à lire les réponses."],
   domaine: ["Domaine à ajouter", (d) => `Ajoutez ${d} dans Resend, avec la réception activée.`],
@@ -79,7 +79,7 @@ const STATES: Record<Awaited<ReturnType<typeof checkReception>>["state"], [strin
   inconnu: ["Vérification impossible", () => "Resend ne répond pas. Réessayez dans un instant."],
 };
 
-/** Les réponses arrivent dans l'onglet Réponses. Tant que ce n'est pas prêt, elles vont dans la boîte de l'adresse d'envoi. */
+/** Les réponses arrivent dans la Messagerie. Tant que ce n'est pas prêt, elles vont dans la boîte de l'adresse d'envoi. */
 function Receiving() {
   const { sender, replyCopy } = useProspection();
   const [info, setInfo] = React.useState<Awaited<ReturnType<typeof checkReception>> | null>(null);

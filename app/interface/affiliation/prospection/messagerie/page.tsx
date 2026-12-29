@@ -1,2 +1,2 @@
 import { ProspectionPage } from "@/components/affiliation/prospection/prospection";
-export default function Page() { return <ProspectionPage view="reponses" />; }
+export default function Page() { return <ProspectionPage view="messagerie" />; }

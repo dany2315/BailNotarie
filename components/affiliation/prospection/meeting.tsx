@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { addDays, contactName, meetingDate, setMeeting, useProspection, workday, type Prospect } from "@/lib/prospection/store";
+import { addDays, displayName, meetingDate, setMeeting, useProspection, workday, type Prospect } from "@/lib/prospection/store";
 import { cn } from "@/lib/utils";
 import { Sheet, SheetFooter } from "./sheet";
 
@@ -35,11 +35,11 @@ export function MeetingFields({ value, onChange }: { value: When; onChange: (v: 
 }
 
 export function MeetingSheet({ p, open, onClose }: { p: Prospect; open: boolean; onClose: () => void }) {
-  return <Sheet open={open} onOpenChange={(v) => { if (!v) onClose(); }} title={`Rappeler ${contactName(p) || p.societe}`} description="Les e-mails automatiques s'arrêtent pour cette personne."><MeetingForm key={`${p.id}/${p.relance}/${p.heure}`} p={p} close={onClose} /></Sheet>;
+  return <Sheet open={open} onOpenChange={(v) => { if (!v) onClose(); }} title={`Rappeler ${displayName(p)}`} description={p.status === "inscrit" ? "Il reviendra dans Aujourd'hui ce jour-là." : "Les e-mails automatiques s'arrêtent pour cette personne."}><MeetingForm key={`${p.id}/${p.relance}/${p.heure}`} p={p} close={onClose} /></Sheet>;
 }
 function MeetingForm({ p, close }: { p: Prospect; close: () => void }) {
   const { day: today } = useProspection();
-  const planned = p.status === "a_rappeler" && p.relance && p.relance >= today;
+  const planned = (p.status === "a_rappeler" || p.status === "inscrit") && p.relance && p.relance >= today;
   const [when, setWhen] = React.useState<When>({ day: planned ? p.relance! : workday(addDays(today, 1)), heure: planned ? p.heure ?? "" : "" });
   const [note, setNote] = React.useState("");
   return (

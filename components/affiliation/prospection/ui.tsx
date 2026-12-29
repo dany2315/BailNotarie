@@ -2,17 +2,24 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowLeft, Check, ChevronDown, X } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, SlidersHorizontal, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { STATUS_LABELS, type ProspectStatus } from "@/lib/prospection/store";
 
 export const HOME = "/interface/affiliation/prospection";
-export type View = "aujourdhui" | "reponses" | "contacts" | "campagnes" | "modeles" | "reglages" | "importer" | "nouvelle";
+/** La messagerie. L'ancienne adresse « /reponses » y mène encore. */
+export const TALK = `${HOME}/messagerie`;
+export type View = "aujourdhui" | "messagerie" | "contacts" | "campagnes" | "modeles" | "reglages" | "importer" | "nouvelle";
 export const ficheHref = (id: string, action?: string) => `${HOME}/contacts/${id}${action ? `?faire=${action}` : ""}`;
-export const talkHref = (id: string) => `${HOME}/reponses?avec=${encodeURIComponent(id)}`;
+export const talkHref = (id: string) => `${TALK}?avec=${encodeURIComponent(id)}`;
 export const campaignHref = (id: string) => `${HOME}/campagnes/${id}`;
 export const draftHref = (id: string) => `${HOME}/campagnes/nouvelle?brouillon=${id}`;
+/** Les personnes choisies dans une page, reprises par la page « Nouvelle campagne ». */
+const PICKED = "prospection-choix";
+export const keepPicked = (ids: string[] | null) => { try { window.sessionStorage.setItem(PICKED, JSON.stringify(ids)); } catch { /* navigation privée : on choisit à l'étape suivante */ } };
+export const readPicked = (): string[] | null => { try { return JSON.parse(window.sessionStorage.getItem(PICKED) ?? "null"); } catch { return null; } };
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
 
 const COLORS: Record<ProspectStatus, string> = {
@@ -32,6 +39,16 @@ export function BackLink({ href = HOME, onClick, children }: { href?: string; on
   const cls = "inline-flex min-h-11 md:min-h-10 w-fit items-center gap-1.5 text-sm font-semibold text-primary hover:underline";
   const inside = <><ArrowLeft className="size-4" />{children}</>;
   return onClick ? <button type="button" onClick={onClick} className={cls}>{inside}</button> : <Link href={href} className={cls}>{inside}</Link>;
+}
+
+/** Ce qu'on règle une fois, à l'écart du travail de tous les jours. */
+export function SettingsMenu() {
+  return (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="Modèles et réglages" title="Modèles et réglages" className="size-11 shrink-0 text-muted-foreground"><SlidersHorizontal className="size-5" /></Button></DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="[&_[role=menuitem]]:min-h-11"><DropdownMenuItem asChild><Link href={`${HOME}/modeles`}>Modèles de messages</Link></DropdownMenuItem><DropdownMenuItem asChild><Link href={`${HOME}/reglages`}>Réglages</Link></DropdownMenuItem></DropdownMenuContent>
+      </DropdownMenu>
+  );
 }
 
 /** Rail et curseur des onglets. Le curseur glisse, et repart de là où il est si on change d'avis. */
@@ -122,8 +139,8 @@ export function StepLine({ steps, current }: { steps: string[]; current: number 
 /** Page dont les boutons restent en bas de l'écran : elle occupe toute la hauteur et reprend la marge basse du cadre. */
 export const WITH_ACTIONS = "flex min-h-[calc(100dvh-5.5rem)] flex-col gap-6 -mb-[calc(env(safe-area-inset-bottom)+6rem)] md:-mb-6 md:min-h-[calc(100dvh-6.5rem)]";
 /** Les boutons d'une étape, toujours sous le pouce. Le bouton principal prend la place libre sur téléphone. */
-export function ActionBar({ children }: { children: React.ReactNode }) {
-  return <div role="group" aria-label="Actions" className="sticky bottom-0 z-30 -mx-4 mt-auto flex items-center gap-2 border-t bg-background px-4 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pt-3 shadow-[0_-6px_16px_-10px_rgba(15,23,42,0.18)] sm:-mx-6 sm:justify-end sm:px-6 md:pb-3 lg:-mx-8 lg:px-8 max-sm:[&>button:last-child]:flex-1 max-sm:[&>button]:px-3">{children}</div>;
+export function ActionBar({ children, className }: { children: React.ReactNode; className?: string }) {
+  return <div role="group" aria-label="Actions" className={cn("sticky bottom-0 z-30 -mx-4 mt-auto flex items-center gap-2 border-t bg-background px-4 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pt-3 shadow-[0_-6px_16px_-10px_rgba(15,23,42,0.18)] sm:-mx-6 sm:justify-end sm:px-6 md:pb-3 lg:-mx-8 lg:px-8 max-sm:[&>button:last-child]:flex-1 max-sm:[&>button]:px-3", className)}>{children}</div>;
 }
 
 export function SendingOff({ className }: { className?: string }) {

@@ -93,7 +93,8 @@ export type CampaignDraft = {
 };
 export type Blocked = { id: string; societe: string; ville: string; email: string; telephone: string; siret: string; at: string };
 
-export type KnownPro = { id: string; company: string; email: string };
+/** `day` : inscription ; `owners` : propriétaires envoyés ; `off` : compte suspendu ou refusé. */
+export type KnownPro = { id: string; company: string; email: string; code?: string; day?: string; owners?: number; off?: boolean };
 export type ProspectionState = {
   day: string;
   /** E-mails par jour au maximum. null : pas encore choisi, rien ne part. */
@@ -267,6 +268,18 @@ export const toJob = (value: string): Job => {
   return "Autre";
 };
 export const contactName = (p: Pick<Contact, "prenom" | "nom">) => `${p.prenom} ${p.nom}`.trim();
+type Named = Pick<Contact, "societe" | "prenom" | "nom" | "email" | "telephone">;
+/** Le titre d'une fiche : la société, sinon la personne, sinon ce qu'on a. */
+export const displayName = (p: Named) => p.societe || contactName(p) || p.email || p.telephone || "Sans nom";
+/** La ligne dessous : seulement ce qui est connu, sans répéter le titre. */
+export const underName = (p: Contact, city = true) => [p.societe && contactName(p), city && p.ville].filter(Boolean).join(", ");
+/** « Camille Martin », « Camille » ou « Mme Martin », tel que noté pendant l'appel. */
+export function splitName(value: string): Pick<Contact, "prenom" | "nom"> {
+  const words = value.trim().replace(/\s+/g, " ").split(" ");
+  if (/^(m|mr|mme|mlle|monsieur|madame|maître|me)\.?$/i.test(words[0])) return { prenom: "", nom: words.join(" ").slice(0, 120) };
+  return { prenom: words[0].slice(0, 120), nom: words.slice(1).join(" ").slice(0, 120) };
+}
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
 
 /* ---------- Variables des messages ---------- */
 
@@ -298,14 +311,15 @@ const valueOf = (key: string, p: Prospect, s: Writer): string => {
   return String(p[key as keyof Contact] ?? "").trim();
 };
 const VARIABLE = /( ?)\{\{\s*([a-z_]+)\s*\}\}/gi;
-/** Remplace les variables. Sans valeur ni secours, l'espace d'avant part aussi : « Bonjour, ». */
+/** Remplace les variables. Sans valeur ni secours, l'espace d'avant part aussi : « Bonjour, ».
+    De même quand la variable a été effacée à la main : jamais d'espace avant une virgule. */
 export function fill(text: string, p: Prospect, s: Writer) {
   return text.replace(VARIABLE, (whole, space: string, raw: string) => {
     const key = raw.toLowerCase();
     if (!VARIABLES.some(([k]) => k === key)) return whole;
     const value = valueOf(key, p, s) || (s.fallbacks[key] ?? "").trim();
     return value ? space + value : "";
-  });
+  }).replace(/[ \u00a0]+,/g, ",");
 }
 export const usedVariables = (text: string) => Array.from(new Set(Array.from(text.matchAll(VARIABLE), (m) => m[2].toLowerCase())));
 /** Variables mal écrites, accolades oubliées comprises : elles partiraient telles quelles. */
@@ -496,11 +510,12 @@ export const matchesBlocked = (p: Prospect, b: Blocked) => !!same(p, b);
 
 export const CALL_RESULTS = [
   ["absent", "Pas de réponse", "La suite continue"],
-  ["interesse", "Intéressé", "Il a dit oui : il reçoit le récap et le lien d'inscription"],
-  ["rappeler", "À rappeler", "Pas encore décidé : vous choisissez le jour et l'heure"],
-  ["refus", "Pas intéressé", "Aucune relance"],
-  ["numero", "Mauvais numéro", "Le numéro est retiré"],
-  ["stop", "Ne plus contacter", "Bloqué, même après un import"],
+  ["interesse", "Intéressé", "Il reçoit le récap et son lien d'inscription"],
+  ["envoi", "Il envoie un propriétaire", "Il revient dans une semaine si rien n'arrive"],
+  ["rappeler", "À rappeler", "Vous choisissez le jour et l'heure"],
+  ["refus", "Pas intéressé", "Plus rien ne part. On réessaie dans 6 mois"],
+  ["numero", "Mauvais numéro", "Le numéro est retiré de sa fiche"],
+  ["stop", "Ne plus contacter", "Plus aucun appel ni e-mail, même après un import"],
 ] as const;
 export type CallResult = (typeof CALL_RESULTS)[number][0];
 /* ---------- Envois ---------- */
@@ -670,7 +685,7 @@ export function meetingDate(day: string, heure: string | null, today: string) {
 
 /* ---------- À faire aujourd'hui ---------- */
 
-export type Task = { p: Prospect; why: string; action: "email" | "whatsapp" | "appel" | "ouvrir" };
+export type Task = { p: Prospect; kind: "message" | "rdv" | "appel"; why: string; /** Sans la note, déjà affichée à part sur la fiche. */ short?: string; verb: "repondre" | "appeler" | "ecrire" | "ouvrir" };
 /** Il a appelé notre numéro, et personne n'a encore noté la suite. */
 const calledUs = (p: Prospect) => (p.history[0]?.kind === "ligne" && !p.history[0].title.startsWith("Appel passé") ? p.history[0] : null);
 /** L'étape « Appel » où en est une personne, même si sa date n'est pas encore arrivée. */
@@ -682,71 +697,146 @@ export function callStep(id: string, s: Pick<ProspectionState, "campaigns">) {
   }
   return null;
 }
-/** Calculé une fois par changement : le menu, la page du jour et la liste s'en servent ensemble. */
+/** Ce qu'il faut savoir avant de parler à cette personne : la dernière chose que l'équipe a écrite sur elle. */
+export const lastNote = (p: Prospect) => p.history.find((e) => !!e.text && (e.kind === "note" || e.kind === "appel" || (e.kind === "statut" && /à rappeler/i.test(e.title))));
+
+/** Un partenaire inscrit qui n'a encore recommandé personne revient dans la liste après ce délai. */
+export const FIRST_OWNER_DAYS = 5;
+/** Un « pas intéressé » peut être rappelé après ce délai. */
+export const RETRY_DAYS = 182;
+const partners = memo((pros: ProspectionState["pros"]) => new Map(pros.map((x) => [x.id, x])));
+export const partnerOf = (p: Prospect, s: Pick<ProspectionState, "pros">) => (p.proId ? partners(s.pros).get(p.proId) : undefined);
+const upper = (text: string) => text.replace(/^./, (c) => c.toUpperCase());
+
+/** Un partenaire inscrit : faut-il l'appeler aujourd'hui, et pourquoi. */
+function partnerTask(p: Prospect, s: ProspectionState): Task | null {
+  const pro = partnerOf(p, s);
+  if (pro?.off) return null;
+  const none = !!pro && !pro.owners;
+  const verb = p.telephone ? "appeler" : p.email ? "ecrire" : "ouvrir";
+  if (p.relance) {
+    if (p.relance > s.day) return null;
+    const promised = /à rappeler/i.test(p.history.find((e) => e.kind === "appel" || e.kind === "statut")?.title ?? "");
+    if (promised) return { p, kind: "rdv", verb, why: `${p.relance < s.day ? "En retard, prévu " : "Rendez-vous "}${meetingDate(p.relance, p.heure, s.day)}` };
+    return none ? { p, kind: "appel", verb, why: "Inscrit, toujours aucun propriétaire envoyé" } : null;
+  }
+  if (!none || !pro?.day || daysBetween(pro.day, s.day) < FIRST_OWNER_DAYS) return null;
+  return { p, kind: "appel", verb, why: `Inscrit ${relativeDay(pro.day, s.day)}, aucun propriétaire envoyé` };
+}
+
+/** Une action de l'équipe, à la différence de ce qui part tout seul. */
+const byHand = (e: ProspectEvent) => (e.kind === "appel" || e.kind === "whatsapp" || e.kind === "statut" || e.kind === "stop" || e.kind === "email") && /^e(?!rreur)/.test(e.id);
+export type Done = { p: Prospect; what: string };
+
+/** Calculé une fois par changement : le menu, la page du jour et les fiches s'en servent ensemble. */
 export const todayTasks = memo((s: ProspectionState) => {
   const replies: Task[] = [];
-  const followUps: Task[] = [];
-  const calls: Task[] = [];
-  /** Les rappels promis pour aujourd'hui ou en retard, puis ceux des jours suivants. */
   const meetings: Task[] = [];
-  const soon: Prospect[] = [];
+  const calls: Task[] = [];
+  const writes: Task[] = [];
+  /** Les rendez-vous des jours suivants. */
+  let soon = 0;
+  const done: Array<Done & { at: string }> = [];
   const due = new Map<string, { c: Campaign; r: Recipient }>();
   for (const c of s.campaigns) if (c.status === "en_cours") for (const r of c.recipients) if (r.state === "en_cours" && r.next && r.next <= s.day && isCall(c.messages[r.sent.length])) due.set(r.id, { c, r });
-  for (const p of s.prospects) {
-    if (p.status === "stop") continue;
-    const promised = p.status === "a_rappeler" && !!p.relance;
-    if (promised && p.relance! <= s.day) {
-      const said = p.history.find((e) => (e.kind === "appel" || e.kind === "statut") && /à rappeler/i.test(e.title))?.text;
-      const when = meetingDate(p.relance!, p.heure, s.day);
-      meetings.push({ p, why: `${p.relance! < s.day ? `En retard, prévu ${when}` : when.replace(/^./, (c) => c.toUpperCase())}${said ? `. ${said}` : ""}`, action: p.telephone ? "appel" : "ouvrir" });
-    } else if (promised) soon.push(p);
+  const add = (t: Task) => void (t.kind === "message" ? (t.verb === "repondre" ? replies : writes) : t.kind === "rdv" ? meetings : calls).push(t);
+  const taskFor = (p: Prospect): Task | null => {
+    if (p.status === "stop") return null;
     // Une réponse passe avant tout, même après un refus ou une inscription.
     if (p.waiting) {
       const reply = p.history.find((e) => e.kind === "reponse");
-      replies.push({ p, why: reply?.text || (reply?.mail?.files ? "Il a envoyé une pièce jointe." : "Il a répondu."), action: "ouvrir" });
-      continue;
+      return { p, kind: "message", verb: "repondre", why: reply?.text || (reply?.mail?.files ? "Il a envoyé une pièce jointe." : "Il a répondu.") };
     }
-    if (promised) {
-      // Il a appelé avant le jour prévu : l'appel reste à noter.
-      const rang = p.relance! > s.day && p.telephone ? calledUs(p) : null;
-      if (rang) calls.push({ p, why: `${rang.title}, ${eventAgo(rang, s.day)}`, action: "appel" });
-      continue;
+    if (p.status === "inscrit") return partnerTask(p, s);
+    const verb = p.telephone ? "appeler" : p.email ? "ecrire" : "ouvrir";
+    const rang = p.telephone ? calledUs(p) : null;
+    if (p.status === "a_rappeler" && p.relance) {
+      if (p.relance > s.day) {
+        soon++;
+        // Il a appelé avant le jour prévu : l'appel reste à noter.
+        return rang && { p, kind: "appel", verb, why: `${rang.title}, ${eventAgo(rang, s.day)}` };
+      }
+      const said = p.history.find((e) => (e.kind === "appel" || e.kind === "statut") && /à rappeler/i.test(e.title))?.text;
+      const when = meetingDate(p.relance, p.heure, s.day);
+      const short = p.relance < s.day ? `En retard, prévu ${when}` : upper(when);
+      return { p, kind: "rdv", verb, short, why: `${short}${said ? `. ${said}` : ""}` };
     }
     const call = due.get(p.id);
-    if (call && p.telephone && p.status !== "pas_interesse" && p.status !== "inscrit") {
+    if (call && p.telephone && p.status !== "pas_interesse") {
       const { c, r } = call;
       const late = r.next! < s.day ? `, prévu ${relativeDay(r.next!, s.day)}` : "";
       const day = r.sent.reduce((at, d, i) => (d && !isCall(c.messages[i]) ? d : at), "");
       const mail = day && (p.history.find((e) => e.kind === "email" && e.at === day) ?? { at: day });
-      calls.push({ p, action: "appel", why: `${stepName(c.messages, r.sent.length)}${late}${mail ? `. E-mail envoyé ${eventAgo(mail, s.day)}${r.opened ? ", ouvert" : ""}` : ""}` });
-      continue;
+      return { p, kind: "appel", verb: "appeler", why: `${stepName(c.messages, r.sent.length)}${late}${mail ? `. E-mail envoyé ${eventAgo(mail, s.day)}` : ""}` };
     }
-    if (p.status === "pas_interesse" || p.status === "inscrit" || !p.relance || p.relance > s.day) continue;
+    if (rang) return { p, kind: "appel", verb, why: `${rang.title}, ${eventAgo(rang, s.day)}` };
+    if (!p.relance || p.relance > s.day) return null;
+    const kind = verb === "ecrire" ? "message" : "appel";
+    if (p.status === "pas_interesse") return { p, kind, verb, why: "Pas intéressé il y a 6 mois. À réessayer" };
+    if (p.status === "interesse") {
+      const since = p.history.find((e) => /intéressé/i.test(e.title) && (e.kind === "appel" || e.kind === "statut"));
+      return { p, kind, verb, why: `Intéressé${since ? ` ${daysBetween(since.at, s.day) ? `depuis ${plural(daysBetween(since.at, s.day), "jour")}` : "aujourd'hui"}` : ""}, pas encore inscrit` };
+    }
     const last = lastContact(p);
-    const rang = calledUs(p);
-    const mails = p.history.filter((e) => e.kind === "email").length;
-    const via = last?.kind === "email" ? "E-mail envoyé" : last?.kind === "whatsapp" ? "WhatsApp envoyé" : last?.title ?? "";
-    const why = rang ? `${rang.title}, ${eventAgo(rang, s.day)}` : last ? `${via}${last.kind === "appel" ? "," : ""} ${eventAgo(last, s.day)}${last.kind === "appel" ? "" : ", sans réponse"}` : "Relance prévue, jamais contacté";
-    let action: Task["action"] = p.email ? "email" : p.telephone ? "appel" : "ouvrir";
-    if (p.telephone && (p.status === "interesse" || (last?.kind === "appel" && !/pas de réponse/.test(last.title)))) action = "appel";
-    else if (mails >= 2 && isMobile(p.telephone)) action = "whatsapp";
-    else if (mails >= 2 && p.telephone) action = "appel";
-    if (rang && p.telephone) action = "appel";
-    (action === "appel" ? calls : followUps).push({ p, why, action });
+    return { p, kind, verb, why: last ? `${last.kind === "email" ? "E-mail envoyé" : last.kind === "whatsapp" ? "WhatsApp envoyé" : last.title}${last.kind === "appel" ? "," : ""} ${eventAgo(last, s.day)}${last.kind === "appel" ? "" : ", sans réponse"}` : "Rappel prévu" };
+  };
+  for (const p of s.prospects) {
+    const task = taskFor(p);
+    if (task) { add(task); continue; }
+    if (p.history[0]?.at !== s.day) continue;
+    const e = p.history.find((x) => x.at < s.day || byHand(x));
+    if (e && e.at === s.day) done.push({ p, at: e.time ?? "", what: e.kind === "email" ? "Vous avez écrit" : e.kind === "whatsapp" ? "WhatsApp envoyé" : upper(e.title.replace(/^(Appel|Statut) : /, "")) });
   }
-  // Ceux qui ont appelé, puis les rappels promis et les intéressés, puis les campagnes, les plus en retard d'abord.
-  const rank = ({ p }: Task) => (calledUs(p) ? 0 : p.relance ? 1 : 2);
+  // Ceux qui ont appelé, puis les intéressés et les inscrits, puis les campagnes, les plus en retard d'abord.
+  const rank = ({ p }: Task) => (calledUs(p) ? 0 : p.status === "interesse" ? 1 : p.status === "inscrit" ? 2 : 3);
   const since = ({ p }: Task) => p.relance ?? due.get(p.id)?.r.next ?? "";
   calls.sort((a, b) => rank(a) - rank(b) || since(a).localeCompare(since(b)));
-  followUps.sort((a, b) => Number(b.p.status === "interesse") - Number(a.p.status === "interesse") || a.p.relance!.localeCompare(b.p.relance!));
   // À l'heure dite d'abord ; ceux sans heure ensuite.
-  const slot = (p: Prospect) => `${p.relance} ${p.heure ?? "99"}`;
-  meetings.sort((a, b) => slot(a.p).localeCompare(slot(b.p)));
-  soon.sort((a, b) => slot(a).localeCompare(slot(b)));
-  const fresh = splitRecipients(s.prospects.filter((p) => p.status === "a_contacter"), s).ok;
-  const toCall = s.prospects.filter((p) => p.status === "a_contacter" && !p.email && p.telephone && !p.relance);
-  return { replies, meetings, soon, calls, followUps, fresh, toCall, autoToday: isOff(s.day) ? 0 : dueOn(s.campaigns, s.day, true), sentToday: sentOn(s, s.day) };
+  const slot = ({ p }: Task) => `${p.relance} ${p.heure ?? "99"}`;
+  meetings.sort((a, b) => slot(a).localeCompare(slot(b)));
+  const tasks = [...replies, ...writes, ...meetings, ...calls];
+  return { tasks, byId: new Map(tasks.map((t) => [t.p.id, t])), waiting: replies.length, done: done.sort((a, b) => b.at.localeCompare(a.at)) as Done[], soon, autoToday: isOff(s.day) ? 0 : dueOn(s.campaigns, s.day, true), sentToday: sentOn(s, s.day) };
 });
+
+/* ---------- La situation d'une personne ---------- */
+
+export type Do = "repondre" | "appeler" | "ecrire" | "note" | "deplacer" | "rappel" | "relien" | "lien" | "campagne" | "numero" | "reprendre";
+/** Ce qu'il faut faire maintenant, pourquoi, et les seules actions utiles : trois au plus. `lead` : la première est à faire. */
+export type Situation = { title: string; why: string; actions: Do[]; lead: boolean };
+
+export function situation(p: Prospect, s: ProspectionState): Situation {
+  const make = (title: string, why: string, actions: Do[], lead = true): Situation => {
+    // Sans téléphone, l'action principale devient « ajouter un numéro » ; ailleurs, le bouton disparaît.
+    const kept = actions.flatMap((a, i): Do[] => (a === "appeler" && !p.telephone ? (i === 0 ? ["numero"] : []) : (a === "ecrire" || a === "lien") && !p.email ? [] : [a]));
+    return { title, why: why && !/[.!?…»]$/.test(why) ? `${why}.` : why, actions: kept, lead: lead && kept[0] !== "note" };
+  };
+  const task = todayTasks(s).byId.get(p.id);
+  const why = task?.short ?? task?.why ?? "";
+  if (p.optedOut) return make("Ne plus contacter", "Cette personne s'est désinscrite. Personne ne peut annuler ce choix à sa place", ["note"]);
+  if (isBlocked(p, s)) return make("Ne plus contacter", "Aucun appel, aucun e-mail. Un import ne la remettra pas dans la liste", ["note"]);
+  if (p.waiting) return make("Lui répondre", "", ["repondre", "appeler", "note"]);
+  if (p.status === "inscrit") {
+    if (task) return make(task.kind === "rdv" ? "L'appeler" : "L'aider à envoyer son premier propriétaire", why, ["appeler", "lien", "note"]);
+    const pro = partnerOf(p, s);
+    if (p.relance && p.relance > s.day) return make(`Le rappeler ${meetingDate(p.relance, p.heure, s.day)}`, pro?.owners ? `${plural(pro.owners, "propriétaire envoyé", "propriétaires envoyés")}` : "Aucun propriétaire envoyé pour l'instant", ["appeler", "deplacer", "note"], false);
+    if (pro?.off) return make("Rien à faire", "Son compte partenaire est suspendu ou refusé", ["note"]);
+    return pro?.owners ? make("Rien à faire pour l'instant", `${plural(pro.owners, "propriétaire envoyé", "propriétaires envoyés")}`, ["appeler", "ecrire", "note"], false)
+      : make("Attendre son premier propriétaire", "Il reviendra dans Aujourd'hui s'il n'envoie personne", ["appeler", "lien", "note"], false);
+  }
+  if (p.status === "pas_interesse") return task ? make("Réessayer", why, ["appeler", "ecrire", "note"]) : make("Rien à faire", p.relance ? `À réessayer le ${longDate(p.relance)}` : "Plus rien ne part pour cette personne", ["reprendre", "note"], false);
+  if (p.status === "a_rappeler" && p.relance) return task ? make("L'appeler", why, ["appeler", "deplacer", "note"]) : make(`Le rappeler ${meetingDate(p.relance, p.heure, s.day)}`, p.heure ? "Une alerte vous prévient 10 minutes avant" : "", ["appeler", "deplacer", "note"], false);
+  if (p.status === "interesse") return make("L'aider à s'inscrire", task ? why : p.relance ? `Il reviendra dans Aujourd'hui le ${longDate(p.relance)}` : "", ["appeler", "relien", "note"]);
+  if (task) return task.verb === "ecrire" ? make("Lui écrire", why, ["ecrire", "rappel", "note"]) : make("L'appeler", why, ["appeler", "ecrire", "note"]);
+  const auto = autoNext(p.id, s);
+  if (auto) {
+    const call = isCall(auto.campaign.messages[auto.step]);
+    return make("Rien à faire pour l'instant", auto.campaign.status === "pause" ? `« ${auto.campaign.name} » est en pause : rien ne part` : call ? `${stepName(auto.campaign.messages, auto.step)} à passer le ${longDate(auto.date)}` : `Un e-mail part tout seul le ${longDate(auto.date)}, sauf s'il répond avant`, ["appeler", "ecrire", "note"], false);
+  }
+  const last = lastContact(p);
+  if (p.relance) return make(`Le recontacter le ${longDate(p.relance)}`, last ? `Dernier contact ${eventAgo(last, s.day)}` : "", ["appeler", "ecrire", "note"], false);
+  if (!last) return p.email ? make("Le mettre dans une campagne", p.telephone ? "Jamais contacté" : "Jamais contacté. Sans numéro, il ne recevra que les e-mails", ["campagne", p.telephone ? "appeler" : "numero", "note"]) : make("L'appeler", p.telephone ? "Jamais contacté, sans adresse e-mail" : "Ni e-mail ni téléphone : complétez ses coordonnées", ["appeler", "note"]);
+  return make("Choisir la suite", `Dernier contact ${eventAgo(last, s.day)}, sans réponse`, ["rappel", "appeler", "note"], false);
+}
 
 /* ---------- Import et export ---------- */
 
@@ -872,7 +962,7 @@ export function classify(rows: string[][], header: boolean, mapping: Array<Field
     // Le blocage passe avant tout le reste : il ne doit jamais dépendre d'une ligne complète.
     const keys = keysOf(contact);
     if (keys.some(([k]) => stopped.has(k))) return { ...base, kind: "bloque", why: "Ne plus contacter" };
-    if (!contact.societe) return { ...base, kind: "incomplet", why: "Société manquante" };
+    if (!contact.societe && !contactName(contact)) return { ...base, kind: "incomplet", why: "Il manque la société ou la personne" };
     if (!contact.email && !contact.telephone) return { ...base, kind: "incomplet", why: broken ? `Aucun moyen de le joindre : ${broken}` : "Ni e-mail ni téléphone" };
     if (knownPro(contact, s)) return { ...base, kind: "doublon", why: "Déjà professionnel affilié" };
     const old = keys.find(([k]) => known.has(k));

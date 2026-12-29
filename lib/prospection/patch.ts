@@ -27,6 +27,7 @@ export type Patch = {
   calls?: CallDone[];
   campaignsChanged?: Array<{ id: string; status?: Campaign["status"]; messages?: Campaign["messages"] }>;
   campaignsCreated?: CampaignCreate[];
+  campaignsRemoved?: string[];
 };
 
 const FIELDS: Array<keyof ProspectFields> = ["societe", "metier", "prenom", "nom", "email", "telephone", "site", "ville", "code_postal", "siret", "source", "source_url", "collecte_le", "status", "relance", "heure", "waiting"];
@@ -81,6 +82,7 @@ export function patchesBetween(a: ProspectionState, b: ProspectionState): Patch[
     return Object.keys(change).length > 1 ? [change] : [];
   });
   if (campaignsChanged.length) small.campaignsChanged = campaignsChanged;
+  if (campaigns.removed.length) small.campaignsRemoved = campaigns.removed;
   if (Object.keys(small).length) out.push(small);
   for (const d of [...drafts.added, ...drafts.changed.map(([, x]) => x)]) out.push({ drafts: [d] });
 

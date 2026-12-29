@@ -6,7 +6,7 @@ import { isProductionEmailEnvironment } from "@/lib/email-test-marker";
 import { resolveTeamNotificationsSafely } from "@/lib/notifications/notify";
 import type { Patch } from "./patch";
 import { phoneReady } from "@/lib/telephony/zadarma";
-import { advance, canSend, isCall, DEFAULT_FALLBACKS, DEFAULT_TEMPLATES, matchesBlocked, sendDay, type Blocked, type Campaign, type CampaignDraft, type MailMeta, type Prospect, type ProspectEvent, type ProspectionState, type Recipient, type Template } from "./rules";
+import { advance, canSend, displayName, isCall, DEFAULT_FALLBACKS, DEFAULT_TEMPLATES, matchesBlocked, sendDay, type Blocked, type Campaign, type CampaignDraft, type KnownPro, type MailMeta, type Prospect, type ProspectEvent, type ProspectionState, type Recipient, type Template } from "./rules";
 
 export type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -41,7 +41,7 @@ export const loadBlocked = async (db: Db = prisma) => (await db.prospectBlocked.
 
 /** Les messages plus longs se lisent à l'ouverture de la fiche. */
 const SHORT = 200;
-const ALWAYS = new Set(["reponse", "note"]);
+const ALWAYS = new Set(["reponse", "note", "appel", "statut"]);
 /** Ce qui se lit comme une conversation porte son heure. */
 /** Un événement noté après coup est rangé à midi pile : son heure n'est pas connue. */
 const timed = (d: Date) => { const gap = 12 * 3_600_000 - (d.getTime() % 86_400_000); return gap < 0 || gap >= 1000; };
@@ -62,7 +62,7 @@ export async function loadProspectionState() {
     prisma.prospectRecipient.findMany({ orderBy: { position: "asc" } }),
     prisma.prospectDraft.findMany({ orderBy: { createdAt: "desc" } }),
     loadBlocked(),
-    prisma.affiliate.findMany({ select: { id: true, company: true, email: true } }),
+    prisma.affiliate.findMany({ select: { id: true, company: true, email: true, code: true, createdAt: true, status: true, _count: { select: { referrals: true } } } }),
   ]);
   const history = new Map<string, ProspectEvent[]>();
   for (const e of events) {
@@ -86,7 +86,7 @@ export async function loadProspectionState() {
     campaigns: campaigns.map((c): Campaign => ({ id: c.id, name: c.name, created: c.day, time: c.createdAt.toISOString(), messages: c.messages as Campaign["messages"], status: c.status as Campaign["status"], recipients: people.get(c.id) ?? [] })),
     drafts: drafts.map((d) => ({ ...(d.data as object), id: d.id, at: d.day }) as CampaignDraft),
     blocked,
-    pros,
+    pros: pros.map((x): KnownPro => ({ id: x.id, company: x.company, email: x.email, code: x.code, day: parisDay(x.createdAt), owners: x._count.referrals, ...(x.status === "SUSPENDED" || x.status === "REFUSED" ? { off: true } : {}) })),
     prospects: prospects.map((row) => {
       const p = toProspect(row);
       return { ...Object.fromEntries(Object.entries(p).filter(([, v]) => v !== "" && v !== null && v !== undefined && v !== false)), history: history.get(p.id) ?? [] };
@@ -156,6 +156,8 @@ export async function applyPatch(patch: Patch, author: string): Promise<boolean>
       await db.prospectRecipient.updateMany({ where: { ...key, state: "en_cours", sent: { equals: r.sent } }, data: then });
       if (then.next && then.next <= today) launch = true;
     }
+    // Ses personnes et leur historique restent : seul le parcours disparaît.
+    if (patch.campaignsRemoved?.length) await db.prospectCampaign.deleteMany({ where: { id: { in: patch.campaignsRemoved } } });
     for (const c of patch.campaignsChanged ?? []) {
       const old = await db.prospectCampaign.findUnique({ where: { id: c.id }, include: { recipients: { select: { sent: true } } } });
       if (!old || old.status === "arrete") continue;
@@ -208,12 +210,12 @@ export async function applyPatch(patch: Patch, author: string): Promise<boolean>
     for (const c of patch.campaignsCreated ?? []) {
       if (!canSend(settingsState(settings))) throw new PatchError("Remplissez d'abord l'adresse d'envoi et le nombre d'e-mails par jour, dans Réglages.");
       const [rows, busy] = await Promise.all([
-        db.prospect.findMany({ where: { id: { in: c.ids }, email: { not: "" }, optedOut: false, waiting: false, status: { in: ["a_contacter", "contacte"] } }, select: { id: true, societe: true } }),
+        db.prospect.findMany({ where: { id: { in: c.ids }, email: { not: "" }, optedOut: false, waiting: false, status: { in: ["a_contacter", "contacte"] } }, select: { id: true, societe: true, prenom: true, nom: true, email: true, telephone: true } }),
         // Lancée au même moment par quelqu'un d'autre : personne n'est dans deux campagnes à la fois.
         db.prospectRecipient.findMany({ where: { prospectId: { in: c.ids }, state: "en_cours", campaign: { status: { not: "arrete" } } }, select: { prospectId: true } }),
       ]);
       const taken = new Set(busy.map((r) => r.prospectId));
-      const names = new Map(rows.filter((p) => !taken.has(p.id)).map((p) => [p.id, p.societe]));
+      const names = new Map(rows.filter((p) => !taken.has(p.id)).map((p) => [p.id, displayName(p)]));
       const ids = c.ids.filter((id) => names.has(id));
       if (!ids.length) throw new PatchError("Ces personnes sont déjà dans une campagne, ou ne peuvent plus recevoir d'e-mail.");
       await db.prospectCampaign.create({ data: { id: c.id, name: c.name, day: today, messages: c.messages, status: "en_cours" } });

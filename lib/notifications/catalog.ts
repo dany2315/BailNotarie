@@ -576,7 +576,7 @@ export function describeNotification(input: NotificationInput): NotificationView
         level: "TODO",
         family: "clients",
         icon: "form-alert",
-        href: `/interface/affiliation/prospection/reponses${input.targetId ? `?avec=${encodeURIComponent(input.targetId)}` : ""}`,
+        href: `/interface/affiliation/prospection/messagerie${input.targetId ? `?avec=${encodeURIComponent(input.targetId)}` : ""}`,
         actionLabel: "Lire et répondre",
       });
     case "PROSPECT_CALL_DUE":

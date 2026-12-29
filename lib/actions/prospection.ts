@@ -51,6 +51,7 @@ const patchSchema = z.object({
   recipients: z.array(z.object({ campaignId: id, id, fields: z.object({ state: z.enum(["en_cours", "fini", "arrete"]), next: day.nullable(), reason: text(200).nullable(), opened: z.boolean(), replied: z.boolean(), registered: z.boolean() }).partial() })).max(5000).optional(),
   calls: z.array(z.object({ campaignId: id, id, step: z.number().int().min(0).max(9), made: z.boolean() })).max(500).optional(),
   campaignsChanged: z.array(z.object({ id, status: z.enum(["en_cours", "pause", "arrete"]).optional(), messages: z.array(message).min(1).max(10).optional() })).max(200).optional(),
+  campaignsRemoved: ids.optional(),
   campaignsCreated: z.array(z.object({ id, name: text(200), created: day, messages: z.array(message).min(1).max(10), ids: ids.min(1) })).max(5).optional(),
 });
 
@@ -108,7 +109,7 @@ export async function sendProspectEmail(input: { id: string; subject: string; bo
   const today = parisDay();
   await prisma.$transaction(async (db) => {
     await db.prospectEvent.create({ data: { id: `e-${sent.id}`, prospectId: p.id, day: today, kind: "email", title: `E-mail envoyé : ${mail.subject}`, text: mail.body, messageId: sent.id, authorName: user.name } });
-    await db.prospect.update({ where: { id: p.id }, data: { waiting: false, ...(p.status === "a_rappeler" ? {} : { relance: workday(addDays(today, 4)) }), ...(p.status === "a_contacter" ? { status: "contacte" } : {}) } });
+    await db.prospect.update({ where: { id: p.id }, data: { waiting: false, ...(p.status === "a_rappeler" || p.heure ? {} : { relance: workday(addDays(today, 4)) }), ...(p.status === "a_contacter" ? { status: "contacte" } : {}) } });
     await stopFollowUps(p.id, "Vous avez pris le relais", {}, db);
   });
   await resolveTeamNotificationsSafely({ targetType: "PROSPECT", targetId: p.id });

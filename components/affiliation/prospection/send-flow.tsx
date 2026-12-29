@@ -143,7 +143,7 @@ function Recipients({ picked, onChange, excluded }: { picked: Set<string>; onCha
       <ul className="divide-y rounded-xl border bg-card">
         {rows.slice(0, shown).map((p) => { const why = picked.has(p.id) ? excluded.get(p.id) : undefined; return (
           <li key={p.id}><label className="flex cursor-pointer items-start gap-3 p-4 hover:bg-muted/50"><Checkbox className="mt-1" aria-label={p.societe} checked={picked.has(p.id)} onCheckedChange={(v) => set([p.id], v === true)} /><span className="min-w-0 flex-1 text-sm"><span className="block break-words font-semibold">{p.societe}</span><span className="block text-muted-foreground">{[contactName(p), p.metier, p.ville].filter(Boolean).join(", ")}</span>{why && <span className="block font-medium text-amber-800">Ne recevra rien : {why.charAt(0).toLowerCase() + why.slice(1)}</span>}</span><StatusPill status={p.status} /></label></li>); })}
-        {!rows.length && <li className="p-8 text-center text-sm text-muted-foreground">Aucun contact avec ces filtres.</li>}
+        {!rows.length && <li className="p-8 text-center text-sm text-muted-foreground">Aucun prospect avec ces filtres.</li>}
       </ul>
       {rows.length > shown && <Button variant="outline" className="h-11 md:h-10 w-full" onClick={() => setShown(shown + SHOWN)}>Afficher {Math.min(SHOWN, rows.length - shown)} de plus</Button>}
     </div>

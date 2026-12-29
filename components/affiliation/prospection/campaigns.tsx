@@ -32,7 +32,7 @@ export function Progress({ c }: { c: Campaign }) {
 
 export function Campaigns({ onWrite }: { onWrite: () => void }) {
   const s = useProspection();
-  if (!s.campaigns.length && !s.drafts.length) return <div className="rounded-xl border bg-card p-8 text-center"><p className="font-semibold">Aucune campagne pour l&apos;instant</p><p className="mt-1 text-sm text-muted-foreground">Écrivez à plusieurs personnes, avec des relances qui partent toutes seules.</p><Button className="mt-4 h-11 md:h-10" onClick={onWrite}>Créer une campagne</Button></div>;
+  if (!s.campaigns.length && !s.drafts.length) return <div className="rounded-xl border bg-card p-8 text-center"><p className="font-semibold">Aucune campagne pour l&apos;instant</p><p className="mt-1 text-sm text-muted-foreground">Des e-mails qui partent tout seuls, et vos appels au bon moment.</p><Button className="mt-4 h-11 md:h-10" onClick={onWrite}>Créer une campagne</Button></div>;
   return (
     <div className="space-y-6">
       {s.drafts.length > 0 && <section className="space-y-3"><h2 className="text-lg font-semibold">Brouillons</h2><ul className="divide-y rounded-xl border bg-card">{s.drafts.map((d) => <DraftRow key={d.id} d={d} />)}</ul></section>}

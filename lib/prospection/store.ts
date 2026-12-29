@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { sendProspectEmail } from "@/lib/actions/prospection";
 import { parisDay } from "@/lib/affiliation/format";
 import { patchesBetween, type Patch } from "./patch";
-import { addDays, advance, CALL_RESULTS, callStep, canEditMessage, DEFAULT_FALLBACKS, dueDate, isCall, matchesBlocked, meetingDate, recapOf, sendDay, STATUS_LABELS, workday, type Blocked, type CallResult, type Campaign, type CampaignDraft, type Contact, type EventKind, type ImportLine, type Prospect, type ProspectEvent, type ProspectionState, type ProspectStatus, type Recipient } from "./rules";
+import { addDays, advance, CALL_RESULTS, displayName, RETRY_DAYS, splitName, callStep, canEditMessage, DEFAULT_FALLBACKS, dueDate, isCall, matchesBlocked, meetingDate, recapOf, sendDay, STATUS_LABELS, workday, type Blocked, type CallResult, type Campaign, type CampaignDraft, type Contact, type EventKind, type ImportLine, type Prospect, type ProspectEvent, type ProspectionState, type ProspectStatus, type Recipient } from "./rules";
 
 export * from "./rules";
 
@@ -120,7 +120,8 @@ function commit(next: ProspectionState) {
 }
 export const getProspection = () => state;
 export const patchProspection = (patch: Partial<ProspectionState>) => commit({ ...state, ...patch });
-export const restoreProspection = (previous: ProspectionState) => commit({ ...previous, pros: state.pros, day: state.day });
+/** Annuler ne touche pas aux campagnes créées ou supprimées entre-temps : en recréer une renverrait ses e-mails. */
+export const restoreProspection = (previous: ProspectionState) => commit({ ...previous, campaigns: state.campaigns.map((c) => previous.campaigns.find((x) => x.id === c.id) ?? c), pros: state.pros, day: state.day });
 
 /** Envoie un e-mail écrit pour une seule personne, puis relit la fiche. */
 export async function sendEmail(id: string, draft: { subject: string; body: string }) {
@@ -130,6 +131,8 @@ export async function sendEmail(id: string, draft: { subject: string; body: stri
   return result;
 }
 
+/** Au partenaire inscrit : le lien à donner à ses propriétaires. */
+export const shareMail = (link: string) => ({ subject: "Votre lien à partager avec vos propriétaires", body: `Bonjour {{prenom}},\n\nVoici votre lien à donner à vos propriétaires :\n\n${link}\n\nChacun prépare son bail en ligne, et nous l'accompagnons jusqu'au notaire. Vous suivez tout dans votre Espace Pro.\n\nUn propriétaire signe bientôt ? Envoyez-lui ce lien dès aujourd'hui. Une question ? Répondez à cet e-mail.` });
 /** Récap et lien d'inscription à une personne qui vient de dire oui. */
 export const sendRecap = (id: string) => { const { subject, body } = recapOf(state); return sendEmail(id, { subject, body }); };
 
@@ -167,7 +170,7 @@ export function setStatus(ids: string[], status: ProspectStatus, note?: string) 
     campaigns: reason ? halt(state.campaigns, moved, reason) : state.campaigns,
     prospects: state.prospects.map((p) => (!moved.includes(p.id) ? p : {
       ...p, status, waiting: false,
-      relance: status === "stop" || status === "pas_interesse" ? null : p.relance,
+      relance: status === "interesse" ? workday(addDays(state.day, 2)) : status === "pas_interesse" ? workday(addDays(state.day, RETRY_DAYS)) : status === "stop" || p.status === "pas_interesse" || p.status === "a_rappeler" ? null : p.relance,
       heure: null,
       history: [event(status === "stop" ? "stop" : "statut", status === "stop" ? "Marqué « Ne plus contacter »" : `Statut : ${STATUS_LABELS[status]}`, note), ...p.history],
     })),
@@ -180,7 +183,7 @@ export function setMeeting(id: string, day: string, heure: string | null, note =
   commit({
     ...state,
     campaigns: halt(state.campaigns, [id], "À rappeler"),
-    prospects: state.prospects.map((p) => (p.id !== id || p.optedOut || p.status === "inscrit" || p.status === "stop" ? p : { ...p, status: "a_rappeler", relance: day, heure, waiting: false, history: [event("statut", `À rappeler : ${fixedDate(day, heure)}`, note.trim() || undefined), ...p.history] })),
+    prospects: state.prospects.map((p) => (p.id !== id || p.optedOut || p.status === "stop" ? p : { ...p, status: p.status === "inscrit" ? p.status : "a_rappeler", relance: day, heure, waiting: false, history: [event("statut", `À rappeler : ${fixedDate(day, heure)}`, note.trim() || undefined), ...p.history] })),
   });
 }
 /** Dans l'historique, la date se lit toujours en entier. */
@@ -206,10 +209,12 @@ export function logWhatsapp(id: string, text: string) {
 }
 
 /** Note un appel. Sans réponse, la campagne passe à l'étape suivante ; s'il a décroché, elle s'arrête. */
-export function logCall(id: string, result: CallResult, note: string, when: { day: string; heure: string }): { mail: string | null } {
+export function logCall(id: string, result: CallResult, note: string, when: { day: string; heure: string }, who = ""): { mail: string | null } {
   const p = state.prospects.find((x) => x.id === id);
   if (!p) return { mail: null };
-  const label = CALL_RESULTS.find(([k]) => k === result)![1];
+  // Un partenaire inscrit garde son statut : l'appel sert à l'aider, plus à le convaincre.
+  const partner = p.status === "inscrit";
+  const label = partner && result === "refus" ? "Personne pour l'instant" : CALL_RESULTS.find(([k]) => k === result)![1];
   const history = [event("appel", `Appel : ${label.toLowerCase()}${result === "rappeler" ? ` ${fixedDate(when.day, when.heure || null)}` : ""}`, note.trim() || undefined), ...p.history];
   const soon = workday(addDays(state.day, 2));
   const reached = result !== "absent" && result !== "numero";
@@ -217,15 +222,16 @@ export function logCall(id: string, result: CallResult, note: string, when: { da
   const then = at && (reached ? { sent: [...at.r.sent, state.day], next: null, state: "en_cours" as const } : result === "numero" ? advance(at.c.messages, [...at.r.sent, ""], false) : advance(at.c.messages, [...at.r.sent, state.day], !!p.telephone));
   let campaigns = at && then ? state.campaigns.map((c) => (c.id !== at.c.id ? c : { ...c, recipients: c.recipients.map((r) => (r.id === id ? { ...r, ...then } : r)) })) : state.campaigns;
   if (reached) campaigns = halt(campaigns, [id], result === "refus" ? "Refus" : result === "stop" ? "Ne plus contacter" : "Vous l'avez eu au téléphone");
-  const patch: Partial<Prospect> = { history, heure: null, ...(reached ? { waiting: false } : {}) };
-  if (result === "absent") Object.assign(patch, { relance: then?.next ? null : then ? workday(addDays(state.day, 7)) : soon, status: p.status === "a_contacter" ? "contacte" : p.status });
+  const patch: Partial<Prospect> = { history, heure: null, ...(reached ? { waiting: false } : {}), ...(who.trim() && !p.prenom && !p.nom ? splitName(who) : {}) };
+  if (result === "absent") Object.assign(patch, { relance: then ? null : soon, status: p.status === "a_contacter" ? "contacte" : p.status });
   // Rendez-vous manqué : il reste « À rappeler », le jour ouvré suivant.
   if (result === "absent" && p.status === "a_rappeler") Object.assign(patch, { relance: workday(addDays(state.day, 1)) });
   if (result === "rappeler") Object.assign(patch, { relance: when.day || soon, heure: when.heure || null, status: "a_rappeler" });
   if (result === "interesse") Object.assign(patch, { relance: soon, status: "interesse" });
-  if (result === "refus") Object.assign(patch, { relance: null, status: "pas_interesse" });
+  if (result === "refus") Object.assign(patch, { relance: workday(addDays(state.day, RETRY_DAYS)), status: "pas_interesse" });
   if (result === "stop") Object.assign(patch, { relance: null, status: "stop" });
   if (result === "numero") Object.assign(patch, { telephone: "" });
+  if (partner && result !== "stop") Object.assign(patch, { status: p.status, relance: result === "rappeler" ? when.day || soon : workday(addDays(state.day, result === "refus" ? 30 : result === "envoi" ? 7 : 2)) });
   commit({
     ...state,
     blocked: result === "stop" ? block(state.blocked, [p]) : state.blocked,
@@ -249,7 +255,7 @@ export function prospectReplies(id: string, text: string) {
 export function createCampaign(name: string, messages: Campaign["messages"], ps: Prospect[]) {
   const campaign: Campaign = {
     id: newId("c"), name, created: state.day, messages, status: "en_cours",
-    recipients: ps.map((p) => ({ id: p.id, company: p.societe, sent: [], next: sendDay(state.day), state: "en_cours" })),
+    recipients: ps.map((p) => ({ id: p.id, company: displayName(p), sent: [], next: sendDay(state.day), state: "en_cours" })),
   };
   const ids = new Set(ps.map((p) => p.id));
   commit({ ...state, campaigns: [campaign, ...state.campaigns], prospects: state.prospects.map((p) => (ids.has(p.id) && p.relance ? { ...p, relance: null } : p)) });
@@ -278,6 +284,9 @@ export function editCampaignMessage(id: string, i: number, draft: { subject: str
     recipients: c.recipients.map((r) => (i > 0 && r.state === "en_cours" && r.sent.length === i ? { ...r, next: dueDate(c.messages.map((m, k) => (k === i ? { ...m, delay: draft.delay } : m)), r.sent) ?? r.next } : r)),
   })) });
 }
+
+/** Le parcours disparaît, rien d'autre ne part. Les personnes et leur historique restent. */
+export const removeCampaign = (id: string) => commit({ ...state, campaigns: state.campaigns.filter((c) => c.id !== id) });
 
 export function setCampaignStatus(id: string, status: Campaign["status"]) {
   const campaigns = state.campaigns.map((c) => (c.id !== id ? c : {
