@@ -7,7 +7,7 @@ import { isProductionEmailEnvironment } from "@/lib/email-test-marker";
 import { resendSendEmail } from "@/lib/resend-rate-limited";
 import { ProspectEmail } from "./email";
 import { inboundClient, receptionState, replyAddress } from "./reception";
-import { addDays, advance, canSend, fill, isCall, isOff, knownPro, matchesBlocked, originSentence, sendingHours, stepName, workday, type Campaign, type Prospect } from "./rules";
+import { addDays, advance, afterCall, AFTER_CALL_MINUTES, canSend, fill, isCall, isOff, knownPro, matchesBlocked, originSentence, sendingHours, stepName, workday, type Campaign, type Prospect } from "./rules";
 import { loadBlocked, prospectionSettings, settingsState, stopFollowUps, toProspect } from "./server";
 
 type Settings = ReturnType<typeof settingsState>;
@@ -81,6 +81,13 @@ async function skipCalls(calls: Due[], stepsOf: Map<string, Campaign["messages"]
   return moved;
 }
 
+/** Les personnes appelées il y a moins d'une demi-heure : l'e-mail qui suit l'appel attend encore. */
+export async function justCalled(ids: string[]) {
+  if (!ids.length) return new Set<string>();
+  const rows = await prisma.prospectEvent.findMany({ where: { prospectId: { in: ids }, kind: "appel", createdAt: { gt: new Date(Date.now() - AFTER_CALL_MINUTES * 60_000) } }, select: { prospectId: true } });
+  return new Set(rows.map((r) => r.prospectId));
+}
+
 /** Fait partir une petite série : les relances d'abord, puis les premiers contacts, dans la limite du jour. */
 export async function sendDueBatch(size = 20): Promise<{ sent: number; more: boolean; why?: string }> {
   const day = parisDay();
@@ -100,10 +107,12 @@ export async function sendDueBatch(size = 20): Promise<{ sent: number; more: boo
   const stepsOf = new Map(campaigns.map((c) => [c.id, c.messages as Campaign["messages"]]));
   const calls = due.filter((r) => isCall(stepsOf.get(r.campaignId)![r.sent.length]));
   if (await skipCalls(calls, stepsOf)) return { sent: 0, more: true };
-  const mails = due.filter((r) => !calls.includes(r)).sort((a, b) => b.sent.length - a.sent.length);
+  const early = await justCalled(due.filter((r) => afterCall(stepsOf.get(r.campaignId)!, r.sent.length)).map((r) => r.prospectId));
+  const waiting = due.filter((r) => early.has(r.prospectId) && afterCall(stepsOf.get(r.campaignId)!, r.sent.length));
+  const mails = due.filter((r) => !calls.includes(r) && !waiting.includes(r)).sort((a, b) => b.sent.length - a.sent.length);
   // L'e-mail qui suit un appel part le même jour : sa place est gardée avant d'écrire à de nouvelles personnes.
   // Un appel oublié depuis plusieurs jours ne bloque plus rien.
-  const kept = calls.filter((r) => r.next! >= addDays(day, -3) && stepsOf.get(r.campaignId)![r.sent.length + 1]?.delay === 0).length;
+  const kept = calls.filter((r) => r.next! >= addDays(day, -3) && stepsOf.get(r.campaignId)![r.sent.length + 1]?.delay === 0).length + waiting.length;
   const following = mails.filter((r) => r.sent.length).slice(0, room);
   const allowed = [...following, ...mails.filter((r) => !r.sent.length).slice(0, Math.max(0, room - following.length - kept))];
   const batch = allowed.slice(0, size);
@@ -172,10 +181,10 @@ export async function sendDueBatch(size = 20): Promise<{ sent: number; more: boo
   return { sent, more: allowed.length > batch.length };
 }
 
-/** Demande un départ tout de suite. Sans réponse d'Inngest, le prochain passage automatique s'en charge. */
-export async function requestSending() {
+/** Demande un départ, tout de suite ou dans quelques minutes. Sans réponse d'Inngest, le prochain passage automatique s'en charge. */
+export async function requestSending(minutes = 0) {
   try {
-    await inngest.send({ name: "prospection/send.requested", data: {} });
+    await inngest.send({ name: "prospection/send.requested", data: {}, ...(minutes ? { ts: Date.now() + minutes * 60_000 + 5_000 } : {}) });
   } catch (error) {
     console.error("[prospection] départ non demandé", error);
   }

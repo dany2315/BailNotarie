@@ -7,7 +7,7 @@ import { requireStaff } from "@/lib/auth-helpers";
 import { parisDay } from "@/lib/affiliation/format";
 import { resend } from "@/lib/resend";
 import type { Patch } from "@/lib/prospection/patch";
-import { addDays, cleanEmail, fill, isBlocked, JOBS, SAMPLE, STATUSES, unknownVariables, workday } from "@/lib/prospection/rules";
+import { addDays, AFTER_CALL_MINUTES, cleanEmail, fill, isBlocked, JOBS, SAMPLE, STATUSES, unknownVariables, workday } from "@/lib/prospection/rules";
 import { cleanQuoted } from "@/lib/prospection/reply-text";
 import type { StoredMeta } from "@/lib/prospection/inbound";
 import { inboundClient, receptionState, replyDomain, type ReceptionState } from "@/lib/prospection/reception";
@@ -63,7 +63,10 @@ export async function saveProspection(input: Patch): Promise<Result> {
     return fail("Une information est trop longue ou mal écrite. Corrigez-la, puis recommencez.");
   }
   try {
-    if (await applyPatch(parsed.data as Patch, user.name || user.email)) await requestSending();
+    const { launch, called: followed } = await applyPatch(parsed.data as Patch, user.name || user.email);
+    if (launch) await requestSending();
+    // L'e-mail qui suit un appel sans réponse attend une demi-heure.
+    if (followed) await requestSending(AFTER_CALL_MINUTES);
     const { prospectsChanged = [], events = [] } = parsed.data;
     const dated = prospectsChanged.filter((p) => p.fields.heure || p.fields.relance || p.fields.status === "a_rappeler").map((p) => p.id);
     // Le rendez-vous est enregistré : une alerte impossible à préparer ne doit pas dire le contraire.

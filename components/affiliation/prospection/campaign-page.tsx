@@ -94,7 +94,7 @@ function Path({ c, people, onOpen }: { c: Campaign; people: Map<string, Prospect
               {arrow(open)}
             </button>
             {open && <div className="border-t bg-muted/20 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5 text-sm"><span className="min-w-0 break-words text-muted-foreground">{i === 0 ? "Au lancement" : m.delay ? `${plural(m.delay, "jour")} après, sans réponse` : "Juste après l'appel, sans réponse"}</span><Button variant="outline" className="h-11 md:h-9" onClick={() => onOpen({ index: i })}>{call ? "Voir le script" : "Voir l'e-mail"}</Button></div>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5 text-sm"><span className="min-w-0 break-words text-muted-foreground">{i === 0 ? "Au lancement" : m.delay ? `${plural(m.delay, "jour")} après, sans réponse` : "30 min après l'appel, sans réponse"}</span><Button variant="outline" className="h-11 md:h-9" onClick={() => onOpen({ index: i })}>{call ? "Voir le script" : "Voir l'e-mail"}</Button></div>
               {rows.length ? list(rows, (r) => personMessageState(c, r, i, s), i) : <p className="p-4 text-sm text-muted-foreground">Personne à cette étape pour l&apos;instant.</p>}
             </div>}
           </li>

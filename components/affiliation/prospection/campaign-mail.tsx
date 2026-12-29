@@ -17,14 +17,14 @@ import { ficheHref, plural, Tabs } from "./ui";
 const PAGE = 420;
 export const MAX_DELAY = 90;
 
-/** Le nombre de jours sans réponse avant l'étape. `min` à 0 : le jour même, juste après l'appel. */
+/** Le nombre de jours sans réponse avant l'étape. `min` à 0 : le jour même, une demi-heure après l'appel. */
 export function DelayInput({ value, onChange, label = "Après", min = 1 }: { value: number; onChange: (n: number) => void; label?: string; min?: number }) {
   const id = React.useId();
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
       <Label htmlFor={id} className="font-normal">{label}</Label>
       <Input id={id} type="number" inputMode="numeric" min={min} max={MAX_DELAY} defaultValue={value} onChange={(e) => { const n = Math.floor(Number(e.target.value)); if (e.target.value && n >= min && n <= MAX_DELAY) onChange(n); }} onBlur={(e) => { e.target.value = String(value); }} className="w-20 text-right" />
-      <span>{value === 0 ? "jour, juste après l'appel" : `${value > 1 ? "jours" : "jour"} sans réponse`}</span>
+      <span>{value === 0 ? "jour, 30 min après l'appel" : `${value > 1 ? "jours" : "jour"} sans réponse`}</span>
     </div>
   );
 }
@@ -57,7 +57,7 @@ export function MailCards({ messages, p, note, onOpen }: { messages: Step[]; p: 
           <button type="button" onClick={() => onOpen(i)} className="flex w-full flex-col overflow-hidden rounded-xl border bg-card text-left outline-none hover:border-primary/40 focus-visible:ring-2 focus-visible:ring-ring">
             {isCall(m) ? <span className="block h-52 w-full overflow-hidden border-b bg-emerald-50 p-4 text-slate-800 dark:bg-emerald-950/30 dark:text-foreground"><Phone aria-hidden className="size-5 text-emerald-700 dark:text-emerald-400" /><span className="mt-2 line-clamp-6 whitespace-pre-line break-words text-[13px] leading-relaxed">{fill(m.body, p, s)}</span></span> : <MailThumb draft={m} p={p} className="h-52 w-full border-b" />}
             <span className="block w-full flex-1 p-4 text-sm">
-              <span className="block font-semibold">{stepName(messages, i)}{i > 0 && <span className="font-normal text-muted-foreground">, {m.delay ? `${plural(m.delay, "jour")} après` : "juste après l'appel"}</span>}</span>
+              <span className="block font-semibold">{stepName(messages, i)}{i > 0 && <span className="font-normal text-muted-foreground">, {m.delay ? `${plural(m.delay, "jour")} après` : "30 min après l'appel"}</span>}</span>
               <span className="mt-0.5 line-clamp-2 break-words">{isCall(m) ? "Dans la liste du jour, avec ce script" : fill(m.subject, p, s) || "Sans objet"}</span>
               {note && <span className="mt-1.5 block text-muted-foreground">{note(i)}</span>}
               <span className="mt-2 block font-semibold text-primary">{isCall(m) ? "Voir le script" : "Voir l'e-mail"}</span>

@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { addDays, CALL_RESULTS, callStep, canSend, contactName, displayName, fill, isCall, lastNote, logCall, longDate, underName, useProspection, workday, type CallResult, type Prospect } from "@/lib/prospection/store";
+import { addDays, afterCallMail, CALL_RESULTS, callStep, canSend, contactName, displayName, fill, isCall, lastNote, logCall, longDate, underName, useProspection, workday, type CallResult, type Prospect } from "@/lib/prospection/store";
 import { cn } from "@/lib/utils";
 import { Script } from "./message-editor";
 import { MeetingFields, type When } from "./meeting";
@@ -102,7 +102,7 @@ function CallBody({ p, dial, close, queue }: { p: Prospect; dial: boolean; close
   const extra = React.useRef<HTMLDivElement>(null);
   const label = (k: CallResult, l: string) => (partner && k === "refus" ? "Personne pour l'instant" : l);
   const hint = !result ? "" : result === "absent"
-    ? (partner ? "Il revient dans la liste dans 2 jours." : after ? (!isCall(after) && after.delay === 0 ? "L'e-mail suivant part tout seul." : "La campagne continue toute seule.") : at ? "C'était la dernière étape : on s'arrête là." : p.status === "a_rappeler" ? "Il reste à rappeler le prochain jour ouvré." : "Il revient dans la liste dans 2 jours.")
+    ? (partner ? "Il revient dans la liste dans 2 jours." : after ? (!isCall(after) && after.delay === 0 ? afterCallMail() : "La campagne continue toute seule.") : at ? "C'était la dernière étape : on s'arrête là." : p.status === "a_rappeler" ? "Il reste à rappeler le prochain jour ouvré." : "Il revient dans la liste dans 2 jours.")
     : partner && result === "refus" ? "Il revient dans la liste dans un mois." : result === "interesse" || result === "rappeler" ? "" : `${CALL_RESULTS.find(([k]) => k === result)![2]}.`;
   const main = (partner ? ["absent", "envoi", "rappeler", "refus"] : ["absent", "interesse", "rappeler", "refus"]) as CallResult[];
   const choose = (k: CallResult) => { setResult(k); requestAnimationFrame(() => extra.current?.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })); };
@@ -118,7 +118,7 @@ function CallBody({ p, dial, close, queue }: { p: Prospect; dial: boolean; close
     forgetWho();
     if (result === "interesse" && recap) void postRecap(p, address);
     if (queue?.left) queue.next(); else { queue?.next(); close(); }
-    toast.success(`${displayName(p)} : ${label(result, CALL_RESULTS.find(([k]) => k === result)![1]).toLowerCase()}`, { description: mail && canSend(s) ? (mail <= s.day ? "L'e-mail suivant part tout seul." : `Prochain e-mail le ${longDate(mail)}.`) : undefined });
+    toast.success(`${displayName(p)} : ${label(result, CALL_RESULTS.find(([k]) => k === result)![1]).toLowerCase()}`, { description: mail && canSend(s) ? (mail <= s.day ? afterCallMail() : `Prochain e-mail le ${longDate(mail)}.`) : undefined });
   };
   return (
     <form className="space-y-4" onSubmit={save}>

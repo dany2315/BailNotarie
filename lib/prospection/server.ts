@@ -111,13 +111,14 @@ function groupBy<T>(list: T[], key: (item: T) => string): T[][] {
 
 export class PatchError extends Error {}
 
-/** Écrit ce que le navigateur a changé. Renvoie « true » si une campagne doit partir. */
-export async function applyPatch(patch: Patch, author: string): Promise<boolean> {
+/** Écrit ce que le navigateur a changé. Renvoie si une campagne doit partir, et si un e-mail suivra un appel. */
+export async function applyPatch(patch: Patch, author: string): Promise<{ launch: boolean; called: boolean }> {
   const today = parisDay();
   // Un historique remis en place garde ses dates, mais rien ne peut être daté du futur.
   const past = (day: string) => (day > today ? today : day);
   const settings = await prospectionSettings();
   let launch = false;
+  let called = false;
   await prisma.$transaction(async (db) => {
     if (patch.settings) {
       const { sender, limit, fallbacks, replyCopy } = patch.settings;
@@ -154,7 +155,7 @@ export async function applyPatch(patch: Patch, author: string): Promise<boolean>
       }
       const then = advance(messages, [...r.sent, call.made ? today : ""], call.made && !!p?.telephone);
       await db.prospectRecipient.updateMany({ where: { ...key, state: "en_cours", sent: { equals: r.sent } }, data: then });
-      if (then.next && then.next <= today) launch = true;
+      if (then.next && then.next <= today) { if (call.made) called = true; else launch = true; }
     }
     // Ses personnes et leur historique restent : seul le parcours disparaît.
     if (patch.campaignsRemoved?.length) await db.prospectCampaign.deleteMany({ where: { id: { in: patch.campaignsRemoved } } });
@@ -227,7 +228,7 @@ export async function applyPatch(patch: Patch, author: string): Promise<boolean>
   // Réponse traitée par quelqu'un de l'équipe : l'alerte se ferme pour tous.
   const treated = (patch.prospectsChanged ?? []).filter((p) => p.fields.waiting === false).slice(0, 50);
   for (const p of treated) await resolveTeamNotificationsSafely({ targetType: "PROSPECT", targetId: p.id });
-  return launch;
+  return { launch, called };
 }
 
 /* ---------- Ce que la personne fait de son côté ---------- */

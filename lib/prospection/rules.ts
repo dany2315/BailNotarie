@@ -190,7 +190,7 @@ export const relativeDay = (iso: string, today: string) => {
 
 export const isCall = (m?: Pick<Step, "kind">) => m?.kind === "appel";
 /** Un e-mail prévu 0 jour après un appel n'a de sens que si cet appel a eu lieu. */
-const afterCall = (messages: Step[], i: number) => i > 0 && !isCall(messages[i]) && messages[i].delay === 0 && isCall(messages[i - 1]);
+export const afterCall = (messages: Step[], i: number) => i > 0 && !isCall(messages[i]) && messages[i].delay === 0 && isCall(messages[i - 1]);
 /** « Premier e-mail », « Relance 1 », « Premier appel », « Appel 2 ». */
 export function stepName(messages: Array<Pick<Step, "kind">>, i: number) {
   const call = isCall(messages[i]);
@@ -203,6 +203,8 @@ export function dueDate(messages: Step[], sent: string[]) {
   if (last < 0 || sent.length >= messages.length) return null;
   return workday(addDays(sent[last], messages.slice(last + 1, sent.length + 1).reduce((n, m) => n + m.delay, 0)));
 }
+/** Attente, en minutes, entre un appel sans réponse et l'e-mail qui le suit. */
+export const AFTER_CALL_MINUTES = 30;
 /** La suite, une fois une étape faite. Sans téléphone, les appels et les e-mails qui en parlent sont sautés. */
 export function advance(messages: Step[], done: string[], hasPhone: boolean): { sent: string[]; next: string | null; state: "en_cours" | "fini" } {
   const sent = [...done];
@@ -580,9 +582,11 @@ export function splitRecipients(ps: Prospect[], s: ProspectionState) {
   return { ok, out };
 }
 
-const parisHour = () => Number(new Date().toLocaleString("en-GB", { timeZone: "Europe/Paris", hour: "2-digit", hour12: false }));
+const parisHour = (at = new Date()) => Number(at.toLocaleString("en-GB", { timeZone: "Europe/Paris", hour: "2-digit", hour12: false }));
 /** On n'écrit pas la nuit : de 8 h à 19 h, à l'heure de Paris. */
-export const sendingHours = () => parisHour() >= 8 && parisHour() < 19;
+export const sendingHours = (at = new Date()) => parisHour(at) >= 8 && parisHour(at) < 19;
+/** Quand part l'e-mail qui suit un appel noté maintenant. Trop tard le soir : le lendemain ouvré. */
+export const afterCallMail = () => { const at = new Date(Date.now() + AFTER_CALL_MINUTES * 60_000); return sendingHours(at) && !isOff(parisDay(at)) ? `L'e-mail suivant part tout seul dans ${AFTER_CALL_MINUTES} minutes.` : "L'e-mail suivant part tout seul le prochain jour ouvré, à 9 h."; };
 /** Premier jour où un e-mail peut encore partir. */
 export const sendDay = (day: string) => workday(day === parisDay() && parisHour() >= 19 ? addDays(day, 1) : day);
 

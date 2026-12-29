@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { sendProspectEmail } from "@/lib/actions/prospection";
 import { parisDay } from "@/lib/affiliation/format";
 import { patchesBetween, type Patch } from "./patch";
-import { addDays, advance, CALL_RESULTS, displayName, RETRY_DAYS, splitName, callStep, canEditMessage, DEFAULT_FALLBACKS, dueDate, isCall, matchesBlocked, meetingDate, recapOf, sendDay, STATUS_LABELS, workday, type Blocked, type CallResult, type Campaign, type CampaignDraft, type Contact, type EventKind, type ImportLine, type Prospect, type ProspectEvent, type ProspectionState, type ProspectStatus, type Recipient } from "./rules";
+import { addDays, advance, AFTER_CALL_MINUTES, CALL_RESULTS, displayName, RETRY_DAYS, splitName, callStep, canEditMessage, DEFAULT_FALLBACKS, dueDate, isCall, matchesBlocked, meetingDate, recapOf, sendDay, STATUS_LABELS, workday, type Blocked, type CallResult, type Campaign, type CampaignDraft, type Contact, type EventKind, type ImportLine, type Prospect, type ProspectEvent, type ProspectionState, type ProspectStatus, type Recipient } from "./rules";
 
 export * from "./rules";
 
@@ -240,7 +240,7 @@ export function logCall(id: string, result: CallResult, note: string, when: { da
   });
   // Un e-mail suit cet appel le jour même : la fiche se met à jour quand il est parti.
   const mail = !reached && then?.next && at?.c.status === "en_cours" && !isCall(at.c.messages[then.sent.length]) ? then.next : null;
-  if (mail && mail <= state.day) void flush().then(() => { for (const wait of [15_000, 60_000]) setTimeout(() => void loadProspection(), wait); });
+  if (mail && mail <= state.day) void flush().then(() => setTimeout(() => void loadProspection(), (AFTER_CALL_MINUTES + 1) * 60_000));
   return { mail };
 }
 
