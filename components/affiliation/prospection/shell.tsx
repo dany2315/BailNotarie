@@ -20,7 +20,7 @@ export function ProspectionShell({ children }: { children: React.ReactNode }) {
   const status = useProspectionStatus();
   // Une réponse arrive : la liste se met à jour sans recharger la page.
   React.useEffect(() => {
-    const onLive = (e: Event) => { const key = (e as CustomEvent<{ eventKey?: string }>).detail?.eventKey; if (key?.startsWith("PROSPECT_REPLIED:")) void loadProspection(); };
+    const onLive = (e: Event) => { const key = (e as CustomEvent<{ eventKey?: string }>).detail?.eventKey; if (key?.startsWith("PROSPECT_")) void loadProspection(); };
     window.addEventListener(TEAM_NOTIFICATION_EVENT, onLive);
     return () => window.removeEventListener(TEAM_NOTIFICATION_EVENT, onLive);
   }, []);
@@ -43,8 +43,8 @@ function Pages({ pathname }: { pathname: string }) {
   React.useEffect(() => setAsked(null), [pathname]);
   const current = asked ?? pathname;
   const { ref, box } = usePill<HTMLElement>(current);
-  const { replies, followUps } = todayTasks(s);
-  const badges: Record<string, number> = { "": followUps.length, "/reponses": replies.length };
+  const { replies, calls, followUps } = todayTasks(s);
+  const badges: Record<string, number> = { "": calls.length + followUps.length, "/reponses": replies.length };
   return (
     // Sur ordinateur, ces pages sont dans le menu de gauche.
     <nav ref={ref} aria-label="Pages de la prospection" className={cn(TRACK, "flex justify-between overflow-x-auto [scrollbar-width:none]", state === "expanded" && !isMobile && "md:hidden", "md:w-fit")}>

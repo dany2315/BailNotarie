@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { autoNext, contactName, daysBetween, download, fold, getProspection, JOBS, lastAction, loadTexts, longDate, removeProspects, restoreProspection, setStatus, STATUS_LABELS, STATUSES, todayTasks, toCsv, useProspection, type Prospect } from "@/lib/prospection/store";
+import { autoNext, contactName, daysBetween, download, fold, getProspection, isCall, JOBS, lastAction, loadTexts, longDate, removeProspects, restoreProspection, setStatus, STATUS_LABELS, STATUSES, todayTasks, toCsv, useProspection, type Prospect } from "@/lib/prospection/store";
 import { ficheHref, FilterChip, plural, StatusPill } from "./ui";
 import { Confirm, Sheet } from "./sheet";
 
@@ -33,7 +33,7 @@ function useNext(row: Prospect) {
     const late = daysBetween(row.relance, s.day);
     return { text: late > 0 ? `En retard de ${plural(late, "jour")}` : late === 0 ? "Aujourd'hui" : longDate(row.relance), tone: late >= 0 ? "text-amber-800 font-semibold" : "" };
   }
-  if (auto) return { text: `${longDate(auto.date)}, automatique`, tone: "" };
+  if (auto) return { text: `${longDate(auto.date)}, ${isCall(auto.campaign.messages[auto.step]) ? "appel" : "automatique"}`, tone: "" };
   return null;
 }
 const Next = ({ row }: { row: Prospect }) => { const n = useNext(row); return n ? <span className={cn("text-[13px]", n.tone)}>{n.text}</span> : <span className="text-muted-foreground">Aucune</span>; };
@@ -74,7 +74,7 @@ export function ProspectList({ onWrite, onImport }: { onWrite: (ids: string[]) =
   const [ids, setIds] = React.useState<Set<string>>(new Set());
   const [removing, setRemoving] = React.useState(false);
   const reset = <T,>(set: (v: T) => void) => (v: T) => { set(v); setPage(1); };
-  const today = React.useMemo(() => { const t = todayTasks(s); return new Set([...t.replies, ...t.followUps].map((x) => x.p.id)); }, [s]);
+  const today = React.useMemo(() => { const t = todayTasks(s); return new Set([...t.replies, ...t.calls, ...t.followUps].map((x) => x.p.id)); }, [s]);
   const words = fold(search).split(" ").filter(Boolean);
   const digits = search.replace(/\D/g, "");
   const rows = s.prospects.filter((p) => {

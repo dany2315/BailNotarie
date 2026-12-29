@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { sendProspectEmail } from "@/lib/actions/prospection";
 import { parisDay } from "@/lib/affiliation/format";
 import { patchesBetween, type Patch } from "./patch";
-import { addDays, CALL_RESULTS, canEditMessage, DEFAULT_FALLBACKS, matchesBlocked, sendDay, STATUS_LABELS, workday, type Blocked, type CallResult, type Campaign, type CampaignDraft, type Contact, type EventKind, type ImportLine, type Prospect, type ProspectEvent, type ProspectionState, type ProspectStatus, type Recipient } from "./rules";
+import { addDays, advance, CALL_RESULTS, callStep, canEditMessage, DEFAULT_FALLBACKS, dueDate, isCall, matchesBlocked, sendDay, STATUS_LABELS, workday, type Blocked, type CallResult, type Campaign, type CampaignDraft, type Contact, type EventKind, type ImportLine, type Prospect, type ProspectEvent, type ProspectionState, type ProspectStatus, type Recipient } from "./rules";
 
 export * from "./rules";
 
@@ -190,16 +190,20 @@ export function logWhatsapp(id: string, text: string) {
   });
 }
 
-
-export function logCall(id: string, result: CallResult, note: string, when: string) {
+/** Note un appel. Sans réponse, la campagne passe à l'étape suivante ; s'il a décroché, elle s'arrête. */
+export function logCall(id: string, result: CallResult, note: string, when: string): { mail: string | null } {
   const p = state.prospects.find((x) => x.id === id);
-  if (!p) return;
+  if (!p) return { mail: null };
   const label = CALL_RESULTS.find(([k]) => k === result)![1];
   const history = [event("appel", `Appel : ${label.toLowerCase()}`, note.trim() || undefined), ...p.history];
   const soon = workday(addDays(state.day, 2));
   const reached = result !== "absent" && result !== "numero";
+  const at = callStep(id, state);
+  const then = at && (reached ? { sent: [...at.r.sent, state.day], next: null, state: "en_cours" as const } : result === "numero" ? advance(at.c.messages, [...at.r.sent, ""], false) : advance(at.c.messages, [...at.r.sent, state.day], !!p.telephone));
+  let campaigns = at && then ? state.campaigns.map((c) => (c.id !== at.c.id ? c : { ...c, recipients: c.recipients.map((r) => (r.id === id ? { ...r, ...then } : r)) })) : state.campaigns;
+  if (reached) campaigns = halt(campaigns, [id], result === "refus" ? "Refus" : result === "stop" ? "Ne plus contacter" : "Vous l'avez eu au téléphone");
   const patch: Partial<Prospect> = { history, ...(reached ? { waiting: false } : {}) };
-  if (result === "absent") Object.assign(patch, { relance: soon, status: p.status === "a_contacter" ? "contacte" : p.status });
+  if (result === "absent") Object.assign(patch, { relance: then?.next ? null : then ? workday(addDays(state.day, 7)) : soon, status: p.status === "a_contacter" ? "contacte" : p.status });
   if (result === "rappeler") Object.assign(patch, { relance: when || soon, status: p.status === "a_contacter" ? "contacte" : p.status });
   if (result === "interesse") Object.assign(patch, { relance: soon, status: "interesse" });
   if (result === "refus") Object.assign(patch, { relance: null, status: "pas_interesse" });
@@ -208,9 +212,13 @@ export function logCall(id: string, result: CallResult, note: string, when: stri
   commit({
     ...state,
     blocked: result === "stop" ? block(state.blocked, [p]) : state.blocked,
-    campaigns: reached ? halt(state.campaigns, [id], result === "refus" ? "Refus" : result === "stop" ? "Ne plus contacter" : "Vous l'avez eu au téléphone") : state.campaigns,
+    campaigns,
     prospects: state.prospects.map((x) => (x.id === id ? { ...x, ...patch } : x)),
   });
+  // Un e-mail suit cet appel le jour même : la fiche se met à jour quand il est parti.
+  const mail = !reached && then?.next && at?.c.status === "en_cours" && !isCall(at.c.messages[then.sent.length]) ? then.next : null;
+  if (mail && mail <= state.day) void flush().then(() => { for (const wait of [15_000, 60_000]) setTimeout(() => void loadProspection(), wait); });
+  return { mail };
 }
 
 /** Réponse reçue dans la messagerie, recopiée par l'équipe : les relances s'arrêtent. */
@@ -240,7 +248,7 @@ export const deleteDraft = (id: string) => { if (state.drafts.some((d) => d.id =
 /** Mêmes messages, autres personnes. */
 export function reuseCampaign(c: Campaign) {
   const id = newId("b");
-  const steps = c.messages.map((m, i) => ({ ...m, templateId: ["premier", "relance1", "relance2"][Math.min(i, 2)] }));
+  const steps = c.messages.map((m) => ({ ...m, templateId: state.templates.find((t) => t.body === m.body && t.subject === m.subject)?.id ?? "" }));
   saveDraft({ id, name: `${c.name} (suite)`, ids: null, messages: steps, step: 0 });
   return id;
 }
@@ -250,7 +258,7 @@ export function editCampaignMessage(id: string, i: number, draft: { subject: str
     ...c,
     messages: c.messages.map((m, k) => (k === i ? { ...m, ...draft } : m)),
     // Nouveau délai : la date de ceux qui attendent ce message change aussi.
-    recipients: c.recipients.map((r) => (i > 0 && r.state === "en_cours" && r.sent.length === i ? { ...r, next: workday(addDays(r.sent[i - 1], draft.delay)) } : r)),
+    recipients: c.recipients.map((r) => (i > 0 && r.state === "en_cours" && r.sent.length === i ? { ...r, next: dueDate(c.messages.map((m, k) => (k === i ? { ...m, delay: draft.delay } : m)), r.sent) ?? r.next } : r)),
   })) });
 }
 

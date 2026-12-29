@@ -10,7 +10,7 @@ import { getProspection, newId, patchProspection, restoreProspection, useProspec
 import { selectClass } from "./contact-form";
 import { draftError, MessageEditor, TestButton } from "./message-editor";
 
-const BASE = ["premier", "relance1", "relance2", "whatsapp"];
+const BASE = ["premier", "relance1", "relance2", "whatsapp", "parcours1", "parcours2", "parcours3", "appel1", "appel2"];
 
 export function Templates() {
   const s = useProspection();

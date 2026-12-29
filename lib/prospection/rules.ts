@@ -16,7 +16,7 @@ export const STATUS_LABELS: Record<ProspectStatus, string> = {
   stop: "Ne plus contacter",
 };
 
-export type EventKind = "import" | "email" | "whatsapp" | "appel" | "note" | "statut" | "reponse" | "ouvert" | "stop" | "inscrit" | "absence";
+export type EventKind = "import" | "email" | "whatsapp" | "appel" | "note" | "statut" | "reponse" | "ouvert" | "stop" | "inscrit" | "absence" | "ligne";
 export type Social = { name: "Instagram" | "Facebook" | "LinkedIn" | "YouTube"; url: string };
 /** Réponse reçue par e-mail. `from` : seulement si elle vient d'une autre adresse que celle de la fiche. */
 export type MailMeta = { subject?: string; from?: string; files?: Array<{ id: string; name: string; size: number }>; quoted?: boolean; unsure?: boolean; signature?: string; social?: Social[] };
@@ -51,11 +51,13 @@ export type Prospect = Contact & {
   history: ProspectEvent[];
 };
 
-export type Template = { id: string; kind: "email" | "whatsapp"; name: string; subject: string; body: string };
-export type SequenceStep = { templateId: string; delay: number };
+export type Template = { id: string; kind: "email" | "whatsapp" | "appel"; name: string; subject: string; body: string };
+/** Une étape de campagne : un e-mail, ou un appel (`body` est alors le script). `delay` : jours après l'étape d'avant. */
+export type Step = { subject: string; body: string; delay: number; kind?: "appel" };
 export type Recipient = {
   id: string;
   company: string;
+  /** Le jour de chaque étape faite, dans l'ordre. Vide : étape sautée (appel impossible sans téléphone). */
   sent: string[];
   next: string | null;
   state: "en_cours" | "fini" | "arrete";
@@ -68,8 +70,8 @@ export type Campaign = {
   id: string;
   name: string;
   created: string;
-  /** Message 1, puis chaque relance, figés au moment de l'envoi. */
-  messages: Array<{ subject: string; body: string; delay: number }>;
+  /** Le premier e-mail, puis chaque étape, figés au moment de l'envoi. */
+  messages: Step[];
   recipients: Recipient[];
   status: "en_cours" | "pause" | "arrete";
 };
@@ -79,7 +81,7 @@ export type CampaignDraft = {
   name: string;
   /** null : personne n'a encore été choisi à la main. */
   ids: string[] | null;
-  messages: Array<{ templateId: string; subject: string; body: string; delay: number }> | null;
+  messages: Array<Step & { templateId: string }> | null;
   step: number;
   at: string;
 };
@@ -104,6 +106,8 @@ export type ProspectionState = {
   pros: KnownPro[];
   /** Hors production : les e-mails ne partent que vers l'équipe et les adresses d'essai. */
   testSite?: boolean;
+  /** Le numéro BailNotarie est relié : « Appeler » passe par lui. */
+  phone?: boolean;
 };
 
 /* ---------- Dates ---------- */
@@ -152,6 +156,34 @@ export const relativeDay = (iso: string, today: string) => {
   if (n < -1 && n > -31) return `dans ${-n} jours`;
   return `le ${longDate(iso)}`;
 };
+
+/* ---------- Étapes d'une campagne ---------- */
+
+export const isCall = (m?: Pick<Step, "kind">) => m?.kind === "appel";
+/** Un e-mail prévu 0 jour après un appel n'a de sens que si cet appel a eu lieu. */
+const afterCall = (messages: Step[], i: number) => i > 0 && !isCall(messages[i]) && messages[i].delay === 0 && isCall(messages[i - 1]);
+/** « Premier e-mail », « Relance 1 », « Premier appel », « Appel 2 ». */
+export function stepName(messages: Array<Pick<Step, "kind">>, i: number) {
+  const call = isCall(messages[i]);
+  const before = messages.slice(0, i).filter((m) => isCall(m) === call).length;
+  return call ? (before ? `Appel ${before + 1}` : "Premier appel") : before ? `Relance ${before}` : "Premier e-mail";
+}
+/** Date de l'étape qui suit celles déjà faites. */
+export function dueDate(messages: Step[], sent: string[]) {
+  const last = sent.reduce((at, day, i) => (day ? i : at), -1);
+  if (last < 0 || sent.length >= messages.length) return null;
+  return workday(addDays(sent[last], messages.slice(last + 1, sent.length + 1).reduce((n, m) => n + m.delay, 0)));
+}
+/** La suite, une fois une étape faite. Sans téléphone, les appels et les e-mails qui en parlent sont sautés. */
+export function advance(messages: Step[], done: string[], hasPhone: boolean): { sent: string[]; next: string | null; state: "en_cours" | "fini" } {
+  const sent = [...done];
+  while (sent.length < messages.length) {
+    const i = sent.length;
+    if ((isCall(messages[i]) && !hasPhone) || (afterCall(messages, i) && !sent[i - 1])) sent.push("");
+    else return { sent, next: dueDate(messages, sent), state: "en_cours" };
+  }
+  return { sent, next: null, state: "fini" };
+}
 
 /* ---------- Coordonnées ---------- */
 
@@ -290,7 +322,84 @@ Si ce n'est pas le bon moment, vous n'avez rien à faire.`,
     id: "whatsapp", kind: "whatsapp", name: "Message WhatsApp", subject: "",
     body: `Bonjour {{prenom}}, {{expediteur}} de BailNotarie. Nous préparons des baux notariés en ligne pour les propriétaires. Quand l'un des vôtres signe, {{societe}} touche 15 €. Je peux vous expliquer en deux minutes ? Si vous préférez ne plus recevoir de message, dites-le moi.`,
   },
+  {
+    id: "parcours1", kind: "email", name: "Parcours, jour 1", subject: "Vos locations et les loyers impayés",
+    body: `Bonjour {{prenom}},
+
+Est-ce que {{societe}} s'occupe de locations pour des propriétaires ?
+
+Si oui, j'ai quelque chose de simple à leur proposer : signer leur bail chez un notaire, en préparant tout en ligne. En cas de loyers impayés, ce bail permet d'agir pour les récupérer sans attendre un jugement.
+
+Vous recommandez, nous préparons le dossier et le notaire s'occupe de l'acte. {{societe}} touche 15 € par bail d'habitation signé, et 25 € par bail commercial.
+
+Est-ce que je peux vous appeler cinq minutes dans les prochains jours ? Répondez-moi simplement avec un horaire.`,
+  },
+  {
+    id: "appel1", kind: "appel", name: "Script, premier appel", subject: "",
+    body: `Au standard
+Bonjour, je cherche la personne qui s'occupe des locations. C'est au sujet du bail notarié pour vos propriétaires. Comment s'appelle-t-elle, et quand est-elle joignable ?
+
+Ouverture
+Bonjour {{prenom}}, {{expediteur}} de BailNotarie. Je vous ai écrit au sujet de vos locations. Vous avez une minute ?
+
+Deux questions
+Vous signez à peu près combien de baux par mois ?
+Et vos propriétaires, est-ce qu'ils vous parlent des loyers impayés ?
+
+La proposition
+Avec un bail signé chez le notaire, si le locataire ne paie plus, le propriétaire peut faire récupérer les loyers par un commissaire de justice sans attendre un jugement. Nous préparons tout en ligne avec lui et le notaire fait l'acte. Vous, vous envoyez juste un lien. Et vous touchez 15 € par bail d'habitation signé, 25 € pour un commercial.
+
+Conclure
+Vous avez un propriétaire qui va signer bientôt ? On ouvre votre compte maintenant, ça prend deux minutes avec votre SIRET, et on lui envoie le lien ensemble.`,
+  },
+  {
+    id: "parcours2", kind: "email", name: "Parcours, après un appel sans réponse", subject: "Vos locations et les loyers impayés",
+    body: `Bonjour {{prenom}},
+
+J'ai essayé de vous joindre par téléphone, sans succès. Voici donc l'essentiel, en trois étapes :
+
+1. Vous envoyez votre lien à un propriétaire.
+2. Il prépare son bail en ligne, et nous l'accompagnons.
+3. Le bail est signé : votre commission s'affiche dans votre espace.
+
+Vous n'avez aucun dossier à remplir. L'inscription est gratuite et sans engagement :
+
+{{lien_inscription}}
+
+Avez-vous un propriétaire qui signe un bail ce mois-ci ? Je peux regarder son cas avec vous.`,
+  },
+  {
+    id: "appel2", kind: "appel", name: "Script, deuxième appel", subject: "",
+    body: `Ouverture
+Bonjour {{prenom}}, {{expediteur}} de BailNotarie. J'ai essayé de vous joindre il y a quelques jours, et je vous ai envoyé un e-mail sur le bail notarié. Je vous dérange ?
+
+La question
+Est-ce que vous avez un propriétaire qui signe un bail en ce moment ?
+
+La proposition
+Son bail se prépare en ligne et se signe chez le notaire. Si le locataire ne paie plus, il peut agir sans attendre un jugement. Vous envoyez un lien, nous faisons le reste, et vous touchez 15 € par bail d'habitation signé, 25 € pour un commercial.
+
+Conclure
+On ouvre votre compte maintenant ? Il me faut votre SIRET, ça prend deux minutes.
+
+Message vocal
+Bonjour {{prenom}}, {{expediteur}} de BailNotarie. Je vous appelle au sujet du bail notarié pour vos propriétaires. Vous pouvez me rappeler à ce numéro ou répondre à mon e-mail. Bonne journée.`,
+  },
+  {
+    id: "parcours3", kind: "email", name: "Parcours, dernier e-mail", subject: "Je m'arrête là",
+    body: `Bonjour {{prenom}},
+
+Je ne veux pas vous déranger : c'est mon dernier message.
+
+Le jour où un propriétaire vous parle de loyers impayés, pensez au bail notarié. Votre compte s'ouvre ici :
+
+{{lien_inscription}}
+
+Et si une autre personne s'occupe des locations chez {{societe}}, pouvez-vous me donner son nom ?`,
+  },
 ];
+/** Le parcours proposé à chaque nouvelle campagne : jours 1, 2, 2, 5 et 7. */
+export const DEFAULT_PATH: Array<[templateId: string, delay: number]> = [["parcours1", 0], ["appel1", 1], ["parcours2", 0], ["appel2", 3], ["parcours3", 2]];
 
 const CONTACT_KINDS: EventKind[] = ["email", "whatsapp", "appel"];
 /** Dernière chose faite ou reçue (l'import et les ouvertures ne comptent pas s'il y a mieux). */
@@ -308,7 +417,7 @@ export const findSame = same;
 export const matchesBlocked = (p: Prospect, b: Blocked) => !!same(p, b);
 
 export const CALL_RESULTS = [
-  ["absent", "Pas de réponse", "Relance dans 2 jours"],
+  ["absent", "Pas de réponse", "La suite continue"],
   ["rappeler", "À rappeler", "Vous choisissez le jour"],
   ["interesse", "Intéressé", "Relance dans 2 jours"],
   ["refus", "Pas intéressé", "Aucune relance"],
@@ -366,47 +475,55 @@ export const sendDay = (day: string) => workday(day === parisDay() && parisHour(
 
 /** E-mails partis ce jour-là, écrits un par un compris. */
 const sentOn = (s: ProspectionState, day: string) => Math.max(sentByCampaigns(s.campaigns, day), s.prospects.reduce((n, p) => n + p.history.filter((e) => e.kind === "email" && e.at === day).length, 0));
-const sentByCampaigns = (campaigns: Campaign[], day: string) => campaigns.reduce((n, c) => n + c.recipients.reduce((m, r) => m + r.sent.filter((d) => d === day).length, 0), 0);
-const dueOn = (campaigns: Campaign[], day: string, late = false) => campaigns.reduce((n, c) => n + (c.status !== "en_cours" ? 0 : c.recipients.filter((r) => r.state === "en_cours" && r.next && (workday(r.next) === day || (late && r.next < day))).length), 0);
-type Planned = { key: string; step: number; delays: number[]; next: string };
-/** Rejoue les jours à venir dans le même ordre que le serveur : la date réelle du prochain e-mail de chacun. */
+const sentByCampaigns = (campaigns: Campaign[], day: string) => campaigns.reduce((n, c) => n + c.recipients.reduce((m, r) => m + r.sent.filter((d, i) => d === day && !isCall(c.messages[i])).length, 0), 0);
+const dueOn = (campaigns: Campaign[], day: string, late = false) => campaigns.reduce((n, c) => n + (c.status !== "en_cours" ? 0 : c.recipients.filter((r) => r.state === "en_cours" && r.next && !isCall(c.messages[r.sent.length]) && (workday(r.next) === day || (late && r.next < day))).length), 0);
+type Planned = { key: string; sent: string[]; messages: Step[]; phone: boolean; next: string };
+/** Rejoue les jours à venir dans le même ordre que le serveur : la date réelle de la prochaine étape de chacun, si chaque appel est fait le jour dit. */
 function simulate(s: ProspectionState, extra: Planned[] = []) {
+  const phones = new Set(s.prospects.filter((p) => p.telephone).map((p) => p.id));
   let queue: Planned[] = [...s.campaigns].reverse().filter((c) => c.status === "en_cours")
-    .flatMap((c) => c.recipients.filter((r) => r.state === "en_cours" && r.next).map((r) => ({ key: `${c.id}/${r.id}`, step: r.sent.length, delays: c.messages.map((m) => m.delay), next: r.next as string })))
+    .flatMap((c) => c.recipients.filter((r) => r.state === "en_cours" && r.next).map((r) => ({ key: `${c.id}/${r.id}`, sent: r.sent, messages: c.messages, phone: phones.has(r.id), next: r.next as string })))
     .concat(extra);
   const dates = new Map<string, string>();
   const total = queue.length;
   let day = sendDay(s.day);
+  const done = (x: Planned): Planned | null => {
+    if (!dates.has(x.key)) dates.set(x.key, day);
+    const { sent, next } = advance(x.messages, [...x.sent, day], x.phone);
+    return next ? { ...x, sent, next } : null;
+  };
   for (let guard = 0; dates.size < total && guard < 2000; guard++) {
-    let room = Math.max(0, (s.limit ?? Infinity) - (day === s.day ? sentOn(s, day) : 0));
-    const sent = new Set(queue.filter((x) => x.next <= day).sort((x, y) => y.step - x.step).filter(() => room-- > 0));
+    // Les appels d'abord : l'e-mail qui suit un appel part le même jour.
     queue = queue.flatMap((x) => {
-      if (!sent.has(x)) return [x];
-      if (!dates.has(x.key)) dates.set(x.key, day);
-      const delay = x.delays[x.step + 1];
-      return delay === undefined ? [] : [{ ...x, step: x.step + 1, next: workday(addDays(day, delay)) }];
+      let at: Planned | null = x;
+      while (at && at.next <= day && isCall(at.messages[at.sent.length])) at = done(at);
+      return at ?? [];
     });
+    let room = Math.max(0, (s.limit ?? Infinity) - (day === s.day ? sentOn(s, day) : 0));
+    const leaving = new Set(queue.filter((x) => x.next <= day).sort((x, y) => y.sent.length - x.sent.length).filter(() => room-- > 0));
+    queue = queue.flatMap((x) => (leaving.has(x) ? done(x) ?? [] : [x]));
     day = workday(addDays(day, 1));
   }
   return dates;
 }
 const schedules = new WeakMap<ProspectionState, Map<string, string>>();
-/** Date prévue du prochain e-mail d'une personne, limite par jour comprise. */
+/** Date prévue de la prochaine étape d'une personne, limite par jour comprise. */
 export function expectedDate(campaignId: string, id: string, s: ProspectionState) {
   let dates = schedules.get(s);
   if (!dates) schedules.set(s, (dates = simulate(s)));
   return dates.get(`${campaignId}/${id}`) ?? null;
 }
 /** Combien de premiers e-mails partent chaque jour. Ce qui est déjà prévu passe avant, retards compris. */
-export function plan(count: number, s: ProspectionState, delays: number[] = [0]) {
-  const dates = simulate(s, Array.from({ length: count }, (_, i) => ({ key: `nouveau/${i}`, step: 0, delays, next: s.day })));
+export function plan(people: Prospect[], s: ProspectionState, messages: Step[]) {
+  const count = people.length;
+  const dates = simulate(s, people.map((p, i) => ({ key: `nouveau/${i}`, sent: [], messages, phone: !!p.telephone, next: s.day })));
   const days = new Map<string, number>();
   for (let i = 0; i < count; i++) { const day = dates.get(`nouveau/${i}`); if (day) days.set(day, (days.get(day) ?? 0) + 1); }
   return Array.from(days, ([day, n]) => ({ day, count: n })).sort((x, y) => x.day.localeCompare(y.day));
 }
 
-/** Un message se corrige tant qu'il n'est parti chez personne. */
-export const canEditMessage = (c: Campaign, i: number) => c.status !== "arrete" && c.recipients.some((r) => r.state === "en_cours") && !c.recipients.some((r) => r.sent.length > i);
+/** Un e-mail se corrige tant qu'il n'est parti chez personne. Le script d'un appel, à tout moment. */
+export const canEditMessage = (c: Campaign, i: number) => c.status !== "arrete" && c.recipients.some((r) => r.state === "en_cours") && (isCall(c.messages[i]) || !c.recipients.some((r) => r.sent.length > i));
 /** Prochains départs d'une campagne, jour par jour. */
 export function departures(c: Campaign, s: ProspectionState) {
   const days = new Map<string, number[]>();
@@ -421,20 +538,35 @@ export function departures(c: Campaign, s: ProspectionState) {
 }
 export const campaignStats = (c: Campaign) => ({
   total: c.recipients.length,
-  reached: c.recipients.filter((r) => r.sent.length).length,
+  reached: c.recipients.filter((r) => r.sent.some(Boolean)).length,
   opened: c.recipients.filter((r) => r.opened).length,
   replied: c.recipients.filter((r) => r.replied).length,
   registered: c.recipients.filter((r) => r.registered).length,
-  mails: c.recipients.reduce((n, r) => n + r.sent.length, 0),
+  mails: c.recipients.reduce((n, r) => n + r.sent.filter((d, i) => d && !isCall(c.messages[i])).length, 0),
+  calls: c.recipients.reduce((n, r) => n + r.sent.filter((d, i) => d && isCall(c.messages[i])).length, 0),
   pending: c.recipients.filter((r) => r.state === "en_cours").length,
 });
 
 /* ---------- À faire aujourd'hui ---------- */
 
 export type Task = { p: Prospect; why: string; action: "email" | "whatsapp" | "appel" | "ouvrir" };
+/** Il a appelé notre numéro, et personne n'a encore noté la suite. */
+const calledUs = (p: Prospect) => (p.history[0]?.kind === "ligne" && !p.history[0].title.startsWith("Appel passé") ? p.history[0] : null);
+/** L'étape « Appel » où en est une personne, même si sa date n'est pas encore arrivée. */
+export function callStep(id: string, s: Pick<ProspectionState, "campaigns">) {
+  for (const c of s.campaigns) {
+    if (c.status === "arrete") continue;
+    const r = c.recipients.find((x) => x.id === id && x.state === "en_cours");
+    if (r && isCall(c.messages[r.sent.length])) return { c, r, step: r.sent.length };
+  }
+  return null;
+}
 export function todayTasks(s: ProspectionState) {
   const replies: Task[] = [];
   const followUps: Task[] = [];
+  const calls: Task[] = [];
+  const due = new Map<string, { c: Campaign; r: Recipient }>();
+  for (const c of s.campaigns) if (c.status === "en_cours") for (const r of c.recipients) if (r.state === "en_cours" && r.next && r.next <= s.day && isCall(c.messages[r.sent.length])) due.set(r.id, { c, r });
   for (const p of s.prospects) {
     if (p.status === "stop") continue;
     // Une réponse passe avant tout, même après un refus ou une inscription.
@@ -443,21 +575,35 @@ export function todayTasks(s: ProspectionState) {
       replies.push({ p, why: reply?.text || (reply?.mail?.files ? "Il a envoyé une pièce jointe." : "Il a répondu."), action: "ouvrir" });
       continue;
     }
+    const call = due.get(p.id);
+    if (call && p.telephone && p.status !== "pas_interesse" && p.status !== "inscrit") {
+      const { c, r } = call;
+      const late = r.next! < s.day ? `, prévu ${relativeDay(r.next!, s.day)}` : "";
+      const mail = r.sent.reduce((at, d, i) => (d && !isCall(c.messages[i]) ? d : at), "");
+      calls.push({ p, action: "appel", why: `${stepName(c.messages, r.sent.length)}${late}${mail ? `. E-mail envoyé ${relativeDay(mail, s.day)}${r.opened ? ", ouvert" : ""}` : ""}` });
+      continue;
+    }
     if (p.status === "pas_interesse" || p.status === "inscrit" || !p.relance || p.relance > s.day) continue;
     const last = lastContact(p);
+    const rang = calledUs(p);
     const mails = p.history.filter((e) => e.kind === "email").length;
     const via = last?.kind === "email" ? "E-mail envoyé" : last?.kind === "whatsapp" ? "WhatsApp envoyé" : last?.title ?? "";
-    const why = last ? `${via}${last.kind === "appel" ? "," : ""} ${relativeDay(last.at, s.day)}${last.kind === "appel" ? "" : ", sans réponse"}` : "Relance prévue, jamais contacté";
+    const why = rang ? `${rang.title}, ${relativeDay(rang.at, s.day)}` : last ? `${via}${last.kind === "appel" ? "," : ""} ${relativeDay(last.at, s.day)}${last.kind === "appel" ? "" : ", sans réponse"}` : "Relance prévue, jamais contacté";
     let action: Task["action"] = p.email ? "email" : p.telephone ? "appel" : "ouvrir";
     if (p.telephone && (p.status === "interesse" || (last?.kind === "appel" && !/pas de réponse/.test(last.title)))) action = "appel";
     else if (mails >= 2 && isMobile(p.telephone)) action = "whatsapp";
     else if (mails >= 2 && p.telephone) action = "appel";
-    followUps.push({ p, why, action });
+    if (rang && p.telephone) action = "appel";
+    (action === "appel" ? calls : followUps).push({ p, why, action });
   }
+  // Ceux qui ont appelé, puis les rappels promis et les intéressés, puis les campagnes, les plus en retard d'abord.
+  const rank = ({ p }: Task) => (calledUs(p) ? 0 : p.relance ? 1 : 2);
+  const since = ({ p }: Task) => p.relance ?? due.get(p.id)?.r.next ?? "";
+  calls.sort((a, b) => rank(a) - rank(b) || since(a).localeCompare(since(b)));
   followUps.sort((a, b) => Number(b.p.status === "interesse") - Number(a.p.status === "interesse") || a.p.relance!.localeCompare(b.p.relance!));
   const fresh = splitRecipients(s.prospects.filter((p) => p.status === "a_contacter"), s).ok;
   const toCall = s.prospects.filter((p) => p.status === "a_contacter" && !p.email && p.telephone && !p.relance);
-  return { replies, followUps, fresh, toCall, autoToday: isOff(s.day) ? 0 : dueOn(s.campaigns, s.day, true), sentToday: sentOn(s, s.day) };
+  return { replies, calls, followUps, fresh, toCall, autoToday: isOff(s.day) ? 0 : dueOn(s.campaigns, s.day, true), sentToday: sentOn(s, s.day) };
 }
 
 /* ---------- Import et export ---------- */

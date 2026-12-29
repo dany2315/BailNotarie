@@ -5,7 +5,8 @@ import { parisDay } from "@/lib/affiliation/format";
 import { isProductionEmailEnvironment } from "@/lib/email-test-marker";
 import { resolveTeamNotificationsSafely } from "@/lib/notifications/notify";
 import type { Patch } from "./patch";
-import { canSend, DEFAULT_FALLBACKS, DEFAULT_TEMPLATES, matchesBlocked, sendDay, type Blocked, type Campaign, type CampaignDraft, type MailMeta, type Prospect, type ProspectEvent, type ProspectionState, type Recipient, type Template } from "./rules";
+import { phoneReady } from "@/lib/telephony/zadarma";
+import { advance, canSend, isCall, DEFAULT_FALLBACKS, DEFAULT_TEMPLATES, matchesBlocked, sendDay, type Blocked, type Campaign, type CampaignDraft, type MailMeta, type Prospect, type ProspectEvent, type ProspectionState, type Recipient, type Template } from "./rules";
 
 export type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -79,6 +80,7 @@ export async function loadProspectionState() {
     day: parisDay(),
     ...settingsState(settings),
     testSite: !isProductionEmailEnvironment(),
+    phone: phoneReady(),
     templates: templates.map((t): Template => ({ id: t.id, kind: t.kind as Template["kind"], name: t.name, subject: t.subject, body: t.body })),
     campaigns: campaigns.map((c): Campaign => ({ id: c.id, name: c.name, created: c.day, messages: c.messages as Campaign["messages"], status: c.status as Campaign["status"], recipients: people.get(c.id) ?? [] })),
     drafts: drafts.map((d) => ({ ...(d.data as object), id: d.id, at: d.day }) as CampaignDraft),
@@ -139,6 +141,20 @@ export async function applyPatch(patch: Patch, author: string): Promise<boolean>
     for (const group of groupBy(patch.recipients ?? [], (r) => `${r.campaignId}|${JSON.stringify(r.fields)}`)) {
       await db.prospectRecipient.updateMany({ where: { campaignId: group[0].campaignId, prospectId: { in: group.map((r) => r.id) } }, data: group[0].fields });
     }
+    for (const call of patch.calls ?? []) {
+      const key = { campaignId: call.campaignId, prospectId: call.id };
+      const [r, p] = await Promise.all([db.prospectRecipient.findUnique({ where: { campaignId_prospectId: key }, include: { campaign: true } }), db.prospect.findUnique({ where: { id: call.id }, select: { telephone: true } })]);
+      const messages = (r?.campaign.messages ?? []) as Campaign["messages"];
+      // Noté deux fois, ou la personne a répondu entre-temps : rien à refaire.
+      if (!r || r.sent.length !== call.step || !isCall(messages[call.step])) continue;
+      if (r.state !== "en_cours") {
+        if (call.made) await db.prospectRecipient.updateMany({ where: { ...key, state: { not: "en_cours" }, sent: { equals: r.sent } }, data: { sent: [...r.sent, today] } });
+        continue;
+      }
+      const then = advance(messages, [...r.sent, call.made ? today : ""], call.made && !!p?.telephone);
+      await db.prospectRecipient.updateMany({ where: { ...key, state: "en_cours", sent: { equals: r.sent } }, data: then });
+      if (then.next && then.next <= today) launch = true;
+    }
     for (const c of patch.campaignsChanged ?? []) {
       const old = await db.prospectCampaign.findUnique({ where: { id: c.id }, include: { recipients: { select: { sent: true } } } });
       if (!old || old.status === "arrete") continue;
@@ -146,7 +162,12 @@ export async function applyPatch(patch: Patch, author: string): Promise<boolean>
       if (c.messages) {
         // Un message déjà parti chez quelqu'un ne change plus.
         const sent = Math.max(0, ...old.recipients.map((r) => r.sent.length));
-        messages = (old.messages as Campaign["messages"]).map((m, i) => (i < sent ? m : c.messages![i] ?? m));
+        messages = (old.messages as Campaign["messages"]).map((m, i) => {
+          const now = c.messages![i];
+          if (!now || (i < sent && !isCall(m))) return m;
+          // Le script d'un appel se corrige même après les premiers appels. Une étape ne change jamais de nature.
+          return isCall(m) ? { ...m, body: now.body, delay: i < sent ? m.delay : now.delay } : { subject: now.subject, body: now.body, delay: now.delay };
+        });
       }
       await db.prospectCampaign.update({ where: { id: c.id }, data: { ...(c.status ? { status: c.status } : {}), ...(messages ? { messages } : {}) } });
       if (c.status === "en_cours") launch = true;

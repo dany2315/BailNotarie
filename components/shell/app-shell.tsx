@@ -50,6 +50,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
 import { Separator } from "../ui/separator";
 import { TeamBell } from "@/components/notifications/team-bell";
 import { TeamLive } from "@/components/notifications/team-live";
+import { IncomingCall } from "@/components/notifications/incoming-call";
 import { LoadingScreen } from "@/components/ui/loading-screen";
 import {
   DropdownMenu,
@@ -279,6 +280,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <SidebarProvider>
       <TeamLive userId={session.user.id} />
+      <IncomingCall />
       <AppSidebar />
       <SidebarInset className="rounded-xl overflow-hidden shadow-4xl ">
         <header className="sticky top-0 z-40 flex h-16 shrink-0 items-center gap-x-2 sm:gap-x-4 border-b bg-background px-2 sm:px-6 lg:px-8">

@@ -6,6 +6,8 @@ export type ProspectFields = Contact & { status: ProspectStatus; relance: string
 export type EventRow = Omit<ProspectEvent, "more" | "time" | "mail"> & { prospectId: string };
 /** Seulement ce qui a changé : une ouverture arrivée entre-temps n'est jamais effacée. */
 export type RecipientFields = Pick<Recipient, "state" | "next"> & { reason: string | null; opened: boolean; replied: boolean; registered: boolean };
+/** Une étape « Appel » vient d'être faite, ou ne peut pas l'être : le serveur calcule la suite. */
+export type CallDone = { campaignId: string; id: string; step: number; made: boolean };
 export type RecipientChange = { campaignId: string; id: string; fields: Partial<RecipientFields> };
 export type CampaignCreate = Pick<Campaign, "id" | "name" | "created" | "messages"> & { ids: string[] };
 export type Patch = {
@@ -22,6 +24,7 @@ export type Patch = {
   prospectsRemoved?: string[];
   events?: EventRow[];
   recipients?: RecipientChange[];
+  calls?: CallDone[];
   campaignsChanged?: Array<{ id: string; status?: Campaign["status"]; messages?: Campaign["messages"] }>;
   campaignsCreated?: CampaignCreate[];
 };
@@ -83,14 +86,19 @@ export function patchesBetween(a: ProspectionState, b: ProspectionState): Patch[
 
   for (const part of slices(blocked.removed, ROWS)) out.push({ blockedRemoved: part });
   for (const part of slices(blocked.added, ROWS)) out.push({ blocked: part });
+  const calls = campaigns.changed.flatMap(([x, y]) => byId(x.recipients, y.recipients).changed.flatMap(([p, q]): CallDone[] => (q.sent.length > p.sent.length ? [{ campaignId: y.id, id: q.id, step: p.sent.length, made: !!q.sent[p.sent.length] }] : [])));
   const recipients = campaigns.changed.flatMap(([x, y]) =>
     byId(x.recipients, y.recipients).changed.flatMap(([p, q]): RecipientChange[] => {
+      // Appel fait et suite en cours : la date de la suite vient du serveur.
+      if (q.sent.length > p.sent.length && q.state !== "arrete") return [];
       const [old, now] = [recipientFields(p), recipientFields(q)];
       const fields = Object.fromEntries(Object.entries(now).filter(([k, v]) => old[k as keyof RecipientFields] !== v)) as Partial<RecipientFields>;
       return Object.keys(fields).length ? [{ campaignId: y.id, id: q.id, fields }] : [];
     }),
   );
+  // Les arrêts d'abord : un appel noté peut faire partir l'e-mail suivant aussitôt.
   for (const part of slices(recipients, ROWS)) out.push({ recipients: part });
+  if (calls.length) out.push({ calls });
 
   for (const part of slices(prospects.removed, ROWS)) out.push({ prospectsRemoved: part });
   for (const part of slices(prospects.added, PROSPECTS)) out.push({ prospectsAdded: part.map((p) => ({ id: p.id, ...fieldsOf(p), ...(p.optedOut ? { optedOut: true } : {}), ...(p.proId ? { proId: p.proId } : {}) })), events: part.flatMap((p) => eventsOf(p)) });

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { campaignStats, deleteDraft, departures, getProspection, longDate, patchProspection, SAMPLE, useProspection, type Campaign, type CampaignDraft } from "@/lib/prospection/store";
+import { campaignStats, deleteDraft, departures, getProspection, isCall, longDate, patchProspection, SAMPLE, useProspection, type Campaign, type CampaignDraft } from "@/lib/prospection/store";
 import { cn } from "@/lib/utils";
 import { MailThumb } from "./campaign-mail";
 import { campaignHref, draftHref, plural } from "./ui";
@@ -15,16 +15,17 @@ export function CampaignPill({ c }: { c: Campaign }) {
   return <span className={cn("inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-md px-2 text-xs font-semibold", color)}>{label}</span>;
 }
 
-/** E-mails partis, sur ceux qui partiront si personne ne répond. */
+/** Étapes faites, sur celles qui restent si personne ne répond. */
 export function Progress({ c }: { c: Campaign }) {
   const s = useProspection();
   const n = campaignStats(c);
-  const all = n.mails + c.recipients.reduce((k, r) => k + (r.state === "en_cours" ? c.messages.length - r.sent.length : 0), 0);
+  const done = n.mails + n.calls;
+  const all = done + c.recipients.reduce((k, r) => k + (r.state === "en_cours" ? c.messages.length - r.sent.length : 0), 0);
   const next = departures(c, s)[0];
   return (
     <div className="space-y-2 text-sm">
-      <div role="progressbar" aria-label="Avancement" aria-valuemin={0} aria-valuemax={all} aria-valuenow={n.mails} className="h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-muted"><div className="h-full origin-left rounded-full bg-primary transition-transform duration-500 ease-out motion-reduce:transition-none" style={{ transform: `scaleX(${all ? n.mails / all : 0})` }} /></div>
-      <p className="flex flex-wrap justify-between gap-x-4"><span>{plural(n.mails, "e-mail envoyé", "e-mails envoyés")}</span><span className="text-muted-foreground">{next ? (next.day === s.day ? "Prochain départ aujourd'hui" : `Prochain départ le ${longDate(next.day)}`) : c.status === "pause" && n.pending ? "Rien ne part" : "Plus rien à envoyer"}</span></p>
+      <div role="progressbar" aria-label="Avancement" aria-valuemin={0} aria-valuemax={all} aria-valuenow={done} className="h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-muted"><div className="h-full origin-left rounded-full bg-primary transition-transform duration-500 ease-out motion-reduce:transition-none" style={{ transform: `scaleX(${all ? done / all : 0})` }} /></div>
+      <p className="flex flex-wrap justify-between gap-x-4"><span>{plural(n.mails, "e-mail envoyé", "e-mails envoyés")}{c.messages.some(isCall) && `, ${plural(n.calls, "appel passé", "appels passés")}`}</span><span className="text-muted-foreground">{next ? (next.day === s.day ? "Prochaine étape aujourd'hui" : `Prochaine étape le ${longDate(next.day)}`) : c.status === "pause" && n.pending ? "Rien ne part" : "Tout est fait"}</span></p>
     </div>
   );
 }
@@ -61,7 +62,7 @@ function DraftRow({ d }: { d: CampaignDraft }) {
   const remove = () => { const before = getProspection().drafts; deleteDraft(d.id); toast.success("Brouillon supprimé", { duration: 10_000, action: { label: "Annuler", onClick: () => patchProspection({ drafts: before }) } }); };
   return (
     <li className="flex items-center gap-2 p-4">
-      <div className="min-w-0 flex-1 text-sm"><p className="break-words font-semibold">{d.name || "Campagne sans nom"}</p><p className="text-muted-foreground">{["Choix des destinataires", "Écriture des messages", "Prête à vérifier"][d.step]}{d.ids && `, ${plural(d.ids.length, "personne")}`}</p></div>
+      <div className="min-w-0 flex-1 text-sm"><p className="break-words font-semibold">{d.name || "Campagne sans nom"}</p><p className="text-muted-foreground">{["Choix des destinataires", "Écriture des messages", "Prête à vérifier"][d.step]}{d.ids && `, ${plural(d.ids.length, "personne")}`}{d.messages?.some(isCall) && `. ${plural(d.messages.filter((m) => !isCall(m)).length, "e-mail")} et ${plural(d.messages.filter(isCall).length, "appel")}`}</p></div>
       <Button asChild variant="outline" className="h-11 md:h-10"><Link href={draftHref(d.id)}>Reprendre</Link></Button>
       <Button variant="ghost" size="icon" className="size-11 md:size-10" aria-label={`Supprimer le brouillon ${d.name}`} onClick={remove}><Trash2 className="size-4" /></Button>
     </li>

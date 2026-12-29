@@ -28,12 +28,17 @@ export function Today({ onWrite }: { onWrite: (ids: string[]) => void }) {
   const [action, setAction] = React.useState<Action | null>(null);
   const act = (id: string, a: Action) => { setTarget(id); setAction(a); };
   const person = s.prospects.find((p) => p.id === target);
-  const { replies, followUps, fresh, toCall, autoToday, sentToday } = todayTasks(s);
-  const quiet = !replies.length && !followUps.length && !fresh.length && !toCall.length;
+  // « Passer » : il reste dans la liste, sans revenir tout de suite.
+  const [passed, setPassed] = React.useState<string[]>([]);
+  const { replies, calls, followUps, fresh, toCall, autoToday, sentToday } = todayTasks(s);
+  const waiting = calls.filter((t) => t.p.id !== target && !passed.includes(t.p.id));
+  const queue = calls.some((t) => t.p.id === target) ? { left: waiting.length, next: () => { if (target) setPassed([...passed, target]); if (waiting[0]) act(waiting[0].p.id, "appel"); else setAction(null); } } : undefined;
+  const quiet = !replies.length && !calls.length && !followUps.length && !fresh.length && !toCall.length;
   return (
     <div className="space-y-6">
       {replies.length > 0 && <section className="space-y-3"><h2 className="text-lg font-semibold">Ils ont répondu</h2>
         <ul className="space-y-3">{replies.map(({ p, why }) => <li key={p.id} className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4"><div><Link href={ficheHref(p.id)} className="font-semibold text-slate-950 hover:underline">{p.societe}</Link><p className="text-sm text-slate-700">{who(p)}</p></div><p className="line-clamp-4 whitespace-pre-line break-words text-[15px] leading-relaxed text-slate-900">{why}</p><Button asChild className="h-11 md:h-10"><Link href={talkHref(p.id)}>Lire et répondre</Link></Button></li>)}</ul></section>}
+      {calls.length > 0 && <section className="space-y-3"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold">À appeler</h2>{calls.length > 1 && <Button className="h-11 gap-2 md:h-10" onClick={() => { setPassed([]); act(calls[0].p.id, "appel"); }}><Phone className="size-4" />Commencer les {calls.length} appels</Button>}</div><ul className="divide-y rounded-xl border bg-card">{calls.map((t) => <Row key={t.p.id} task={t} onAct={act} />)}</ul></section>}
       {followUps.length > 0 && <section className="space-y-3"><h2 className="text-lg font-semibold">À relancer</h2><ul className="divide-y rounded-xl border bg-card">{followUps.map((t) => <Row key={t.p.id} task={t} onAct={act} />)}</ul></section>}
       {(fresh.length > 0 || toCall.length > 0) && <section className="space-y-3"><h2 className="text-lg font-semibold">Jamais contactés</h2>
         <ul className="divide-y rounded-xl border bg-card">
@@ -43,7 +48,7 @@ export function Today({ onWrite }: { onWrite: (ids: string[]) => void }) {
       {quiet && <div className="rounded-xl border bg-card p-8 text-center"><p className="font-semibold">Rien à faire aujourd&apos;hui</p><p className="mt-1 text-sm text-muted-foreground">Importez des contacts pour préparer la suite.</p></div>}
       <p className="text-sm text-muted-foreground">{sentToday + autoToday ? `Envois automatiques aujourd'hui : ${plural(sentToday, "e-mail parti", "e-mails partis")}${autoToday ? `, ${autoToday} en attente` : ""}.` : "Aucun envoi automatique aujourd'hui."}</p>
       {!canSend(s) && s.prospects.length > 0 && <SendingOff />}
-      {person && <ProspectActions p={person} action={action} onClose={() => setAction(null)} />}
+      {person && <ProspectActions p={person} action={action} onClose={() => { setAction(null); setPassed([]); }} calls={queue} />}
     </div>
   );
 }

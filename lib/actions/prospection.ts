@@ -27,7 +27,7 @@ const contact = {
   code_postal: text(20), siret: text(20), source: text(300), source_url: text(1000), collecte_le: text(40),
 };
 const follow = { status: z.enum(STATUSES as [string, ...string[]]), relance: day.nullable(), waiting: z.boolean() };
-const message = z.object({ subject: text(300), body: text(20_000), delay: z.number().int().min(0).max(90) });
+const message = z.object({ subject: text(300), body: text(20_000), delay: z.number().int().min(0).max(90), kind: z.literal("appel").optional() });
 const ids = z.array(id).max(20_000);
 const patchSchema = z.object({
   settings: z.object({
@@ -36,7 +36,7 @@ const patchSchema = z.object({
     fallbacks: z.record(z.string().max(30), text(200)).optional(),
     replyCopy: text(254).refine((v) => !v || cleanEmail(v) === v).optional(),
   }).optional(),
-  templates: z.array(z.object({ id, kind: z.enum(["email", "whatsapp"]), name: text(120), subject: text(300), body: text(20_000) })).max(500).optional(),
+  templates: z.array(z.object({ id, kind: z.enum(["email", "whatsapp", "appel"]), name: text(120), subject: text(300), body: text(20_000) })).max(500).optional(),
   templatesRemoved: ids.optional(),
   drafts: z.array(z.object({ id, name: text(200), ids: ids.nullable(), messages: z.array(message.extend({ templateId: text(200) })).max(10).nullable(), step: z.number().int().min(0).max(2), at: text(10) })).max(200).optional(),
   draftsRemoved: ids.optional(),
@@ -45,8 +45,9 @@ const patchSchema = z.object({
   prospectsAdded: z.array(z.object({ id, ...contact, ...follow, optedOut: z.boolean().optional(), proId: id.optional() })).max(2000).optional(),
   prospectsChanged: z.array(z.object({ id, fields: z.object({ ...contact, ...follow }).partial() })).max(2000).optional(),
   prospectsRemoved: ids.optional(),
-  events: z.array(z.object({ id, at: day, kind: z.enum(["import", "email", "whatsapp", "appel", "note", "statut", "reponse", "ouvert", "stop", "inscrit", "absence"]), title: text(500), text: text(20_000).optional(), prospectId: id })).max(20_000).optional(),
+  events: z.array(z.object({ id, at: day, kind: z.enum(["import", "email", "whatsapp", "appel", "note", "statut", "reponse", "ouvert", "stop", "inscrit", "absence", "ligne"]), title: text(500), text: text(20_000).optional(), prospectId: id })).max(20_000).optional(),
   recipients: z.array(z.object({ campaignId: id, id, fields: z.object({ state: z.enum(["en_cours", "fini", "arrete"]), next: day.nullable(), reason: text(200).nullable(), opened: z.boolean(), replied: z.boolean(), registered: z.boolean() }).partial() })).max(5000).optional(),
+  calls: z.array(z.object({ campaignId: id, id, step: z.number().int().min(0).max(9), made: z.boolean() })).max(500).optional(),
   campaignsChanged: z.array(z.object({ id, status: z.enum(["en_cours", "pause", "arrete"]).optional(), messages: z.array(message).min(1).max(10).optional() })).max(200).optional(),
   campaignsCreated: z.array(z.object({ id, name: text(200), created: day, messages: z.array(message).min(1).max(10), ids: ids.min(1) })).max(5).optional(),
 });

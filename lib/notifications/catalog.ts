@@ -71,6 +71,7 @@ export const ALERT_KINDS: AlertKind[] = [
   { key: "email-bounced", family: "clients", label: "Adresse e-mail rejetée", on: true },
   { key: "affiliation", family: "clients", label: "Professionnel : retrait demandé ou compte à vérifier", on: true },
   { key: "prospect-replied", family: "clients", label: "Prospection : un professionnel a répondu", on: true },
+  { key: "prospect-call", family: "clients", label: "Prospection : appel reçu ou manqué", on: true },
   { key: "dossier-complete", family: "clients", label: "Dossier complet : à vérifier", on: true, urgent: true },
   { key: "complement-submitted", family: "clients", label: "Réponse du client à contrôler", on: true },
   { key: "diagnostics", family: "clients", label: "Diagnostics à contrôler", on: true },
@@ -112,6 +113,7 @@ const SIMPLE_KINDS: Record<string, string> = {
   AFFILIATE_WITHDRAWAL_REQUESTED: "affiliation",
   AFFILIATE_TO_REVIEW: "affiliation",
   PROSPECT_REPLIED: "prospect-replied",
+  PROSPECT_CALL_MISSED: "prospect-call",
   DIAGNOSTICS_TO_REVIEW: "diagnostics",
   COMPLEMENT_REQUESTED_BY_NOTAIRE: "notary-requests",
   CONTACT_REQUEST: "contact-request",
@@ -575,6 +577,19 @@ export function describeNotification(input: NotificationInput): NotificationView
         href: `/interface/affiliation/prospection/reponses${input.targetId ? `?avec=${encodeURIComponent(input.targetId)}` : ""}`,
         actionLabel: "Lire et répondre",
       });
+    case "PROSPECT_CALL_MISSED": {
+      const phone = clean(meta.phone);
+      const href = clean(meta.href);
+      return view({
+        title: `Appel manqué : ${clean(meta.name) ?? "numéro inconnu"}`,
+        body: [meta.company !== meta.name ? clean(meta.company) : null, phone].filter(Boolean).join(", ") || "Rappelez dès que possible",
+        level: "TODO",
+        family: "clients",
+        icon: "phone",
+        href: href ?? (phone ? `tel:${phone.replace(/[^\d+]/g, "")}` : null),
+        actionLabel: href ? "Voir la fiche" : phone ? "Rappeler" : null,
+      });
+    }
     case "INTAKE_STARTED_NOT_SUBMITTED":
       return view({
         title: "Formulaire commencé mais pas envoyé",

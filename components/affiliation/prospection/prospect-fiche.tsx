@@ -3,14 +3,14 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Bot, Eye, FileInput, Mail, MessageCircle, MessageSquareReply, Pencil, Phone, StickyNote, Tag, UserCheck, UserX, type LucideIcon } from "lucide-react";
+import { ArrowRight, Bot, Eye, FileInput, Mail, MessageCircle, MessageSquareReply, Pencil, Phone, PhoneCall, StickyNote, Tag, UserCheck, UserX, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { addDays, addNote, autoNext, contactName, editProspect, isBlocked, isMobile, loadTexts, longDate, prospectReplies, relativeDay, removeProspects, setStatus, STATUS_LABELS, STATUSES, useProspection, workday, type EventKind, type ProspectStatus, getProspection, restoreProspection } from "@/lib/prospection/store";
+import { addDays, addNote, autoNext, contactName, editProspect, isBlocked, isCall, isMobile, loadTexts, longDate, prospectReplies, relativeDay, removeProspects, setStatus, stepName, STATUS_LABELS, STATUSES, useProspection, workday, type EventKind, type ProspectStatus, getProspection, restoreProspection } from "@/lib/prospection/store";
 import { ContactForm, selectClass } from "./contact-form";
 import { hasReply } from "./conversation";
 import { ProspectActions } from "./prospect-actions";
@@ -18,7 +18,7 @@ import { Confirm, Sheet, SheetFooter, useKept } from "./sheet";
 import { BackLink, HOME, StatusPill, talkHref } from "./ui";
 import { RichText, Signature } from "./rich-text";
 
-const ICONS: Record<EventKind, LucideIcon> = { import: FileInput, email: Mail, whatsapp: MessageCircle, appel: Phone, note: StickyNote, statut: Tag, reponse: MessageSquareReply, ouvert: Eye, stop: UserX, inscrit: UserCheck, absence: Bot };
+const ICONS: Record<EventKind, LucideIcon> = { import: FileInput, email: Mail, whatsapp: MessageCircle, appel: Phone, note: StickyNote, statut: Tag, reponse: MessageSquareReply, ouvert: Eye, stop: UserX, inscrit: UserCheck, absence: Bot, ligne: PhoneCall };
 type Doing = "email" | "whatsapp" | "appel" | "modifier" | "supprimer" | "reponse" | null;
 
 export function ProspectFiche({ id }: { id: string }) {
@@ -82,7 +82,7 @@ export function ProspectFiche({ id }: { id: string }) {
             <div className="flex gap-2"><Input id="f-relance" type="date" min={s.day} value={p.relance ?? ""} onChange={(e) => editProspect(p.id, { relance: e.target.value || null })} className="h-11 md:h-10 min-w-0 flex-1" />{p.relance && <Button variant="ghost" className="h-11 md:h-10" onClick={() => editProspect(p.id, { relance: null })}>Retirer</Button>}</div>
             <div className="flex flex-wrap gap-2 pt-1">{([["Demain", 1], ["Dans 3 jours", 3], ["Dans une semaine", 7]] as const).map(([l, n]) => <button key={l} type="button" onClick={() => editProspect(p.id, { relance: workday(addDays(s.day, n)) })} className="min-h-11 md:min-h-9 rounded-full border px-3 text-[13px] font-medium hover:bg-muted">{l}</button>)}</div>
           </div>}
-          {auto && <p className="rounded-lg bg-muted p-3 text-sm">{auto.step ? `La relance ${auto.step}` : "Le premier e-mail"} part {auto.campaign.status === "pause" ? "à la reprise de la campagne" : `automatiquement le ${longDate(auto.date)}`}. Une réponse, une inscription ou un refus l&apos;annule.</p>}
+          {auto && <p className="rounded-lg bg-muted p-3 text-sm">{stepName(auto.campaign.messages, auto.step)} : {auto.campaign.status === "pause" ? "à la reprise de la campagne" : isCall(auto.campaign.messages[auto.step]) ? `à passer le ${longDate(auto.date)}` : `départ automatique le ${longDate(auto.date)}`}. Une réponse, une inscription ou un refus l&apos;annule.</p>}
         </div>
         <div className="rounded-xl border bg-card p-5 text-sm">
           <div className="flex items-center justify-between"><h2 className="text-base font-semibold">Coordonnées</h2><Button variant="ghost" size="sm" className="gap-1.5" onClick={() => setDoing("modifier")}><Pencil className="size-3.5" />Modifier</Button></div>
