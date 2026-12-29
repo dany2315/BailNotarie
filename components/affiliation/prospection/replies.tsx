@@ -17,7 +17,7 @@ const initials = (p: Prospect) => (p.prenom && p.nom ? p.prenom[0] + p.nom[0] : 
 export function Avatar({ p, className }: { p: Prospect; className?: string }) {
   return <span aria-hidden className={cn("flex size-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary", className)}>{initials(p)}</span>;
 }
-const when = (p: Prospect, today: string) => { const e = talkOf(p)[0]; if (!e) return ""; const n = daysBetween(e.at, today); return n === 0 ? (e.time ? hour(e.time) : "Aujourd'hui") : n === 1 ? "Hier" : longDate(e.at); };
+const when = (p: Prospect, today: string) => { const e = talkOf(p)[0]; if (!e) return ""; const n = daysBetween(e.at, today); return n === 0 ? (e.time ? hour(e.time) : "Aujourd'hui") : n === 1 ? `Hier${e.time ? ` ${hour(e.time)}` : ""}` : longDate(e.at); };
 
 type Box = "faire" | "toutes";
 export function Replies() {

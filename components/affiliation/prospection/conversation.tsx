@@ -9,6 +9,7 @@ import { canSend, contactName, daysBetween, editProspect, isBlocked, loadTexts, 
 import { cn } from "@/lib/utils";
 import { HOME, SendingOff } from "./ui";
 import { MeetingSheet } from "./meeting";
+import { RecapSheet } from "./recap";
 import { useKept } from "./sheet";
 import { RichText, Signature } from "./rich-text";
 
@@ -142,18 +143,20 @@ function Composer({ p, subject, busy, onSend, autoFocus }: { p: Prospect; subjec
     else setBody(text);
   };
   const [meetingOpen, setMeetingOpen] = React.useState(false);
+  const [recapOpen, setRecapOpen] = React.useState(false);
   const quick = "inline-flex min-h-11 shrink-0 items-center rounded-full border bg-background px-3.5 text-[13px] font-semibold hover:bg-muted md:min-h-9";
   if (p.optedOut || isBlocked(p, s)) return <p className="border-t bg-red-50 px-4 py-4 text-center text-sm text-red-900">{p.optedOut ? "Cette personne ne veut plus être contactée." : "Cette personne est dans « Ne plus contacter »."} Vous ne pouvez plus lui écrire.</p>;
   return (
     <div className="border-t bg-background/80 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 backdrop-blur-xl [@media(prefers-reduced-transparency:reduce)]:bg-background sm:px-4">
       {p.waiting && (
         <div className="-mx-1 mb-2.5 flex gap-2 overflow-x-auto px-1 [scrollbar-width:none]" role="group" aria-label="Classer cette réponse">
-          {p.status !== "interesse" && p.status !== "inscrit" && <button type="button" className={quick} onClick={() => { setStatus([p.id], "interesse"); toast.success("Marqué intéressé"); }}>Intéressé</button>}
+          {p.status !== "interesse" && p.status !== "inscrit" && <button type="button" className={quick} onClick={() => setRecapOpen(true)}>Intéressé</button>}
           {p.status !== "pas_interesse" && p.status !== "inscrit" && <button type="button" className={quick} onClick={() => { setStatus([p.id], "pas_interesse"); toast.success("Marqué pas intéressé"); }}>Pas intéressé</button>}
           {p.status !== "inscrit" && <button type="button" className={quick} onClick={() => setMeetingOpen(true)}>Fixer un rappel</button>}
           <button type="button" className={quick} onClick={() => { editProspect(p.id, { waiting: false }); toast.success("Classé, sans réponse à faire"); }}>Rien à répondre</button>
         </div>
       )}
+      <RecapSheet p={p} open={recapOpen} onClose={() => setRecapOpen(false)} />
       <MeetingSheet p={p} open={meetingOpen} onClose={() => setMeetingOpen(false)} />
       {!canSend(s) ? <SendingOff /> : !p.email ? <p className="py-2 text-center text-sm text-muted-foreground">Pas d&apos;adresse e-mail sur sa fiche.</p> : (
         <form className="flex items-end gap-2 rounded-[24px] border border-slate-300 bg-background p-1.5 pl-4 transition-[border-color,box-shadow] focus-within:border-primary focus-within:ring-[3px] focus-within:ring-primary/15 dark:border-input" onSubmit={(e) => { e.preventDefault(); void send(); }}>

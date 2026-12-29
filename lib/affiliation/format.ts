@@ -9,6 +9,9 @@ export function frDay(date: Date | null | undefined): string {
   return date.toLocaleDateString("fr-FR", { timeZone: PARIS, day: "numeric", month: "long", ...(year(date) === year(new Date()) ? {} : { year: "numeric" }) });
 }
 
+/** « 28 décembre à 14 h 05 ». */
+export const frMoment = (date: Date) => `${frDay(date)} à ${date.toLocaleTimeString("fr-FR", { timeZone: PARIS, hour: "numeric", minute: "2-digit" }).replace(":", " h ")}`;
+
 /** AAAA-MM-JJ à Paris. */
 // Préparé une fois : créer ce format à chaque appel est lent sur téléphone.
 const PARIS_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: PARIS });

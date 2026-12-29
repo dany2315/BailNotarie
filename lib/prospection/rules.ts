@@ -22,6 +22,7 @@ export type Social = { name: "Instagram" | "Facebook" | "LinkedIn" | "YouTube"; 
 /** Réponse reçue par e-mail. `from` : seulement si elle vient d'une autre adresse que celle de la fiche. */
 export type MailMeta = { subject?: string; from?: string; files?: Array<{ id: string; name: string; size: number }>; quoted?: boolean; unsure?: boolean; signature?: string; social?: Social[] };
 /** `more` : le message complet se lit à l'ouverture de la fiche. */
+/** `time` : absent quand seul le jour est connu. */
 export type ProspectEvent = { id: string; at: string; kind: EventKind; title: string; text?: string; more?: boolean; time?: string; mail?: MailMeta };
 /** Les colonnes du fichier, dans l'ordre du modèle. */
 export type Contact = {
@@ -70,6 +71,8 @@ export type Recipient = {
   registered?: boolean;
 };
 export type Campaign = {
+  /** Instant du lancement, connu une fois la campagne enregistrée. */
+  time?: string;
   id: string;
   name: string;
   created: string;
@@ -157,6 +160,17 @@ export const workday = once((iso) => {
 });
 export const daysBetween = (a: string, b: string) => Math.round((toDate(b).getTime() - toDate(a).getTime()) / 86400000);
 const DAY_MONTH = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", timeZone: "UTC" });
+const PARIS_CLOCK = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" });
+/** « 14 h 05 » ou « 14 h ». */
+const clock = (hhmm: string) => { const [h, m] = hhmm.split(":"); return `${Number(h)}\u00a0h${m === "00" ? "" : `\u00a0${m}`}`; };
+const clockOf = once((iso) => clock(PARIS_CLOCK.format(new Date(iso))));
+type Dated = Pick<ProspectEvent, "at" | "time">;
+/** « 14 h 05 », vide quand l'heure n'est pas connue. */
+export const eventTime = (e: Dated) => (e.time ? clockOf(e.time) : "");
+/** « 29 décembre à 14 h 05 », à l'heure de Paris comme les rendez-vous. */
+export const eventDate = (e: Dated) => `${longDate(e.at)}${e.time ? ` à ${clockOf(e.time)}` : ""}`;
+/** « aujourd'hui à 14 h 05 », « il y a 4 jours ». */
+export const eventAgo = (e: Dated, today: string) => `${relativeDay(e.at, today)}${e.time && daysBetween(e.at, today) <= 1 ? ` à ${clockOf(e.time)}` : ""}`;
 const DAY_MONTH_YEAR = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 const WEEK_DAY = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
 export const longDate = (iso: string) => (iso.slice(0, 4) === parisDay().slice(0, 4) ? DAY_MONTH : DAY_MONTH_YEAR).format(toDate(iso)).replace(/^1 /, "1er ");
@@ -431,7 +445,27 @@ Le jour où un propriétaire vous parle de loyers impayés, pensez au bail notar
 
 Et si une autre personne s'occupe des locations chez {{societe}}, pouvez-vous me donner son nom ?`,
   },
+  {
+    id: "recap", kind: "email", name: "Récap, après un oui", subject: "Votre compte BailNotarie Pro",
+    body: `Bonjour {{prenom}},
+
+Merci pour notre échange. Voici l'essentiel :
+
+1. Vous envoyez votre lien à un propriétaire qui met son bien en location.
+2. Il prépare son bail en ligne, et nous l'accompagnons jusqu'au notaire.
+3. Le bail est signé : votre commission s'affiche dans votre espace.
+
+Vous touchez 15 € par bail d'habitation signé, puis 20 € dès le 11e, et 25 € par bail commercial. Vous n'avez aucun dossier à remplir.
+
+Pour commencer, créez votre compte ici. Il vous faut votre SIRET, et cela prend deux minutes :
+
+{{lien_inscription}}
+
+L'inscription est gratuite et sans engagement. Une question ? Répondez à cet e-mail.`,
+  },
 ];
+/** L'e-mail envoyé à une personne intéressée, tel que l'équipe l'a modifié dans Modèles. */
+export const recapOf = (s: Pick<ProspectionState, "templates">) => s.templates.find((t) => t.id === "recap") ?? DEFAULT_TEMPLATES.find((t) => t.id === "recap")!;
 /** Le parcours proposé à chaque nouvelle campagne : jours 1, 2, 2, 5 et 7. */
 export const DEFAULT_PATH: Array<[templateId: string, delay: number]> = [["parcours1", 0], ["appel1", 1], ["parcours2", 0], ["appel2", 3], ["parcours3", 2]];
 
@@ -462,8 +496,8 @@ export const matchesBlocked = (p: Prospect, b: Blocked) => !!same(p, b);
 
 export const CALL_RESULTS = [
   ["absent", "Pas de réponse", "La suite continue"],
-  ["rappeler", "À rappeler", "Vous choisissez le jour et l'heure"],
-  ["interesse", "Intéressé", "Relance dans 2 jours"],
+  ["interesse", "Intéressé", "Il a dit oui : il reçoit le récap et le lien d'inscription"],
+  ["rappeler", "À rappeler", "Pas encore décidé : vous choisissez le jour et l'heure"],
   ["refus", "Pas intéressé", "Aucune relance"],
   ["numero", "Mauvais numéro", "Le numéro est retiré"],
   ["stop", "Ne plus contacter", "Bloqué, même après un import"],
@@ -631,8 +665,7 @@ export const campaignStats = (c: Campaign) => ({
 /** « jeudi 7 janvier à 14 h 30 », ou « aujourd'hui à 14 h ». */
 export function meetingDate(day: string, heure: string | null, today: string) {
   const n = daysBetween(today, day);
-  const [h, m] = (heure ?? "").split(":");
-  return `${n === 0 ? "aujourd'hui" : n === 1 ? "demain" : n === -1 ? "hier" : weekDate(day)}${heure ? ` à ${Number(h)} h${m === "00" ? "" : ` ${m}`}` : ""}`;
+  return `${n === 0 ? "aujourd'hui" : n === 1 ? "demain" : n === -1 ? "hier" : weekDate(day)}${heure ? ` à ${clock(heure)}` : ""}`;
 }
 
 /* ---------- À faire aujourd'hui ---------- */
@@ -676,15 +709,16 @@ export const todayTasks = memo((s: ProspectionState) => {
     if (promised) {
       // Il a appelé avant le jour prévu : l'appel reste à noter.
       const rang = p.relance! > s.day && p.telephone ? calledUs(p) : null;
-      if (rang) calls.push({ p, why: `${rang.title}, ${relativeDay(rang.at, s.day)}`, action: "appel" });
+      if (rang) calls.push({ p, why: `${rang.title}, ${eventAgo(rang, s.day)}`, action: "appel" });
       continue;
     }
     const call = due.get(p.id);
     if (call && p.telephone && p.status !== "pas_interesse" && p.status !== "inscrit") {
       const { c, r } = call;
       const late = r.next! < s.day ? `, prévu ${relativeDay(r.next!, s.day)}` : "";
-      const mail = r.sent.reduce((at, d, i) => (d && !isCall(c.messages[i]) ? d : at), "");
-      calls.push({ p, action: "appel", why: `${stepName(c.messages, r.sent.length)}${late}${mail ? `. E-mail envoyé ${relativeDay(mail, s.day)}${r.opened ? ", ouvert" : ""}` : ""}` });
+      const day = r.sent.reduce((at, d, i) => (d && !isCall(c.messages[i]) ? d : at), "");
+      const mail = day && (p.history.find((e) => e.kind === "email" && e.at === day) ?? { at: day });
+      calls.push({ p, action: "appel", why: `${stepName(c.messages, r.sent.length)}${late}${mail ? `. E-mail envoyé ${eventAgo(mail, s.day)}${r.opened ? ", ouvert" : ""}` : ""}` });
       continue;
     }
     if (p.status === "pas_interesse" || p.status === "inscrit" || !p.relance || p.relance > s.day) continue;
@@ -692,7 +726,7 @@ export const todayTasks = memo((s: ProspectionState) => {
     const rang = calledUs(p);
     const mails = p.history.filter((e) => e.kind === "email").length;
     const via = last?.kind === "email" ? "E-mail envoyé" : last?.kind === "whatsapp" ? "WhatsApp envoyé" : last?.title ?? "";
-    const why = rang ? `${rang.title}, ${relativeDay(rang.at, s.day)}` : last ? `${via}${last.kind === "appel" ? "," : ""} ${relativeDay(last.at, s.day)}${last.kind === "appel" ? "" : ", sans réponse"}` : "Relance prévue, jamais contacté";
+    const why = rang ? `${rang.title}, ${eventAgo(rang, s.day)}` : last ? `${via}${last.kind === "appel" ? "," : ""} ${eventAgo(last, s.day)}${last.kind === "appel" ? "" : ", sans réponse"}` : "Relance prévue, jamais contacté";
     let action: Task["action"] = p.email ? "email" : p.telephone ? "appel" : "ouvrir";
     if (p.telephone && (p.status === "interesse" || (last?.kind === "appel" && !/pas de réponse/.test(last.title)))) action = "appel";
     else if (mails >= 2 && isMobile(p.telephone)) action = "whatsapp";

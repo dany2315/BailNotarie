@@ -43,7 +43,8 @@ export const loadBlocked = async (db: Db = prisma) => (await db.prospectBlocked.
 const SHORT = 200;
 const ALWAYS = new Set(["reponse", "note"]);
 /** Ce qui se lit comme une conversation porte son heure. */
-const TALK = new Set(["email", "whatsapp", "reponse", "absence"]);
+/** Un événement noté après coup est rangé à midi pile : son heure n'est pas connue. */
+const timed = (d: Date) => { const gap = 12 * 3_600_000 - (d.getTime() % 86_400_000); return gap < 0 || gap >= 1000; };
 function mailOf(meta: Prisma.JsonValue): Pick<ProspectEvent, "mail"> {
   if (!meta || typeof meta !== "object") return {};
   const { subject, from, files, quoted, unsure, signature, social } = meta as MailMeta;
@@ -67,7 +68,7 @@ export async function loadProspectionState() {
   for (const e of events) {
     const list = history.get(e.prospectId) ?? [];
     const keep = !!e.text && (e.text.length <= SHORT || ALWAYS.has(e.kind));
-    list.push({ id: e.id, at: e.day, kind: e.kind as ProspectEvent["kind"], title: e.title, ...(keep ? { text: e.text! } : e.text ? { more: true } : {}), ...(TALK.has(e.kind) ? { time: e.createdAt.toISOString() } : {}), ...mailOf(e.meta) });
+    list.push({ id: e.id, at: e.day, kind: e.kind as ProspectEvent["kind"], title: e.title, ...(keep ? { text: e.text! } : e.text ? { more: true } : {}), ...(timed(e.createdAt) ? { time: e.createdAt.toISOString() } : {}), ...mailOf(e.meta) });
     history.set(e.prospectId, list);
   }
   const people = new Map<string, Recipient[]>();
@@ -82,7 +83,7 @@ export async function loadProspectionState() {
     testSite: !isProductionEmailEnvironment(),
     phone: phoneReady(),
     templates: templates.map((t): Template => ({ id: t.id, kind: t.kind as Template["kind"], name: t.name, subject: t.subject, body: t.body })),
-    campaigns: campaigns.map((c): Campaign => ({ id: c.id, name: c.name, created: c.day, messages: c.messages as Campaign["messages"], status: c.status as Campaign["status"], recipients: people.get(c.id) ?? [] })),
+    campaigns: campaigns.map((c): Campaign => ({ id: c.id, name: c.name, created: c.day, time: c.createdAt.toISOString(), messages: c.messages as Campaign["messages"], status: c.status as Campaign["status"], recipients: people.get(c.id) ?? [] })),
     drafts: drafts.map((d) => ({ ...(d.data as object), id: d.id, at: d.day }) as CampaignDraft),
     blocked,
     pros,

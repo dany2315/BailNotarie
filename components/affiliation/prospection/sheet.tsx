@@ -29,14 +29,14 @@ export function Sheet({ open, onOpenChange, title, description, size = "sm", chi
             <div className="min-w-0 flex-1 pt-1.5"><DrawerTitle className="break-words text-lg font-semibold leading-snug">{title}</DrawerTitle><DrawerDescription className={cn("mt-0.5 break-words text-sm text-muted-foreground", !description && "sr-only")}>{description || title}</DrawerDescription></div>
             <DrawerClose aria-label="Fermer" className="-mr-1 flex size-11 items-center justify-center rounded-full text-muted-foreground"><span className="flex size-8 items-center justify-center rounded-full bg-slate-200/80 dark:bg-muted"><X className="size-4" /></span></DrawerClose>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[calc(env(safe-area-inset-bottom)+1rem)]">{children}</div>
+          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pb-[calc(env(safe-area-inset-bottom)+1rem)]">{children}</div>
         </DrawerContent>
       </Drawer>
     );
   }
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={cn("max-h-[92dvh] overflow-y-auto motion-reduce:!animate-none", { sm: "sm:max-w-md", md: "sm:max-w-xl", lg: "sm:max-w-5xl" }[size], TOUCH)}>
+      <DialogContent className={cn("max-h-[92dvh] overflow-y-auto overflow-x-hidden motion-reduce:!animate-none", { sm: "sm:max-w-md", md: "sm:max-w-xl", lg: "sm:max-w-5xl" }[size], TOUCH)}>
         <DialogHeader className="text-left"><DialogTitle className="break-words pr-6">{title}</DialogTitle><DialogDescription className={cn("break-words", !description && "sr-only")}>{description || title}</DialogDescription></DialogHeader>
         {children}
       </DialogContent>

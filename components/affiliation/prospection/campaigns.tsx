@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { campaignStats, deleteDraft, departures, getProspection, isCall, longDate, patchProspection, SAMPLE, useProspection, type Campaign, type CampaignDraft } from "@/lib/prospection/store";
+import { campaignStats, deleteDraft, departures, eventDate, getProspection, isCall, longDate, patchProspection, SAMPLE, useProspection, type Campaign, type CampaignDraft } from "@/lib/prospection/store";
 import { cn } from "@/lib/utils";
 import { MailThumb } from "./campaign-mail";
 import { campaignHref, draftHref, plural } from "./ui";
@@ -49,7 +49,7 @@ function CampaignCard({ c }: { c: Campaign }) {
       <Link href={campaignHref(c.id)} className="block overflow-hidden rounded-xl border bg-card outline-none transition-[transform,border-color] duration-150 hover:border-primary/40 focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.985] motion-reduce:active:scale-100">
         <span className="flex gap-4 p-4">
           <MailThumb draft={c.messages[0]} p={s.prospects.find((p) => p.id === c.recipients[0]?.id) ?? SAMPLE} className="h-28 w-24 shrink-0 rounded-lg border sm:w-28" />
-          <span className="min-w-0 flex-1"><CampaignPill c={c} /><span className="mt-1.5 block break-words text-lg font-semibold leading-snug">{c.name}</span><span className="mt-0.5 block text-sm text-muted-foreground">{longDate(c.created).replace(/^./, (x) => x.toUpperCase())}, {plural(n.total, "personne")}</span>
+          <span className="min-w-0 flex-1"><CampaignPill c={c} /><span className="mt-1.5 block break-words text-lg font-semibold leading-snug">{c.name}</span><span className="mt-0.5 block text-sm text-muted-foreground">{eventDate({ at: c.created, time: c.time }).replace(/^./, (x) => x.toUpperCase())}, {plural(n.total, "personne")}</span>
             <span className="mt-1 block text-sm">{[n.replied && plural(n.replied, "réponse"), n.registered && plural(n.registered, "inscrit")].filter(Boolean).join(", ") || "Pas encore de réponse"}</span></span>
         </span>
         <span className="block border-t px-4 py-3"><Progress c={c} /></span>

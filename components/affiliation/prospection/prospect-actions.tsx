@@ -9,11 +9,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { callProspect } from "@/lib/actions/telephony";
-import { addDays, autoNext, CALL_RESULTS, callStep, canSend, contactName, fill, isCall, logCall, logWhatsapp, longDate, sendEmail, useProspection, weekDate, whatsappUrl, workday, type CallResult, type Prospect } from "@/lib/prospection/store";
+import { addDays, autoNext, CALL_RESULTS, callStep, canSend, contactName, eventDate, fill, isCall, logCall, logWhatsapp, longDate, sendEmail, useProspection, weekDate, whatsappUrl, workday, type CallResult, type Prospect } from "@/lib/prospection/store";
 import { cn } from "@/lib/utils";
 import { selectClass } from "./contact-form";
 import { draftError, MessageEditor, Script, SaveTemplateButton, TestButton, type Draft } from "./message-editor";
 import { MeetingFields, type When } from "./meeting";
+import { postRecap, RecapFields, recapAddress } from "./recap";
 import { Sheet, SheetFooter, useKept } from "./sheet";
 import { SendingOff } from "./ui";
 
@@ -115,11 +116,15 @@ function CallBody({ p, close, calls }: { p: Prospect; close: () => void; calls?:
   const [result, setResult] = React.useState<CallResult | null>(null);
   const [note, setNote, forget] = useKept(`appel/${p.id}`, () => "");
   const [when, setWhen] = React.useState<When>({ day: workday(addDays(s.day, 1)), heure: "" });
+  const [email, setEmail] = React.useState("");
+  const address = recapAddress(p, email);
+  const recap = result === "interesse" && !!address && canSend(s);
   const top = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => { if (talked) top.current?.scrollIntoView({ block: "start" }); }, [talked]);
   const save = (outcome: CallResult) => {
     const { mail } = logCall(p.id, outcome, note, when);
     forget();
+    if (outcome === "interesse" && recap) void postRecap(p, address);
     if (calls?.left) calls.next(); else close();
     toast.success(`${contactName(p) || p.societe} : ${CALL_RESULTS.find(([k]) => k === outcome)![1].toLowerCase()}`, { description: mail && canSend(s) ? (mail <= s.day ? "L'e-mail suivant part tout seul." : `Prochain e-mail le ${longDate(mail)}.`) : undefined });
   };
@@ -129,15 +134,16 @@ function CallBody({ p, close, calls }: { p: Prospect; close: () => void; calls?:
       <fieldset><legend className="mb-2 font-semibold">Qu&apos;est-ce que ça a donné ?</legend>
         <div className="divide-y overflow-hidden rounded-xl border bg-card">{CALL_RESULTS.filter(([k]) => k !== "absent").map(([k, l, hint]) => <label key={k} className={cn("flex min-h-14 cursor-pointer items-center justify-between gap-3 px-4 py-2 transition-colors active:bg-muted has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-inset has-[:focus-visible]:ring-ring", result === k ? "bg-primary/[0.07]" : "hover:bg-muted/60")}><input type="radio" name="resultat" className="sr-only" checked={result === k} onChange={() => setResult(k)} /><span><span className="block font-semibold">{l}</span><span className="block text-[13px] leading-snug text-muted-foreground">{hint}</span></span><CheckCircle2 aria-hidden className={cn("size-5 shrink-0 text-primary transition-opacity duration-150", result === k ? "opacity-100" : "opacity-0")} /></label>)}</div>
       </fieldset>
+      {result === "interesse" && <RecapFields p={p} email={email} onEmail={setEmail} />}
       {result === "rappeler" && <MeetingFields value={when} onChange={setWhen} />}
       <div className="space-y-1.5"><Label htmlFor="a-note">Note, si besoin</Label><Textarea id="a-note" rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="3 baux par mois, rappeler le matin" /></div>
-      <SheetFooter><Button type="submit" className="h-12 text-base md:flex-1" disabled={!result}>{calls?.left ? "Enregistrer, puis le suivant" : "Enregistrer"}</Button><Button type="button" variant="ghost" className="h-11 md:order-first md:h-12" onClick={() => setTalked(false)}>Revenir au script</Button></SheetFooter>
+      <SheetFooter><Button type="submit" className="h-12 text-base md:flex-1" disabled={!result}>{recap ? "Envoyer le récap" : result === "interesse" ? "Enregistrer sans e-mail" : "Enregistrer"}{calls?.left ? ", puis le suivant" : ""}</Button><Button type="button" variant="ghost" className="h-11 md:order-first md:h-12" onClick={() => setTalked(false)}>Revenir au script</Button></SheetFooter>
     </form>
   );
   return (
     <div className="space-y-4">
       <div className="space-y-3 rounded-xl bg-muted p-4"><div className="flex items-center justify-between gap-3"><p className="whitespace-nowrap text-2xl font-semibold tabular-nums tracking-tight">{p.telephone}</p><CopyButton text={p.telephone} label="Copier" done="Copié" className="h-11 md:h-10 rounded-md" /></div><CallButton p={p} /></div>
-      {before.length > 0 && <ul className="space-y-1 text-sm text-muted-foreground">{before.map((e) => <li key={e.id} className="line-clamp-2 break-words">{longDate(e.at)} : {e.title}{e.kind === "note" && e.text ? `, ${e.text}` : ""}</li>)}</ul>}
+      {before.length > 0 && <ul className="space-y-1 text-sm text-muted-foreground">{before.map((e) => <li key={e.id} className="line-clamp-2 break-words">{eventDate(e)} : {e.title}{e.kind === "note" && e.text ? `, ${e.text}` : ""}</li>)}</ul>}
       {script && <details open={!!at} className="group rounded-xl border bg-card"><summary className="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 font-semibold [&::-webkit-details-marker]:hidden">Ce que vous pouvez dire<ChevronDown aria-hidden className="size-4 text-muted-foreground transition-transform duration-200 group-open:rotate-180 motion-reduce:transition-none" /></summary><div className="border-t p-4"><Script text={fill(script, p, s)} /></div></details>}
       <SheetFooter className="md:flex-col">
         <div className="grid grid-cols-2 gap-2"><Button type="button" variant="outline" className="h-12 px-2 text-base" onClick={() => save("absent")}>Pas de réponse</Button><Button type="button" className="h-12 px-2 text-base" onClick={() => setTalked(true)}>J&apos;ai eu quelqu&apos;un</Button></div>

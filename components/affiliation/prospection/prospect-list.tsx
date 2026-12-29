@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { autoNext, citiesOf, contactName, daysBetween, download, fold, getProspection, isCall, JOBS, lastAction, loadTexts, longDate, meetingDate, removeProspects, restoreProspection, searchText, setStatus, STATUS_LABELS, STATUSES, todayTasks, toCsv, useProspection, type Prospect } from "@/lib/prospection/store";
+import { autoNext, citiesOf, contactName, daysBetween, download, eventDate, fold, getProspection, isCall, JOBS, lastAction, loadTexts, longDate, meetingDate, removeProspects, restoreProspection, searchText, setStatus, STATUS_LABELS, STATUSES, todayTasks, toCsv, useProspection, type Prospect } from "@/lib/prospection/store";
 import { ficheHref, FilterChip, plural, StatusPill } from "./ui";
 import { Confirm, Sheet } from "./sheet";
 
@@ -22,7 +22,7 @@ function Check({ row }: { row: Prospect }) {
 const Name = ({ row }: { row: Prospect }) => <div className="flex min-w-0 flex-col gap-0.5 whitespace-normal md:min-w-[150px]"><Link prefetch href={ficheHref(row.id)} className="break-words font-semibold hover:underline max-md:after:absolute max-md:after:-inset-3">{row.societe}</Link><span className="text-xs text-muted-foreground">{contactName(row) || "Contact inconnu"}</span></div>;
 const Last = ({ row }: { row: Prospect }) => {
   const e = lastAction(row);
-  return e ? <span className="block max-w-[210px] whitespace-normal text-[13px] leading-snug"><span className="line-clamp-2">{e.title}</span><span className="text-xs text-muted-foreground">{longDate(e.at)}</span></span> : null;
+  return e ? <span className="block max-w-[210px] whitespace-normal text-[13px] leading-snug"><span className="line-clamp-2">{e.title}</span><span className="text-xs text-muted-foreground">{eventDate(e)}</span></span> : null;
 };
 /** La date de relance, avec un mot quand elle est en retard ou automatique. */
 function useNext(row: Prospect) {
@@ -56,7 +56,7 @@ function MobileProspect({ row }: { row: Prospect }) {
       <div className="min-w-0 flex-1 space-y-1.5">
         <div className="flex items-start justify-between gap-2"><Name row={row} /><StatusPill status={row.status} /></div>
         <p className="text-sm text-muted-foreground">{[row.metier, row.ville].filter(Boolean).join(", ")}</p>
-        {e && <p className="line-clamp-2 text-sm">{e.title}, {longDate(e.at)}</p>}
+        {e && <p className="line-clamp-2 text-sm">{e.title}, {eventDate(e)}</p>}
         {n && <p className={cn("text-sm", n.tone)}>{row.waiting ? n.text : `Relance : ${n.text.charAt(0).toLowerCase()}${n.text.slice(1)}`}</p>}
       </div>
     </div>

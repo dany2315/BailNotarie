@@ -10,6 +10,9 @@ import { addDays, contactName, meetingDate, setMeeting, useProspection, workday,
 import { cn } from "@/lib/utils";
 import { Sheet, SheetFooter } from "./sheet";
 
+/** Safari donne aux cases de date une largeur minimale : sans son apparence d'origine, elles suivent la nôtre. */
+export const DATE_FIELD = "block h-11 w-full min-w-0 max-w-full appearance-none text-left [&::-webkit-date-and-time-value]:min-w-0 [&::-webkit-date-and-time-value]:text-left";
+
 export type When = { day: string; heure: string };
 
 /** Le jour, et l'heure si elle est fixée : les mêmes cases après un appel, dans la fiche et dans une réponse. */
@@ -23,8 +26,8 @@ export function MeetingFields({ value, onChange }: { value: When; onChange: (v: 
         return <button key={label} type="button" aria-pressed={value.day === day} onClick={() => onChange({ ...value, day })} className={cn("min-h-11 rounded-full border px-3.5 text-[13px] font-medium transition-colors md:min-h-9", value.day === day ? "border-primary/30 bg-primary/[0.07] font-semibold text-primary" : "hover:bg-muted")}>{label}</button>;
       })}</div>
       <div className="grid grid-cols-2 gap-3">
-        <div className="min-w-0 space-y-1.5"><Label htmlFor={`${id}-jour`}>Jour</Label><Input id={`${id}-jour`} type="date" required min={today} value={value.day} onChange={(e) => onChange({ ...value, day: e.target.value })} className="h-11 w-full min-w-0" /></div>
-        <div className="min-w-0 space-y-1.5"><Label htmlFor={`${id}-heure`}>Heure, si fixée</Label><Input id={`${id}-heure`} type="time" value={value.heure} onChange={(e) => onChange({ ...value, heure: e.target.value })} className="h-11 w-full min-w-0" /></div>
+        <div className="min-w-0 space-y-1.5"><Label htmlFor={`${id}-jour`}>Jour</Label><Input id={`${id}-jour`} type="date" required min={today} value={value.day} onChange={(e) => onChange({ ...value, day: e.target.value })} className={DATE_FIELD} /></div>
+        <div className="min-w-0 space-y-1.5"><Label htmlFor={`${id}-heure`}>Heure, si fixée</Label><Input id={`${id}-heure`} type="time" value={value.heure} onChange={(e) => onChange({ ...value, heure: e.target.value })} className={DATE_FIELD} /></div>
       </div>
       {value.day && <p className="text-sm font-medium first-letter:uppercase">{meetingDate(value.day, value.heure || null, today)}<span className="block text-[13px] font-normal text-muted-foreground">{value.heure ? "Une alerte vous prévient 10 minutes avant." : "Sans heure, il apparaît dans la liste ce jour-là."}</span></p>}
     </div>

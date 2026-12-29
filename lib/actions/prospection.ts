@@ -92,7 +92,8 @@ export async function sendProspectEmail(input: { id: string; subject: string; bo
   const settings = settingsState(await prospectionSettings());
   if (p.optedOut || isBlocked(p, { blocked: await loadBlocked() })) return fail("Cette personne ne veut plus être contactée.");
   if (!p.email) return fail("Cette fiche n'a pas d'adresse e-mail.");
-  if (settings.limit && (await sentToday()) >= settings.limit) return fail(`Le maximum de ${settings.limit} e-mails par jour est atteint.`);
+  // Le récap demandé par une personne intéressée part même quand le maximum du jour est atteint.
+  if (p.status !== "interesse" && settings.limit && (await sentToday()) >= settings.limit) return fail(`Le maximum de ${settings.limit} e-mails par jour est atteint.`);
   const mail = { subject: fill(parsed.data.subject, p, settings), body: fill(parsed.data.body, p, settings) };
   let sent: Awaited<ReturnType<typeof deliverProspectMail>>;
   try {

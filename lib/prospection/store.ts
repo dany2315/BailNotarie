@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { sendProspectEmail } from "@/lib/actions/prospection";
 import { parisDay } from "@/lib/affiliation/format";
 import { patchesBetween, type Patch } from "./patch";
-import { addDays, advance, CALL_RESULTS, callStep, canEditMessage, DEFAULT_FALLBACKS, dueDate, isCall, matchesBlocked, meetingDate, sendDay, STATUS_LABELS, workday, type Blocked, type CallResult, type Campaign, type CampaignDraft, type Contact, type EventKind, type ImportLine, type Prospect, type ProspectEvent, type ProspectionState, type ProspectStatus, type Recipient } from "./rules";
+import { addDays, advance, CALL_RESULTS, callStep, canEditMessage, DEFAULT_FALLBACKS, dueDate, isCall, matchesBlocked, meetingDate, recapOf, sendDay, STATUS_LABELS, workday, type Blocked, type CallResult, type Campaign, type CampaignDraft, type Contact, type EventKind, type ImportLine, type Prospect, type ProspectEvent, type ProspectionState, type ProspectStatus, type Recipient } from "./rules";
 
 export * from "./rules";
 
@@ -130,8 +130,11 @@ export async function sendEmail(id: string, draft: { subject: string; body: stri
   return result;
 }
 
+/** Récap et lien d'inscription à une personne qui vient de dire oui. */
+export const sendRecap = (id: string) => { const { subject, body } = recapOf(state); return sendEmail(id, { subject, body }); };
+
 export const newId = (prefix: string) => `${prefix}${crypto.randomUUID()}`;
-const event = (kind: EventKind, title: string, text?: string): ProspectEvent => ({ id: newId("e"), at: status === "pret" ? state.day : parisDay(), kind, title, ...(text ? { text } : {}) });
+const event = (kind: EventKind, title: string, text?: string): ProspectEvent => ({ id: newId("e"), at: status === "pret" ? state.day : parisDay(), kind, title, time: new Date().toISOString(), ...(text ? { text } : {}) });
 
 const STOP_REASON: Partial<Record<ProspectStatus, string>> = { a_rappeler: "À rappeler", interesse: "Intéressé", inscrit: "Inscrit", pas_interesse: "Refus", stop: "Ne plus contacter" };
 

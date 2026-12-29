@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { ChevronRight, Copy, Pause, Play } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { campaignStats, departures, isCall, longDate, reuseCampaign, SAMPLE, setCampaignStatus, stepName, useProspection, weekDate, type Campaign, type Recipient } from "@/lib/prospection/store";
+import { campaignStats, departures, eventDate, isCall, longDate, reuseCampaign, SAMPLE, setCampaignStatus, stepName, useProspection, weekDate, type Campaign, type Recipient } from "@/lib/prospection/store";
 import { CampaignMailSheet, MailCards, messageState, personMessageState, type Opened } from "./campaign-mail";
 import { CampaignPill, Progress } from "./campaigns";
 import { Confirm, Sheet } from "./sheet";
@@ -40,7 +40,7 @@ export function CampaignPage({ id }: { id: string }) {
       <div className="space-y-2">
         <BackLink href={`${HOME}/campagnes`}>Campagnes</BackLink>
         <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div className="min-w-0"><div className="flex flex-wrap items-center gap-2.5"><h1 className="break-words text-2xl font-bold sm:text-3xl">{c.name}</h1><CampaignPill c={c} /></div><p className="mt-1 text-sm text-muted-foreground sm:text-base">Lancée le {longDate(c.created)}, {plural(n.total, "personne")}</p></div>
+          <div className="min-w-0"><div className="flex flex-wrap items-center gap-2.5"><h1 className="break-words text-2xl font-bold sm:text-3xl">{c.name}</h1><CampaignPill c={c} /></div><p className="mt-1 text-sm text-muted-foreground sm:text-base">Lancée le {eventDate({ at: c.created, time: c.time })}, {plural(n.total, "personne")}</p></div>
           <div className="flex flex-wrap gap-2 max-sm:[&>button]:flex-1">
             {running && <Button className="h-11 gap-2 md:h-10" variant={paused ? "default" : "outline"} onClick={() => { setCampaignStatus(c.id, paused ? "en_cours" : "pause"); toast.success(paused ? "Campagne reprise" : "Campagne en pause"); }}>{paused ? <Play className="size-4" /> : <Pause className="size-4" />}{paused ? "Reprendre" : "Mettre en pause"}</Button>}
             <Button variant="outline" className="h-11 gap-2 md:h-10" onClick={() => router.push(draftHref(reuseCampaign(c)))}><Copy className="size-4" />Réutiliser</Button>

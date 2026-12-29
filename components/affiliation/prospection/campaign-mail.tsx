@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { canEditMessage, contactName, departures, editCampaignMessage, expectedDate, fill, isCall, longDate, SAMPLE, stepName, useProspection, type Campaign, type Prospect, type ProspectionState, type Recipient, type Step } from "@/lib/prospection/store";
+import { canEditMessage, contactName, departures, editCampaignMessage, eventDate, expectedDate, fill, isCall, longDate, memo, SAMPLE, stepName, useProspection, type Campaign, type Prospect, type ProspectionState, type Recipient, type Step } from "@/lib/prospection/store";
 import { cn } from "@/lib/utils";
 import { draftError, MessageEditor, PreviewCard, useEmailHtml, type Draft } from "./message-editor";
 import { Sheet, SheetFooter } from "./sheet";
@@ -79,10 +79,15 @@ export function messageState(c: Campaign, i: number, s: ProspectionState) {
   if (sent || next) return [sent ? plural(sent, call ? "appel passé" : "envoyé", call ? "appels passés" : "envoyés") : "", next].filter(Boolean).join(", ");
   return c.recipients.some((r) => r.state === "en_cours") ? `Après : ${stepName(c.messages, i - 1).toLowerCase()}` : call ? "Aucun appel passé" : "N'est pas parti";
 }
+const byId = memo((ps: Prospect[]) => new Map(ps.map((p) => [p.id, p])));
+const personOf = (ps: Prospect[], id: string) => byId(ps).get(id);
 /** La même chose pour une seule personne. */
 export function personMessageState(c: Campaign, r: Recipient, i: number, s: ProspectionState) {
   const call = isCall(c.messages[i]);
-  if (r.sent[i]) return `${call ? "Passé" : "Envoyé"} le ${longDate(r.sent[i])}`;
+  if (r.sent[i]) {
+    const done = personOf(s.prospects, r.id)?.history.find((e) => (call ? e.kind === "appel" && e.at === r.sent[i] : e.id === `${c.id}:${i}:${r.id}`));
+    return `${call ? "Passé" : "Envoyé"} le ${eventDate(done ?? { at: r.sent[i] })}`;
+  }
   if (r.sent[i] === "") return call ? "Sauté : pas de téléphone" : "Sauté : l'appel n'a pas eu lieu";
   if (r.state === "arrete") return `${call ? "Pas d'appel" : "Ne partira pas"} : ${(r.reason ?? "arrêté").replace(/^./, (x) => x.toLowerCase())}`;
   if (r.sent.length !== i) return call ? "Seulement sans réponse" : "Partira seulement sans réponse";
