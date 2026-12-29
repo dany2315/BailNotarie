@@ -51,7 +51,7 @@ function Pages({ pathname }: { pathname: string }) {
         const active = href === current;
         return (
           <Link key={path} prefetch href={href} data-active={active} aria-current={href === pathname ? "page" : undefined} onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) setAsked(href); }} className={cn("relative flex min-h-11 flex-auto items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1 text-[13px] font-semibold tracking-tight transition-colors md:min-h-10 md:px-4 md:text-sm md:tracking-normal", active ? "text-foreground" : "text-slate-600 hover:text-foreground dark:text-muted-foreground")}>
-            {label}{!!badges[path] && <span className="rounded-full bg-amber-200 px-1.5 text-xs font-medium tabular-nums text-amber-950">{badges[path]}</span>}
+            {label}{!!badges[path] && <span className="rounded-full bg-amber-200 px-1.5 text-xs font-medium tabular-nums text-amber-950 max-md:absolute max-md:right-0 max-md:top-0 max-md:min-w-4 max-md:px-1 max-md:text-center max-md:text-[11px] max-md:leading-4">{badges[path]}</span>}
           </Link>
         );
       })}
