@@ -18,7 +18,7 @@ const KINDS: Record<Kind, [string, typeof Phone, string]> = {
   appel: ["Appels", Phone, "bg-green-100 text-green-900"],
 };
 const FIRST = 8;
-const doOf = (t: Task): Do | null => (t.verb === "repondre" ? "repondre" : t.verb === "appeler" ? "appeler" : t.verb === "ecrire" ? "ecrire" : null);
+const doOf = (t: Task): Do | null => (t.verb === "ouvrir" ? null : t.verb);
 
 export function Today() {
   const s = useProspection();

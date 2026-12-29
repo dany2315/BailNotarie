@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { sendProspectEmail } from "@/lib/actions/prospection";
 import { parisDay } from "@/lib/affiliation/format";
 import { patchesBetween, type Patch } from "./patch";
-import { addDays, advance, AFTER_CALL_MINUTES, CALL_RESULTS, displayName, RETRY_DAYS, splitName, callStep, canEditMessage, DEFAULT_FALLBACKS, dueDate, isCall, matchesBlocked, meetingDate, recapOf, sendDay, STATUS_LABELS, workday, type Blocked, type CallResult, type Campaign, type CampaignDraft, type Contact, type EventKind, type ImportLine, type Prospect, type ProspectEvent, type ProspectionState, type ProspectStatus, type Recipient } from "./rules";
+import { addDays, advance, AFTER_CALL_MINUTES, CALL_RESULTS, displayName, RETRY_DAYS, splitName, callStep, canEditMessage, DEFAULT_FALLBACKS, dueDate, isCall, matchesBlocked, NUDGE_DAYS, nudgeOf, meetingDate, recapOf, sendDay, STATUS_LABELS, workday, type Blocked, type CallResult, type Campaign, type CampaignDraft, type Contact, type EventKind, type ImportLine, type Prospect, type ProspectEvent, type ProspectionState, type ProspectStatus, type Recipient } from "./rules";
 
 export * from "./rules";
 
@@ -136,6 +136,15 @@ export const shareMail = (link: string) => ({ subject: "Votre lien à partager a
 /** Récap et lien d'inscription à une personne qui vient de dire oui. */
 export const sendRecap = (id: string) => { const { subject, body } = recapOf(state); return sendEmail(id, { subject, body }); };
 
+/** Relance choisie par l'équipe. La personne quitte la liste du jour dès l'appui : un deuxième appui n'écrit pas deux fois. */
+export async function sendNudge(id: string, draft: { subject: string; body: string } = nudgeOf(state)) {
+  const before = state.prospects.find((p) => p.id === id)?.relance ?? null;
+  editProspect(id, { relance: workday(addDays(state.day, NUDGE_DAYS)) });
+  const result = await sendEmail(id, { subject: draft.subject, body: draft.body }).catch(() => ({ success: false as const, error: "La connexion a coupé. Regardez l'historique de la fiche avant de recommencer." }));
+  if (!result.success) editProspect(id, { relance: before });
+  return result;
+}
+
 export const newId = (prefix: string) => `${prefix}${crypto.randomUUID()}`;
 const event = (kind: EventKind, title: string, text?: string): ProspectEvent => ({ id: newId("e"), at: status === "pret" ? state.day : parisDay(), kind, title, time: new Date().toISOString(), ...(text ? { text } : {}) });
 
@@ -170,7 +179,7 @@ export function setStatus(ids: string[], status: ProspectStatus, note?: string) 
     campaigns: reason ? halt(state.campaigns, moved, reason) : state.campaigns,
     prospects: state.prospects.map((p) => (!moved.includes(p.id) ? p : {
       ...p, status, waiting: false,
-      relance: status === "interesse" ? workday(addDays(state.day, 2)) : status === "pas_interesse" ? workday(addDays(state.day, RETRY_DAYS)) : status === "stop" || p.status === "pas_interesse" || p.status === "a_rappeler" ? null : p.relance,
+      relance: status === "interesse" ? workday(addDays(state.day, NUDGE_DAYS)) : status === "pas_interesse" ? workday(addDays(state.day, RETRY_DAYS)) : status === "stop" || p.status === "pas_interesse" || p.status === "a_rappeler" ? null : p.relance,
       heure: null,
       history: [event(status === "stop" ? "stop" : "statut", status === "stop" ? "Marqué « Ne plus contacter »" : `Statut : ${STATUS_LABELS[status]}`, note), ...p.history],
     })),
@@ -204,7 +213,7 @@ export function logWhatsapp(id: string, text: string) {
   commit({
     ...state,
     campaigns: halt(state.campaigns, [id], "Vous avez pris le relais"),
-    prospects: state.prospects.map((x) => (x.id !== id ? x : { ...x, waiting: false, status: x.status === "a_contacter" ? "contacte" : x.status, relance: x.status === "a_rappeler" ? x.relance : workday(addDays(state.day, 4)), history: [event("whatsapp", "WhatsApp envoyé", text), ...x.history] })),
+    prospects: state.prospects.map((x) => (x.id !== id ? x : { ...x, waiting: false, status: x.status === "a_contacter" ? "contacte" : x.status, relance: x.status === "a_rappeler" ? x.relance : workday(addDays(state.day, x.status === "interesse" ? NUDGE_DAYS : 4)), history: [event("whatsapp", "WhatsApp envoyé", text), ...x.history] })),
   });
 }
 
@@ -223,11 +232,11 @@ export function logCall(id: string, result: CallResult, note: string, when: { da
   let campaigns = at && then ? state.campaigns.map((c) => (c.id !== at.c.id ? c : { ...c, recipients: c.recipients.map((r) => (r.id === id ? { ...r, ...then } : r)) })) : state.campaigns;
   if (reached) campaigns = halt(campaigns, [id], result === "refus" ? "Refus" : result === "stop" ? "Ne plus contacter" : "Vous l'avez eu au téléphone");
   const patch: Partial<Prospect> = { history, heure: null, ...(reached ? { waiting: false } : {}), ...(who.trim() && !p.prenom && !p.nom ? splitName(who) : {}) };
-  if (result === "absent") Object.assign(patch, { relance: then ? null : soon, status: p.status === "a_contacter" ? "contacte" : p.status });
+  if (result === "absent") Object.assign(patch, { relance: then ? null : p.status === "interesse" ? workday(addDays(state.day, NUDGE_DAYS)) : soon, status: p.status === "a_contacter" ? "contacte" : p.status });
   // Rendez-vous manqué : il reste « À rappeler », le jour ouvré suivant.
   if (result === "absent" && p.status === "a_rappeler") Object.assign(patch, { relance: workday(addDays(state.day, 1)) });
   if (result === "rappeler") Object.assign(patch, { relance: when.day || soon, heure: when.heure || null, status: "a_rappeler" });
-  if (result === "interesse") Object.assign(patch, { relance: soon, status: "interesse" });
+  if (result === "interesse") Object.assign(patch, { relance: workday(addDays(state.day, NUDGE_DAYS)), status: "interesse" });
   if (result === "refus") Object.assign(patch, { relance: workday(addDays(state.day, RETRY_DAYS)), status: "pas_interesse" });
   if (result === "stop") Object.assign(patch, { relance: null, status: "stop" });
   if (result === "numero") Object.assign(patch, { telephone: "" });

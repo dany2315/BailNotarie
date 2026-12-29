@@ -26,12 +26,12 @@ const dayTitle = (day: string, today: string) => {
   return (day.slice(0, 4) === today.slice(0, 4) ? weekDate(day) : longDate(day)).replace(/^./, (c) => c.toUpperCase());
 };
 
-/** Tout ce qui s'est passé avec cette personne, jour par jour, du plus récent au plus ancien. */
-export function History({ p }: { p: Prospect }) {
+/** Tout ce qui s'est passé avec cette personne, jour par jour, du plus récent au plus ancien. `from` : seulement depuis cet événement. */
+export function History({ p, from }: { p: Prospect; from?: string }) {
   const { day: today } = useProspection();
   const [all, setAll] = React.useState(false);
   // Certaines messageries ouvrent les e-mails toutes seules : une ouverture ne dit rien, elle ne s'affiche pas.
-  const history = React.useMemo(() => p.history.filter((e) => e.kind !== "ouvert"), [p.history]);
+  const history = React.useMemo(() => { const end = from ? p.history.findIndex((e) => e.id === from) : -1; return (end < 0 ? p.history : p.history.slice(0, end + 1)).filter((e) => e.kind !== "ouvert"); }, [p.history, from]);
   const shown = all ? history : history.slice(0, FIRST);
   const days: Array<{ day: string; events: ProspectEvent[] }> = [];
   for (const e of shown) {

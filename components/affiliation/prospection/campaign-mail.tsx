@@ -2,14 +2,15 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ChevronLeft, CircleStop, Clock, Mail, MessageSquareReply, Phone } from "lucide-react";
+import { Check, Mail, Phone } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { canEditMessage, departures, displayName, editCampaignMessage, eventDate, expectedDate, fill, isCall, longDate, memo, SAMPLE, situation, stepName, useProspection, type Campaign, type Prospect, type ProspectionState, type Recipient, type Step, underName } from "@/lib/prospection/store";
+import { canEditMessage, departures, displayName, editCampaignMessage, eventDate, expectedDate, fill, isCall, loadTexts, longDate, memo, SAMPLE, situation, stepName, useProspection, type Campaign, type Prospect, type ProspectionState, type Recipient, type Step, underName } from "@/lib/prospection/store";
 import { cn } from "@/lib/utils";
 import { draftError, MessageEditor, PreviewCard, useEmailHtml, type Draft } from "./message-editor";
+import { History } from "./history";
 import { Sheet, SheetFooter } from "./sheet";
 import { ficheHref, plural, StatusPill, Tabs } from "./ui";
 
@@ -95,37 +96,42 @@ export function personMessageState(c: Campaign, r: Recipient, i: number, s: Pros
   return `Prévu le ${longDate(expectedDate(c.id, r.id, s) ?? r.next ?? s.day)}`;
 }
 
+/** Une personne est-elle encore dans la campagne ? Sinon, pourquoi elle en est sortie. */
+export const outOf = (r: Recipient) => (r.state === "en_cours" ? null : r.state === "fini" ? "Parcours terminé, sans réponse" : r.reason ?? "Arrêté");
+
 export type Opened = { index?: number; person?: string };
-/** Une personne dans sa campagne : quoi faire, ce qui s'est vraiment passé, et ce qui vient. Rien sur les étapes qui n'auront pas lieu. */
-function PersonPath({ c, r, p, onMail }: { c: Campaign; r: Recipient; p: Prospect; onMail: (i: number) => void }) {
+/** Une personne dans sa campagne : quoi faire, si la campagne continue pour elle, et tout ce qui s'est passé depuis le lancement. */
+function PersonPath({ c, r, p }: { c: Campaign; r: Recipient; p: Prospect }) {
   const s = useProspection();
   const now = situation(p, s);
-  const reply = r.replied ? p.history.find((e) => e.kind === "reponse") : undefined;
-  const left = r.state === "en_cours" ? c.messages.slice(r.sent.length).map((_, k) => stepName(c.messages, r.sent.length + k)) : [];
-  const row = (key: React.Key, icon: React.ReactNode, tone: string, title: string, when: string, more?: React.ReactNode) => (
-    <li key={key} className="flex gap-3 py-3.5"><span aria-hidden className={cn("flex size-9 shrink-0 items-center justify-center rounded-full", tone)}>{icon}</span><div className="min-w-0 flex-1 text-sm"><p className="break-words text-[15px] font-semibold leading-snug">{title}</p><p className="text-muted-foreground">{when}</p>{more}</div></li>
-  );
+  const out = outOf(r);
+  const next = r.sent.length;
+  const more = p.history.some((e) => e.more);
+  React.useEffect(() => { if (more) loadTexts([p.id]).catch(() => toast.error("Les messages complets ne se chargent pas")); }, [p.id, more]);
+  // Le premier message de cette campagne ; ce qui précède est dans la fiche.
+  const first = c.messages.map((_, i) => `${c.id}:${i}:${r.id}`).find((id) => p.history.some((e) => e.id === id));
+  const started = r.sent.some(Boolean);
   return (
     <div className="space-y-5">
-      <div className="rounded-2xl border bg-card p-4"><div className="flex items-center justify-between gap-2"><p className="text-[13px] font-semibold text-muted-foreground">Maintenant</p><StatusPill status={p.status} /></div><p className="mt-1 break-words text-lg font-semibold leading-snug">{now.title}</p>{now.why && <p className="mt-0.5 line-clamp-4 break-words text-[15px]">{now.why}</p>}</div>
-      <section><h3 className="font-semibold">Dans cette campagne</h3>
-        <ol className="divide-y">
-          {r.sent.map((day, i) => {
-            const call = isCall(c.messages[i]);
-            if (!day) return null;
-            const e = call ? p.history.find((x) => x.kind === "appel" && x.at === day) : undefined;
-            const result = e?.title.split(" : ")[1];
-            return row(i, call ? <Phone className="size-4" /> : <Mail className="size-4" />, call ? "bg-green-100 text-green-900" : "bg-blue-100 text-blue-900", `${stepName(c.messages, i)}${result ? ` : ${result}` : ""}`, personMessageState(c, r, i, s),
-              call ? e?.text && <p className="mt-1.5 whitespace-pre-line break-words rounded-lg bg-amber-50 p-2.5 text-amber-950">{e.text}</p> : <button type="button" className="-mb-2 min-h-11 font-semibold text-primary hover:underline" onClick={() => onMail(i)}>Voir l&apos;e-mail</button>);
-          })}
-          {r.state === "en_cours" && row("suite", <Clock className="size-4" />, "bg-slate-100 text-slate-600", stepName(c.messages, r.sent.length), personMessageState(c, r, r.sent.length, s), left.length > 1 && <p className="mt-1 text-muted-foreground">Puis, sans réponse : {left.slice(1).join(", ").toLowerCase()}.</p>)}
-          {r.state === "arrete" && row("fin", reply ? <MessageSquareReply className="size-4" /> : <CircleStop className="size-4" />, reply ? "bg-green-100 text-green-900" : "bg-slate-100 text-slate-600", r.reason ?? "Arrêté", reply ? `Le ${eventDate(reply)}` : "", <>{reply?.text && <p className="mt-1.5 line-clamp-6 whitespace-pre-line break-words rounded-lg bg-green-50 p-2.5 text-green-950">{reply.text}</p>}<p className="mt-1.5 text-muted-foreground">La campagne est finie pour cette personne : plus rien ne part tout seul.</p></>)}
-          {r.state === "fini" && row("fin", <CircleStop className="size-4" />, "bg-slate-100 text-slate-600", "Parcours terminé", "Toutes les étapes sont passées, sans réponse.")}
-        </ol>
-      </section>
+      <div className="divide-y rounded-2xl border bg-card">
+        <div className="p-4"><div className="flex items-center justify-between gap-2"><p className="text-[13px] font-semibold text-muted-foreground">Maintenant</p><StatusPill status={p.status} /></div><p className="mt-1 break-words text-lg font-semibold leading-snug">{now.title}</p>{now.why && <p className="mt-0.5 line-clamp-4 break-words text-[15px]">{now.why}</p>}</div>
+        <div className="p-4"><div className="flex items-center justify-between gap-2"><p className="text-[13px] font-semibold text-muted-foreground">Dans cette campagne</p><InOut r={r} /></div>
+          <p className="mt-1 text-[15px]">{out ? <><span className="font-semibold">{out}.</span> Plus rien n&apos;est prévu, plus rien ne part tout seul.</> : `${plural(next, "étape faite", "étapes faites")}, ${plural(c.messages.length - next, "prévue")}.`}</p>
+        </div>
+      </div>
+      {!out && <section className="space-y-3"><div><h3 className="font-semibold">Prévu</h3><p className="text-sm text-muted-foreground">Tout s&apos;arrête dès qu&apos;il répond.</p></div>
+        <ol className="divide-y divide-dashed rounded-2xl border border-dashed border-slate-300 px-4 dark:border-border">{c.messages.slice(next).map((m, k) => (
+          <li key={k} className="flex items-center gap-3 py-3 text-muted-foreground"><span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full border border-dashed border-slate-400">{isCall(m) ? <Phone className="size-4" /> : <Mail className="size-4" />}</span><p className="min-w-0 flex-1 text-sm"><span className={cn("block text-[15px] font-semibold", k === 0 && "text-foreground")}>{stepName(c.messages, next + k)}</span>{k === 0 ? personMessageState(c, r, next, s) : `${m.delay ? plural(m.delay, "jour") : "30 min"} après ${isCall(c.messages[next + k - 1]) ? "l'appel" : "l'e-mail"}`}</p></li>
+        ))}</ol></section>}
+      {started && <section className="space-y-3"><h3 className="flex items-center gap-2 font-semibold"><span aria-hidden className="flex size-5 items-center justify-center rounded-full bg-green-700 text-white"><Check className="size-3" strokeWidth={3} /></span>Déjà fait</h3><History p={p} from={first} /></section>}
       <SheetFooter><Button asChild className="h-12 text-base"><Link href={ficheHref(r.id)}>Ouvrir sa fiche</Link></Button></SheetFooter>
     </div>
   );
+}
+/** Encore dans la campagne, ou sortie : la même pastille partout. */
+export function InOut({ r }: { r: Recipient }) {
+  const out = outOf(r);
+  return <span className={cn("shrink-0 rounded-md px-2 py-0.5 text-[13px] font-semibold", out ? "bg-slate-200 text-slate-700 dark:bg-muted dark:text-muted-foreground" : "bg-green-100 text-green-900")}>{out ? (r.state === "fini" ? "Terminé" : "Sorti") : "En cours"}</span>;
 }
 
 /** Un e-mail en grand pour tous les destinataires, ou une personne et son parcours. */
@@ -159,12 +165,11 @@ export function CampaignMailSheet({ c, opened, onChange }: { c: Campaign; opened
           <MessageEditor kind={call ? "appel" : "email"} draft={draft} onChange={(d) => setDraft({ ...d, delay: draft.delay })} people={people} />
           <SheetFooter className="max-md:flex-col-reverse"><Button variant="outline" className="h-11 md:h-10" onClick={() => setDraft(null)}>Annuler</Button><Button className="h-11 md:h-10" disabled={!!draftError(draft, call ? "appel" : "email")} onClick={save}>Enregistrer</Button></SheetFooter>
         </div>
-      ) : r && at === undefined ? <PersonPath c={c} r={r} p={people[0]} onMail={(i) => onChange({ index: i, person })} /> : (
+      ) : r ? <PersonPath c={c} r={r} p={people[0]} /> : (
         <div className="space-y-4">
-          {r && <button type="button" className="-ml-1 inline-flex min-h-11 items-center gap-1 font-semibold text-primary" onClick={() => onChange({ person })}><ChevronLeft className="size-4" />Son parcours</button>}
-          {!r && c.messages.length > 1 && <Tabs label="Étapes" value={String(index)} onChange={(v) => onChange({ index: Number(v) })} items={c.messages.map((_, i) => [String(i), stepName(c.messages, i)] as const)} />}
-          <p className="text-sm font-medium">{r ? `${name}, ${personMessageState(c, r, index, s).toLowerCase()}` : messageState(c, index, s)}</p>
-          <PreviewCard key={person ?? index} kind={call ? "appel" : "email"} draft={message} people={people} />
+          {c.messages.length > 1 && <Tabs label="Étapes" value={String(index)} onChange={(v) => onChange({ index: Number(v) })} items={c.messages.map((_, i) => [String(i), stepName(c.messages, i)] as const)} />}
+          <p className="text-sm font-medium">{messageState(c, index, s)}</p>
+          <PreviewCard key={index} kind={call ? "appel" : "email"} draft={message} people={people} />
           {editable && <SheetFooter><Button variant="outline" className="h-11 md:h-10" onClick={() => setDraft({ ...message })}>{call ? "Modifier le script" : index ? "Modifier l'e-mail ou le délai" : "Modifier cet e-mail"}</Button></SheetFooter>}
         </div>
       )}

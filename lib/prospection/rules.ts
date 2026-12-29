@@ -479,9 +479,25 @@ Pour commencer, créez votre compte ici. Il vous faut votre SIRET, et cela prend
 
 L'inscription est gratuite et sans engagement. Une question ? Répondez à cet e-mail.`,
   },
+  {
+    id: "relance_oui", kind: "email", name: "Relance, une semaine après un oui", subject: "Votre compte BailNotarie Pro vous attend",
+    body: `Bonjour {{prenom}},
+
+Nous avons échangé sur le bail notarié pour vos propriétaires, et votre compte n'est pas encore créé.
+
+Vous l'ouvrez ici, en deux minutes, avec votre SIRET :
+
+{{lien_inscription}}
+
+Ensuite, vous envoyez votre lien à un propriétaire, et nous préparons son bail avec lui. Vous touchez 15 € par bail d'habitation signé, et 25 € par bail commercial.
+
+Quelque chose vous bloque ? Répondez à cet e-mail, je vous aide.`,
+  },
 ];
 /** L'e-mail envoyé à une personne intéressée, tel que l'équipe l'a modifié dans Modèles. */
 export const recapOf = (s: Pick<ProspectionState, "templates">) => s.templates.find((t) => t.id === "recap") ?? DEFAULT_TEMPLATES.find((t) => t.id === "recap")!;
+/** L'e-mail proposé quand une personne intéressée ne s'est toujours pas inscrite. */
+export const nudgeOf = (s: Pick<ProspectionState, "templates">) => s.templates.find((t) => t.id === "relance_oui") ?? DEFAULT_TEMPLATES.find((t) => t.id === "relance_oui")!;
 /** Le parcours proposé à chaque nouvelle campagne : jours 1, 2, 2, 5 et 7. */
 export const DEFAULT_PATH: Array<[templateId: string, delay: number]> = [["parcours1", 0], ["appel1", 1], ["parcours2", 0], ["appel2", 3], ["parcours3", 2]];
 
@@ -689,7 +705,7 @@ export function meetingDate(day: string, heure: string | null, today: string) {
 
 /* ---------- À faire aujourd'hui ---------- */
 
-export type Task = { p: Prospect; kind: "message" | "rdv" | "appel"; why: string; /** Sans la note, déjà affichée à part sur la fiche. */ short?: string; verb: "repondre" | "appeler" | "ecrire" | "ouvrir" };
+export type Task = { p: Prospect; kind: "message" | "rdv" | "appel"; why: string; /** Sans la note, déjà affichée à part sur la fiche. */ short?: string; verb: "repondre" | "appeler" | "ecrire" | "relancer" | "ouvrir" };
 /** Il a appelé notre numéro, et personne n'a encore noté la suite. */
 const calledUs = (p: Prospect) => (p.history[0]?.kind === "ligne" && !p.history[0].title.startsWith("Appel passé") ? p.history[0] : null);
 /** L'étape « Appel » où en est une personne, même si sa date n'est pas encore arrivée. */
@@ -708,6 +724,8 @@ export const lastNote = (p: Prospect) => p.history.find((e) => !!e.text && (e.ki
 export const FIRST_OWNER_DAYS = 30;
 /** Un « pas intéressé » peut être rappelé après ce délai. */
 export const RETRY_DAYS = 182;
+/** Intéressé mais pas inscrit : une relance par e-mail est proposée après ce délai. */
+export const NUDGE_DAYS = 7;
 const partners = memo((pros: ProspectionState["pros"]) => new Map(pros.map((x) => [x.id, x])));
 export const partnerOf = (p: Prospect, s: Pick<ProspectionState, "pros">) => (p.proId ? partners(s.pros).get(p.proId) : undefined);
 const upper = (text: string) => text.replace(/^./, (c) => c.toUpperCase());
@@ -779,6 +797,8 @@ export const todayTasks = memo((s: ProspectionState) => {
     if (p.status === "pas_interesse") return { p, kind, verb, why: "Pas intéressé il y a 6 mois. À réessayer" };
     if (p.status === "interesse") {
       const since = p.history.find((e) => /intéressé/i.test(e.title) && (e.kind === "appel" || e.kind === "statut"));
+      const mail = p.history.find((e) => e.kind === "email" || e.kind === "whatsapp");
+      if (p.email) return { p, kind: "message", verb: "relancer", why: `Intéressé, pas encore inscrit${mail && (!since || mail.at >= since.at) ? `. Dernier message ${eventAgo(mail, s.day)}` : since ? `. Il a dit oui ${eventAgo(since, s.day)}` : ""}` };
       return { p, kind, verb, why: `Intéressé${since ? ` ${daysBetween(since.at, s.day) ? `depuis ${plural(daysBetween(since.at, s.day), "jour")}` : "aujourd'hui"}` : ""}, pas encore inscrit` };
     }
     const last = lastContact(p);
@@ -804,7 +824,7 @@ export const todayTasks = memo((s: ProspectionState) => {
 
 /* ---------- La situation d'une personne ---------- */
 
-export type Do = "repondre" | "appeler" | "ecrire" | "note" | "deplacer" | "rappel" | "relien" | "lien" | "campagne" | "numero" | "reprendre";
+export type Do = "repondre" | "appeler" | "ecrire" | "relancer" | "note" | "deplacer" | "rappel" | "relien" | "lien" | "campagne" | "numero" | "reprendre";
 /** Ce qu'il faut faire maintenant, pourquoi, et les seules actions utiles : trois au plus. `lead` : la première est à faire. */
 export type Situation = { title: string; why: string; actions: Do[]; lead: boolean };
 
@@ -829,6 +849,8 @@ export function situation(p: Prospect, s: ProspectionState): Situation {
   }
   if (p.status === "pas_interesse") return task ? make("Réessayer", why, ["appeler", "ecrire", "note"]) : make("Rien à faire", p.relance ? `À réessayer le ${longDate(p.relance)}` : "Plus rien ne part pour cette personne", ["reprendre", "note"], false);
   if (p.status === "a_rappeler" && p.relance) return task ? make("L'appeler", why, ["appeler", "deplacer", "note"]) : make(`Le rappeler ${meetingDate(p.relance, p.heure, s.day)}`, p.heure ? "Une alerte vous prévient 10 minutes avant" : "", ["appeler", "deplacer", "note"], false);
+  if (p.status === "interesse" && task?.verb === "relancer") return make("Le relancer", why, ["relancer", "appeler", "note"]);
+  if (p.status === "interesse" && p.email && !task && p.relance) return make("Attendre son inscription", `S'il n'est pas encore inscrit, vous pourrez le relancer par e-mail le ${longDate(p.relance)}`, ["appeler", "relien", "note"], false);
   if (p.status === "interesse") return make("L'aider à s'inscrire", task ? why : p.relance ? `S'il n'est pas encore inscrit, vous le rappelez le ${longDate(p.relance)}` : "", ["appeler", "relien", "note"]);
   if (task) return task.verb === "ecrire" ? make("Lui écrire", why, ["ecrire", "rappel", "note"]) : make("L'appeler", why, ["appeler", "ecrire", "note"]);
   const auto = autoNext(p.id, s);

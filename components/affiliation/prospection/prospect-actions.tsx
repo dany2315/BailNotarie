@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { CalendarClock, FolderPlus, Link2, Mail, MessageSquareReply, Phone, PhoneOff, RotateCcw, StickyNote, type LucideIcon } from "lucide-react";
+import { CalendarClock, FolderPlus, Link2, Mail, MessageSquareReply, Phone, PhoneOff, RotateCcw, Send, StickyNote, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -10,13 +10,13 @@ import { addNote, displayName, partnerOf, useProspection, type Do, type Prospect
 import { proUrl } from "@/lib/affiliation/format";
 import { CallSheet, type Queue } from "./call-sheet";
 import { MeetingSheet } from "./meeting";
-import { LinkSheet, RecapSheet, ShareSheet } from "./recap";
+import { LinkSheet, NudgeSheet, RecapSheet, ShareSheet } from "./recap";
 import { Sheet, SheetFooter, useKept } from "./sheet";
 import { TalkPanel } from "./talk";
 
 /** Le même mot et le même dessin partout pour une même action. */
 export const ACTIONS: Record<Do, [string, LucideIcon]> = {
-  repondre: ["Répondre", MessageSquareReply], appeler: ["Appeler", Phone], ecrire: ["Écrire", Mail], note: ["Note", StickyNote], deplacer: ["Déplacer", CalendarClock], rappel: ["Prochain rappel", CalendarClock],
+  repondre: ["Répondre", MessageSquareReply], appeler: ["Appeler", Phone], ecrire: ["Écrire", Mail], relancer: ["Relancer", Send], note: ["Note", StickyNote], deplacer: ["Déplacer", CalendarClock], rappel: ["Prochain rappel", CalendarClock],
   relien: ["Renvoyer le lien", Link2], lien: ["Envoyer son lien", Link2], campagne: ["Campagne", FolderPlus], numero: ["Ajouter un numéro", PhoneOff], reprendre: ["Reprendre contact", RotateCcw],
 };
 /** `noter` : l'appel a déjà lieu, il reste à l'écrire. `interesse` : il vient de dire oui. */
@@ -30,6 +30,7 @@ export function ProspectActions({ p, action, onClose, queue }: { p: Prospect; ac
     <TalkPanel p={p} open={action === "repondre" || action === "ecrire"} onClose={onClose} queue={queue} />
     <MeetingSheet p={p} open={action === "rappel" || action === "deplacer"} onClose={onClose} />
     <RecapSheet p={p} open={action === "interesse"} onClose={onClose} />
+    <NudgeSheet p={p} open={action === "relancer"} onClose={onClose} queue={queue} />
     <LinkSheet p={p} open={action === "relien"} onClose={onClose} />
     <ShareSheet p={p} link={pro?.code ? proUrl(pro.code) : ""} open={action === "lien"} onClose={onClose} />
     <Sheet open={action === "note"} onOpenChange={(v) => { if (!v) onClose(); }} title="Note" description={displayName(p)}><NoteForm p={p} close={onClose} /></Sheet>

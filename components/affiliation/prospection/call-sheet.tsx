@@ -127,7 +127,7 @@ function CallBody({ p, dial, close, queue }: { p: Prospect; dial: boolean; close
   const extra = React.useRef<HTMLDivElement>(null);
   const label = (k: CallResult, l: string) => (partner && k === "refus" ? "Personne pour l'instant" : l);
   const hint = !result ? "" : result === "absent"
-    ? (partner ? "Il revient dans la liste dans 2 jours." : after ? (!isCall(after) && after.delay === 0 ? afterCallMail() : "La campagne continue toute seule.") : at ? "C'était la dernière étape : on s'arrête là." : p.status === "a_rappeler" ? "Il reste à rappeler le prochain jour ouvré." : "Il revient dans la liste dans 2 jours.")
+    ? (partner ? "Il revient dans la liste dans 2 jours." : after ? (!isCall(after) && after.delay === 0 ? afterCallMail() : "La campagne continue toute seule.") : at ? "C'était la dernière étape : on s'arrête là." : p.status === "a_rappeler" ? "Il reste à rappeler le prochain jour ouvré." : p.status === "interesse" ? "Il revient dans la liste dans une semaine." : "Il revient dans la liste dans 2 jours.")
     : partner && result === "refus" ? "Il revient dans la liste dans un mois." : result === "interesse" || result === "rappeler" ? "" : `${CALL_RESULTS.find(([k]) => k === result)![2]}.`;
   const main = (partner ? ["absent", "envoi", "rappeler", "refus"] : ["absent", "interesse", "rappeler", "refus"]) as CallResult[];
   const choose = (k: CallResult) => { setResult(k); requestAnimationFrame(() => extra.current?.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })); };

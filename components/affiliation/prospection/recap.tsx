@@ -6,7 +6,9 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { canSend, cleanEmail, displayName, editProspect, fill, recapOf, sendEmail, sendRecap, setStatus, shareMail, useProspection, type Prospect } from "@/lib/prospection/store";
+import { canSend, cleanEmail, displayName, editProspect, fill, nudgeOf, recapOf, sendEmail, sendNudge, sendRecap, setStatus, shareMail, useProspection, type Prospect } from "@/lib/prospection/store";
+import type { Queue } from "./call-sheet";
+import { draftError, MessageEditor, PreviewCard } from "./message-editor";
 import { Sheet, SheetFooter } from "./sheet";
 import { SendingOff } from "./ui";
 
@@ -65,6 +67,33 @@ function LinkForm({ p, close }: { p: Prospect; close: () => void }) {
       <RecapFields p={p} email={email} onEmail={setEmail} />
       <SheetFooter><Button type="submit" className="h-12 text-base" disabled={!address || !canSend(s)}>Envoyer</Button></SheetFooter>
     </form>
+  );
+}
+
+/** Une semaine après son oui, toujours pas inscrit : l'e-mail est prêt, on le lit, on l'envoie. */
+export function NudgeSheet({ p, open, onClose, queue }: { p: Prospect; open: boolean; onClose: () => void; queue?: Queue }) {
+  return <Sheet open={open} onOpenChange={(v) => { if (!v) onClose(); }} title={`Relancer ${displayName(p)}`} description={`Pas encore inscrit. L'e-mail part à ${p.email}`}><NudgeForm key={p.id} p={p} close={onClose} queue={queue} /></Sheet>;
+}
+function NudgeForm({ p, close, queue }: { p: Prospect; close: () => void; queue?: Queue }) {
+  const s = useProspection();
+  const [draft, setDraft] = React.useState(() => { const { subject, body } = nudgeOf(s); return { subject, body }; });
+  const [editing, setEditing] = React.useState(false);
+  const send = async () => {
+    const name = displayName(p);
+    if (queue?.left) queue.next(); else { queue?.next(); close(); }
+    const result = await sendNudge(p.id, draft);
+    if (result.success) toast.success(`Relance envoyée à ${name}`, { description: "Sans inscription, il revient dans une semaine." });
+    else toast.error(`La relance de ${name} n'est pas partie`, { description: result.error, duration: 15_000 });
+  };
+  if (!canSend(s)) return <SendingOff />;
+  return (
+    <div className="space-y-4">
+      {editing ? <MessageEditor draft={draft} onChange={(d) => setDraft({ subject: d.subject, body: d.body })} people={[p]} /> : <PreviewCard draft={draft} people={[p]} />}
+      <SheetFooter className="md:flex-row-reverse md:justify-start">
+        <Button className="h-12 text-base" disabled={!!draftError(draft, "email")} onClick={() => void send()}>Envoyer la relance{queue?.left ? ", puis le suivant" : ""}</Button>
+        <div className="flex gap-2 [&>button]:h-11 [&>button]:flex-1 md:[&>button]:h-12"><Button variant="ghost" onClick={() => setEditing(!editing)}>{editing ? "Voir l'e-mail" : "Modifier"}</Button>{!!queue?.left && <Button variant="ghost" onClick={queue.next}>Passer, encore {queue.left} après</Button>}</div>
+      </SheetFooter>
+    </div>
   );
 }
 

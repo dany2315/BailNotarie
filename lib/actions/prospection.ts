@@ -7,7 +7,7 @@ import { requireStaff } from "@/lib/auth-helpers";
 import { parisDay } from "@/lib/affiliation/format";
 import { resend } from "@/lib/resend";
 import type { Patch } from "@/lib/prospection/patch";
-import { addDays, AFTER_CALL_MINUTES, cleanEmail, fill, isBlocked, JOBS, SAMPLE, STATUSES, unknownVariables, workday } from "@/lib/prospection/rules";
+import { NUDGE_DAYS, addDays, AFTER_CALL_MINUTES, cleanEmail, fill, isBlocked, JOBS, SAMPLE, STATUSES, unknownVariables, workday } from "@/lib/prospection/rules";
 import { cleanQuoted } from "@/lib/prospection/reply-text";
 import type { StoredMeta } from "@/lib/prospection/inbound";
 import { inboundClient, receptionState, replyDomain, type ReceptionState } from "@/lib/prospection/reception";
@@ -112,7 +112,7 @@ export async function sendProspectEmail(input: { id: string; subject: string; bo
   const today = parisDay();
   await prisma.$transaction(async (db) => {
     await db.prospectEvent.create({ data: { id: `e-${sent.id}`, prospectId: p.id, day: today, kind: "email", title: `E-mail envoyé : ${mail.subject}`, text: mail.body, messageId: sent.id, authorName: user.name } });
-    await db.prospect.update({ where: { id: p.id }, data: { waiting: false, ...(p.status === "a_rappeler" || p.heure ? {} : { relance: workday(addDays(today, 4)) }), ...(p.status === "a_contacter" ? { status: "contacte" } : {}) } });
+    await db.prospect.update({ where: { id: p.id }, data: { waiting: false, ...(p.status === "a_rappeler" || p.heure ? {} : { relance: workday(addDays(today, p.status === "interesse" ? NUDGE_DAYS : 4)) }), ...(p.status === "a_contacter" ? { status: "contacte" } : {}) } });
     await stopFollowUps(p.id, "Vous avez pris le relais", {}, db);
   });
   await resolveTeamNotificationsSafely({ targetType: "PROSPECT", targetId: p.id });

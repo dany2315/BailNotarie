@@ -6,7 +6,7 @@ import { ChevronDown, ChevronRight, Copy, Mail, Pause, Phone, Play } from "lucid
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { campaignStats, displayName, eventDate, isCall, removeCampaign, reuseCampaign, setCampaignStatus, stepName, useProspection, type Campaign, type Prospect, type Recipient } from "@/lib/prospection/store";
-import { CampaignMailSheet, messageState, personMessageState, type Opened } from "./campaign-mail";
+import { CampaignMailSheet, InOut, messageState, outOf, personMessageState, type Opened } from "./campaign-mail";
 import { CampaignPill, Progress } from "./campaigns";
 import { Confirm, Sheet } from "./sheet";
 import { BackLink, draftHref, HOME, plural } from "./ui";
@@ -65,7 +65,7 @@ function Path({ c, people, onOpen }: { c: Campaign; people: Map<string, Prospect
   const list = (rows: Recipient[], state: (r: Recipient) => string) => (<>
     <ul className="divide-y">{rows.slice(0, shown).map((r) => {
       const p = people.get(r.id);
-      const inside = <><span className="min-w-0 flex-1"><span className="block break-words font-medium">{p ? displayName(p) : r.company}</span><span className="block text-[13px] text-muted-foreground">{state(r)}</span></span>{p && <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />}</>;
+      const inside = <><span className="min-w-0 flex-1"><span className={cn("block break-words font-medium", outOf(r) && "text-muted-foreground")}>{p ? displayName(p) : r.company}</span><span className="block text-[13px] text-muted-foreground">{state(r)}</span></span><InOut r={r} />{p && <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />}</>;
       const cls = "flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-left text-sm";
       return <li key={r.id}>{!p ? <div className={cls}>{inside}</div> : <button type="button" onClick={() => onOpen({ person: r.id })} className={cn(cls, "hover:bg-muted/60")}>{inside}</button>}</li>;
     })}</ul>
@@ -77,7 +77,7 @@ function Path({ c, people, onOpen }: { c: Campaign; people: Map<string, Prospect
     <ol className="divide-y overflow-hidden rounded-2xl border bg-card">
       {c.messages.map((m, i) => {
         const call = isCall(m);
-        const rows = c.recipients.filter((r) => r.sent[i] || (r.state === "en_cours" && r.sent.length === i)).sort((a, b) => Number(!!a.sent[i]) - Number(!!b.sent[i]));
+        const rows = c.recipients.filter((r) => r.sent[i] || (r.state === "en_cours" && r.sent.length === i)).sort((a, b) => Number(!!outOf(a)) - Number(!!outOf(b)) || Number(!!a.sent[i]) - Number(!!b.sent[i]));
         const done = c.recipients.filter((r) => r.sent[i]).length;
         const reach = c.recipients.filter((r) => r.sent[i] || (r.state === "en_cours" && r.sent.length <= i)).length;
         const open = at === i;
@@ -94,12 +94,12 @@ function Path({ c, people, onOpen }: { c: Campaign; people: Map<string, Prospect
             </button>
             {open && <div className="border-t bg-muted/20 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5 text-sm"><span className="min-w-0 break-words text-muted-foreground">{i === 0 ? "Au lancement" : m.delay ? `${plural(m.delay, "jour")} après, sans réponse${call ? "" : ", à 9 h"}` : "30 min après l'appel, sans réponse"}</span><Button variant="outline" className="h-11 md:h-9" onClick={() => onOpen({ index: i })}>{call ? "Voir le script" : "Voir l'e-mail"}</Button></div>
-              {rows.length ? list(rows, (r) => personMessageState(c, r, i, s)) : <p className="p-4 text-sm text-muted-foreground">Personne à cette étape pour l&apos;instant.</p>}
+              {rows.length ? list(rows, (r) => { const out = outOf(r); return `${personMessageState(c, r, i, s)}${out ? `. Depuis : ${out.replace(/^./, (x) => x.toLowerCase())}` : ""}`; }) : <p className="p-4 text-sm text-muted-foreground">Personne à cette étape pour l&apos;instant.</p>}
             </div>}
           </li>
         );
       })}
-      {out.length > 0 && <li><button type="button" aria-expanded={at === -1} onClick={() => pick(-1)} className={head}><span className="min-w-0 flex-1"><span className="block font-semibold">{plural(out.length, "personne sortie", "personnes sorties")} du parcours</span><span className="block text-[13px] text-muted-foreground">Réponse, refus ou inscription : plus rien ne part</span></span>{arrow(at === -1)}</button>{at === -1 && <div className="border-t bg-muted/20">{list(out, (r) => r.reason ?? "Arrêté")}</div>}</li>}
+      {out.length > 0 && <li><button type="button" aria-expanded={at === -1} onClick={() => pick(-1)} className={head}><span className="min-w-0 flex-1"><span className="block font-semibold">{plural(out.length, "personne sortie", "personnes sorties")} du parcours</span><span className="block text-[13px] text-muted-foreground">Réponse, refus ou inscription : plus rien ne part</span></span>{arrow(at === -1)}</button>{at === -1 && <div className="border-t bg-muted/20">{list(out, (r) => outOf(r) ?? "")}</div>}</li>}
     </ol>
   );
 }
