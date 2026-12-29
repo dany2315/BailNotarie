@@ -119,6 +119,13 @@ export function StepLine({ steps, current }: { steps: string[]; current: number 
 }
 
 /** Tant que les réglages sont vides, rien ne part : on dit pourquoi, et où aller. */
+/** Page dont les boutons restent en bas de l'écran : elle occupe toute la hauteur et reprend la marge basse du cadre. */
+export const WITH_ACTIONS = "flex min-h-[calc(100dvh-5.5rem)] flex-col gap-6 -mb-[calc(env(safe-area-inset-bottom)+6rem)] md:-mb-6 md:min-h-[calc(100dvh-6.5rem)]";
+/** Les boutons d'une étape, toujours sous le pouce. Le bouton principal prend la place libre sur téléphone. */
+export function ActionBar({ children }: { children: React.ReactNode }) {
+  return <div role="group" aria-label="Actions" className="sticky bottom-0 z-30 -mx-4 mt-auto flex items-center gap-2 border-t bg-background px-4 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pt-3 shadow-[0_-6px_16px_-10px_rgba(15,23,42,0.18)] sm:-mx-6 sm:justify-end sm:px-6 md:pb-3 lg:-mx-8 lg:px-8 max-sm:[&>button:last-child]:flex-1 max-sm:[&>button]:px-3">{children}</div>;
+}
+
 export function SendingOff({ className }: { className?: string }) {
   return <p className={cn("rounded-lg bg-amber-50 p-3 text-sm text-amber-900", className)}>L&apos;envoi d&apos;e-mails n&apos;est pas encore ouvert. Choisissez l&apos;adresse d&apos;envoi et le nombre d&apos;e-mails par jour dans <Link href={`${HOME}/reglages`} className="font-semibold underline">Réglages</Link>.</p>;
 }

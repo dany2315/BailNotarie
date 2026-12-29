@@ -12,7 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { classify, contactName, decode, download, FIELDS, guessMapping, importLines, longDate, looksLikeHeader, MODEL_CSV, parseTable, useProspection, type Field, type ImportLine } from "@/lib/prospection/store";
 import { selectClass } from "./contact-form";
-import { BackLink, ficheHref, plural, StepLine, Tabs } from "./ui";
+import { ActionBar, BackLink, ficheHref, plural, StepLine, Tabs, WITH_ACTIONS } from "./ui";
 
 type Table = { name: string; rows: string[][]; header: boolean; mapping: Array<Field | ""> };
 const KINDS = [["nouveau", "Nouveaux"], ["doublon", "Doublons"], ["incomplet", "Incomplets"], ["bloque", "Ne plus contacter"]] as const;
@@ -61,7 +61,7 @@ export function ImportFlow({ onBack, onDone }: { onBack: () => void; onDone: () 
   };
 
   return (
-    <div className="space-y-6 pb-16">
+    <div className={table ? WITH_ACTIONS : "space-y-6"}>
       <div className="space-y-3"><BackLink onClick={() => (table ? setTable(null) : onBack())}>{table ? "Choisir un autre fichier" : "Contacts"}</BackLink><h1 className="text-2xl font-bold sm:text-3xl">Importer des contacts</h1><StepLine steps={["Fichier", "Vérification"]} current={table ? 1 : 0} /></div>
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm font-medium text-red-900">{error}</p>}
       {!table ? (<>
@@ -85,7 +85,7 @@ export function ImportFlow({ onBack, onDone }: { onBack: () => void; onDone: () 
         {!hasSource && <div className="space-y-1.5 rounded-xl border bg-card p-5"><Label htmlFor="i-source" className="text-base font-semibold">D&apos;où viennent ces contacts ?</Label><p className="text-sm text-muted-foreground">C&apos;est écrit en bas de chaque e-mail, comme la loi le demande.</p><Input id="i-source" value={source} onChange={(e) => setSource(e.target.value)} placeholder="Annuaire public des agences" list="i-sources" /><datalist id="i-sources"><option value="Site de la société" /><option value="Annuaire public" /><option value="Rencontre au salon" /></datalist></div>}
         {hasSource && noSource > 0 && <div className="space-y-1.5 rounded-xl border bg-card p-5"><Label htmlFor="i-source">{plural(noSource, "contact n'a", "contacts n'ont")} pas de source. Écrire à la place :</Label><Input id="i-source" value={source} onChange={(e) => setSource(e.target.value)} placeholder="Annuaire public des agences" /></div>}
         {lines.some((l) => l.existing) && <label className="flex min-h-11 md:min-h-10 cursor-pointer items-start gap-2.5 text-sm"><Checkbox className="mt-0.5" checked={complete} onCheckedChange={(v) => setComplete(v === true)} /><span><span className="font-medium">Compléter les fiches déjà dans la liste</span><span className="block text-muted-foreground">Seules les cases vides sont remplies. Rien n&apos;est remplacé.</span></span></label>}
-        <div className="flex flex-col gap-2 border-t pt-4 sm:flex-row sm:items-center sm:justify-end">{noSource > 0 && <p className="text-sm font-medium text-amber-800">Dites d&apos;abord d&apos;où viennent ces contacts.</p>}<Button className="h-11" disabled={noSource > 0 || (!fresh && !(complete && lines.some((l) => l.existing)))} onClick={run}>{fresh ? `Ajouter ${plural(fresh, "contact")}` : "Compléter les fiches"}</Button></div>
+        <ActionBar>{noSource > 0 && <p className="text-sm font-medium text-amber-800 max-sm:flex-1">Dites d&apos;abord d&apos;où viennent ces contacts.</p>}<Button className="h-11" disabled={noSource > 0 || (!fresh && !(complete && lines.some((l) => l.existing)))} onClick={run}>{fresh ? `Ajouter ${plural(fresh, "contact")}` : "Compléter les fiches"}</Button></ActionBar>
       </>)}
     </div>
   );

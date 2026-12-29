@@ -12,7 +12,7 @@ import { addDays, canSend, contactName, createCampaign, DEFAULT_PATH, deleteDraf
 import { selectClass } from "./contact-form";
 import { draftError, MessageEditor, PreviewCard, SaveTemplateButton, TestButton } from "./message-editor";
 import { DelayInput, MailCards } from "./campaign-mail";
-import { BackLink, draftHref, FilterChip, HOME, plural, SendingOff, StatusPill, StepLine, Tabs } from "./ui";
+import { ActionBar, BackLink, draftHref, FilterChip, HOME, plural, SendingOff, StatusPill, StepLine, Tabs, WITH_ACTIONS } from "./ui";
 import { Confirm, Sheet } from "./sheet";
 
 type Message = Step & { templateId: string };
@@ -77,7 +77,7 @@ export function SendFlow({ draftId, initial, onBack, onSent }: { draftId: string
     onSent(sent);
   };
   return (
-    <div className="space-y-6 pb-16">
+    <div className={WITH_ACTIONS}>
       <div className="space-y-3"><BackLink onClick={() => (step ? go(step - 1) : onBack())}>{step ? ["Destinataires", "Message"][step - 1] : "Campagnes"}</BackLink><h1 className="text-2xl font-bold sm:text-3xl">{saved?.name || "Nouvelle campagne"}</h1><StepLine steps={["Destinataires", "Message", "Vérification"]} current={step} /></div>
       {step === 0 && <Recipients picked={picked} onChange={setIds} excluded={new Map(out.map((x) => [x.p.id, x.reason]))} />}
       {step === 1 && <Messages list={list} onChange={setMessages} load={load} people={ok} bad={bad} />}
@@ -109,10 +109,10 @@ export function SendFlow({ draftId, initial, onBack, onSent }: { draftId: string
       )}
       {step === 2 && !canSend(s) && <SendingOff />}
       {step === 2 && canSend(s) && s.testSite && <p className="rounded-lg bg-muted p-3 text-sm">Site de test : les e-mails partent seulement vers l&apos;équipe. Les autres personnes sont marquées comme non envoyées.</p>}
-      <div className="flex flex-col-reverse gap-2 border-t pt-4 sm:flex-row sm:justify-end">
+      <ActionBar>
         {step > 0 && <TestButton draft={list[0]} p={ok[0]} />}
         <Button className="h-11" disabled={next.off} onClick={next.run}>{next.label}</Button>
-      </div>
+      </ActionBar>
       <Sheet open={confirming} onOpenChange={setConfirming} title={`Envoyer à ${plural(ok.length, "personne")} ?`} description={<>{days[0]?.day === s.day ? `${plural(days[0].count, "e-mail part", "e-mails partent")} tout de suite` : `Le premier départ est ${days[0] ? weekDate(days[0].day) : "à venir"}`}{days.length > 1 && `, le reste d'ici le ${longDate(days[days.length - 1].day)}`}. Un e-mail parti ne peut pas être repris. Vous pouvez arrêter la suite à tout moment.</>}><Confirm><Button variant="outline" onClick={() => setConfirming(false)}>Revenir</Button><Button onClick={send}>Oui, envoyer</Button></Confirm></Sheet>
     </div>
   );
