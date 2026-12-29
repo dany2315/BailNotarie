@@ -45,8 +45,8 @@ const ALWAYS = new Set(["reponse", "note"]);
 const TALK = new Set(["email", "whatsapp", "reponse", "absence"]);
 function mailOf(meta: Prisma.JsonValue): Pick<ProspectEvent, "mail"> {
   if (!meta || typeof meta !== "object") return {};
-  const { subject, from, files, quoted, unsure } = meta as MailMeta;
-  return { mail: { subject, from, files, quoted, unsure } };
+  const { subject, from, files, quoted, unsure, signature, social } = meta as MailMeta;
+  return { mail: { subject, from, files, quoted, unsure, signature, social } };
 }
 
 /** Tout l'état, sans les longs messages. Les cases vides ne sont pas envoyées : la liste reste légère. */

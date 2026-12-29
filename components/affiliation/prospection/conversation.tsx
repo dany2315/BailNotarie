@@ -9,6 +9,7 @@ import { canSend, contactName, daysBetween, editProspect, isBlocked, loadTexts, 
 import { cn } from "@/lib/utils";
 import { HOME, SendingOff } from "./ui";
 import { useKept } from "./sheet";
+import { RichText, Signature } from "./rich-text";
 
 /* La conversation avec une personne, dans l'ordre où elle a eu lieu : nos messages à droite, les siens à gauche. */
 
@@ -93,14 +94,15 @@ function Bubble({ e, p }: { e: ProspectEvent; p: Prospect }) {
   const [open, setOpen] = React.useState(false);
   const long = text.length > LONG || text.split("\n").length > 14;
   const [quoted, setQuoted] = React.useState<string | null>(null);
-  const showQuoted = async () => { if (quoted !== null) return setQuoted(null); try { setQuoted((await readQuoted(e.id)).replace(/^>+ ?/gm, "").trim()); } catch { toast.error("Le message cité ne se charge pas"); } };
+  const showQuoted = async () => { if (quoted !== null) return setQuoted(null); try { setQuoted(await readQuoted(e.id)); } catch { toast.error("Le message cité ne se charge pas"); } };
   const link = cn("inline-flex min-h-8 items-center text-[13px] font-semibold underline-offset-2 hover:underline", mine ? "text-primary-foreground" : "text-primary");
   return (
     <li className={cn("flex flex-col", mine ? "items-end" : "items-start motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200")}>
       <div className={cn("max-w-[88%] rounded-[20px] px-4 py-2.5 text-[15px] leading-relaxed sm:max-w-[75%]", mine ? "rounded-br-md bg-primary text-primary-foreground" : "rounded-bl-md bg-slate-100 text-slate-950 dark:bg-muted dark:text-foreground")}>
         <span className="sr-only">{mine ? "Vous : " : `${contactName(p) || p.societe} : `}</span>
-        {e.more ? <span className="opacity-80">Chargement…</span> : text && <p className={cn("whitespace-pre-line break-words [overflow-wrap:anywhere]", long && !open && "line-clamp-[9]")}>{text}</p>}
+        {e.more ? <span className="opacity-80">Chargement…</span> : text && <p className={cn("whitespace-pre-line break-words [overflow-wrap:anywhere]", long && !open && "line-clamp-[9]")}><RichText text={text} plain={e.mail?.unsure} /></p>}
         {long && !e.more && <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={link}>{open ? "Réduire" : "Voir tout le message"}</button>}
+        {!mine && e.mail && <Signature mail={e.mail} />}
         {!!e.mail?.files?.length && <ul className={cn("flex flex-col gap-1.5", text && "mt-2")}>{e.mail.files.map((f) => (
           <li key={f.id}><a href={`${HOME}/piece/${encodeURIComponent(e.id)}/${encodeURIComponent(f.id)}`} target="_blank" rel="noopener" className="flex min-h-11 items-center gap-2.5 rounded-xl bg-white px-3 py-2 text-slate-950 transition-transform active:scale-[0.98] dark:bg-background dark:text-foreground"><FileText className="size-5 shrink-0 text-primary" /><span className="min-w-0"><span className="block truncate text-sm font-medium">{f.name}</span>{!!f.size && <span className="block text-xs text-muted-foreground">{weight(f.size)}</span>}</span></a></li>
         ))}</ul>}

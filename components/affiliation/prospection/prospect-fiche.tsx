@@ -16,6 +16,7 @@ import { hasReply } from "./conversation";
 import { ProspectActions } from "./prospect-actions";
 import { Confirm, Sheet, SheetFooter, useKept } from "./sheet";
 import { BackLink, HOME, StatusPill, talkHref } from "./ui";
+import { RichText, Signature } from "./rich-text";
 
 const ICONS: Record<EventKind, LucideIcon> = { import: FileInput, email: Mail, whatsapp: MessageCircle, appel: Phone, note: StickyNote, statut: Tag, reponse: MessageSquareReply, ouvert: Eye, stop: UserX, inscrit: UserCheck, absence: Bot };
 type Doing = "email" | "whatsapp" | "appel" | "modifier" | "supprimer" | "reponse" | null;
@@ -65,7 +66,8 @@ export function ProspectFiche({ id }: { id: string }) {
       {reply && (
         <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-5">
           <p className="font-semibold text-amber-950">{contactName(p) || p.societe} a répondu {relativeDay(reply.at, s.day)}</p>
-          <p className="whitespace-pre-line break-words text-[15px] leading-relaxed text-slate-900">{reply.text}</p>
+          <p className="whitespace-pre-line break-words text-[15px] leading-relaxed text-slate-900"><RichText text={reply.text ?? ""} plain={reply.mail?.unsure} /></p>
+          {reply.mail && <Signature mail={reply.mail} />}
           <div className="flex flex-wrap gap-2"><Button asChild className="h-11 md:h-10"><Link href={talkHref(p.id)}>Répondre</Link></Button><Button variant="outline" className="h-11 md:h-10" onClick={() => change("interesse")}>Marquer intéressé</Button><Button variant="outline" className="h-11 md:h-10" onClick={() => change("pas_interesse")}>Marquer pas intéressé</Button></div>
         </div>
       )}

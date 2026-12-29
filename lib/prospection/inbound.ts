@@ -47,8 +47,8 @@ export async function receiveReply(event: ReceivedEvent): Promise<{ handled: boo
   const p = toProspect(row);
   const from = bare(mail.from);
   const body = mail.text?.trim() || (mail.html ? toPlainText(mail.html) : "");
-  const { text, quoted } = splitReply(body);
-  const files = (mail.attachments ?? []).filter((f) => f.content_disposition !== "inline" || !/^image\//.test(f.content_type)).slice(0, 20).map((f) => ({ id: f.id, name: (f.filename || "Pièce jointe").slice(0, 200), size: Number(f.size) || 0 }));
+  const { text, signature, social, quoted } = splitReply(body);
+  const files = (mail.attachments ?? []).filter((f) => !text || f.content_disposition !== "inline" || !/^image\//.test(f.content_type)).slice(0, 20).map((f) => ({ id: f.id, name: (f.filename || "Pièce jointe").slice(0, 200), size: Number(f.size) || 0 }));
   const dmarc = (mail as unknown as { authentication?: { dmarc?: string } }).authentication?.dmarc;
   const refs = [Object.entries(mail.headers ?? {}).find(([k]) => k.toLowerCase() === "references")?.[1] ?? "", mail.message_id].join(" ").trim().split(/\s+/).slice(-10).join(" ");
   const meta: StoredMeta = {
@@ -57,6 +57,8 @@ export async function receiveReply(event: ReceivedEvent): Promise<{ handled: boo
     ...(files.length ? { files } : {}),
     ...(dmarc === "fail" ? { unsure: true } : {}),
     ...(quoted ? { quoted: true, rest: quoted.slice(0, 20_000) } : {}),
+    ...(signature ? { signature: signature.slice(0, 1_500) } : {}),
+    ...(social.length ? { social } : {}),
     rfc: mail.message_id, refs,
   };
   const auto = isAutoReply(mail.headers ?? {}, mail.subject ?? "");

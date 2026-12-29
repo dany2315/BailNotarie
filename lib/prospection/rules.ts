@@ -17,8 +17,9 @@ export const STATUS_LABELS: Record<ProspectStatus, string> = {
 };
 
 export type EventKind = "import" | "email" | "whatsapp" | "appel" | "note" | "statut" | "reponse" | "ouvert" | "stop" | "inscrit" | "absence";
+export type Social = { name: "Instagram" | "Facebook" | "LinkedIn" | "YouTube"; url: string };
 /** Réponse reçue par e-mail. `from` : seulement si elle vient d'une autre adresse que celle de la fiche. */
-export type MailMeta = { subject?: string; from?: string; files?: Array<{ id: string; name: string; size: number }>; quoted?: boolean; unsure?: boolean };
+export type MailMeta = { subject?: string; from?: string; files?: Array<{ id: string; name: string; size: number }>; quoted?: boolean; unsure?: boolean; signature?: string; social?: Social[] };
 /** `more` : le message complet se lit à l'ouverture de la fiche. */
 export type ProspectEvent = { id: string; at: string; kind: EventKind; title: string; text?: string; more?: boolean; time?: string; mail?: MailMeta };
 /** Les colonnes du fichier, dans l'ordre du modèle. */

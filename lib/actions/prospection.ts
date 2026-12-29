@@ -7,6 +7,7 @@ import { parisDay } from "@/lib/affiliation/format";
 import { resend } from "@/lib/resend";
 import type { Patch } from "@/lib/prospection/patch";
 import { addDays, cleanEmail, fill, isBlocked, JOBS, SAMPLE, STATUSES, unknownVariables, workday } from "@/lib/prospection/rules";
+import { cleanQuoted } from "@/lib/prospection/reply-text";
 import type { StoredMeta } from "@/lib/prospection/inbound";
 import { inboundClient, receptionState, replyDomain, type ReceptionState } from "@/lib/prospection/reception";
 import { resolveTeamNotificationsSafely } from "@/lib/notifications/notify";
@@ -147,7 +148,7 @@ export async function checkReception(): Promise<{ state: ReceptionState; domain:
 export async function readQuoted(eventId: string): Promise<string> {
   await requireStaff();
   const row = await prisma.prospectEvent.findUnique({ where: { id: String(eventId) }, select: { meta: true } });
-  return (row?.meta as StoredMeta | null)?.rest ?? "";
+  return cleanQuoted((row?.meta as StoredMeta | null)?.rest ?? "");
 }
 
 /* ---------- Public ---------- */
