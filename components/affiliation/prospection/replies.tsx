@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { contactName, daysBetween, fold, longDate, useProspection, type Prospect } from "@/lib/prospection/store";
 import { cn } from "@/lib/utils";
 import { Conversation, hasReply, hour, lastTime, talkOf } from "./conversation";
+import { ProspectActions } from "./prospect-actions";
 import { ficheHref, HOME, StatusPill, Tabs } from "./ui";
 
 /* La boîte de réception de la prospection. Ordinateur : la liste à gauche, la conversation à droite.
@@ -125,6 +126,7 @@ function Row({ p, today, active, onPick }: { p: Prospect; today: string; active:
 }
 
 function Head({ p, onBack }: { p: Prospect; onBack: () => void }) {
+  const [calling, setCalling] = React.useState(false);
   return (
     <header className="flex items-center gap-2.5 border-b px-2 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] sm:px-4">
       <button type="button" onClick={onBack} aria-label="Toutes les réponses" className="flex size-11 shrink-0 items-center justify-center rounded-full text-primary lg:hidden"><ChevronLeft className="size-6" /></button>
@@ -133,7 +135,8 @@ function Head({ p, onBack }: { p: Prospect; onBack: () => void }) {
         <span className="min-w-0"><span className="block truncate font-semibold leading-tight">{contactName(p) || p.societe}</span><span className="block truncate text-[13px] text-muted-foreground">{[contactName(p) && p.societe, p.ville].filter(Boolean).join(", ") || p.email}</span></span>
       </Link>
       <span className="max-sm:hidden"><StatusPill status={p.status} /></span>
-      {p.telephone && <a href={`tel:${p.telephone.replace(/\s/g, "")}`} aria-label={`Appeler ${contactName(p) || p.societe}`} title={p.telephone} className="flex size-11 shrink-0 items-center justify-center rounded-full text-primary hover:bg-primary/10"><Phone className="size-5" /></a>}
+      {p.telephone && !p.optedOut && <button type="button" onClick={() => setCalling(true)} aria-label={`Appeler ${contactName(p) || p.societe}`} title={p.telephone} className="flex size-11 shrink-0 items-center justify-center rounded-full text-primary hover:bg-primary/10"><Phone className="size-5" /></button>}
+      <ProspectActions p={p} action={calling ? "appel" : null} onClose={() => setCalling(false)} />
     </header>
   );
 }
