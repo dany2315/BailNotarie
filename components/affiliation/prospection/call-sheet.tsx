@@ -3,7 +3,7 @@
 import * as React from "react";
 import { ChevronDown, Phone } from "lucide-react";
 import { toast } from "sonner";
-import { callNoted, calls, setCalls, useCalls, useRinging } from "@/components/notifications/live-call";
+import { callNoted, calls, setCalls, useCalls } from "@/components/notifications/live-call";
 import { CopyButton } from "@/components/pro/pro-ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,22 +36,23 @@ export function CallSheet({ p, open, dial = true, onClose, queue }: { p: Prospec
 
 const GREEN = "h-12 w-full gap-2 bg-green-700 text-base text-white hover:bg-green-800";
 const startCall = async (id: string): Promise<{ success: true } | { success: false; error: string }> => (await fetch(`${HOME}/appeler`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, post: myPost() }) })).json();
+/** Lance l'appel et montre la bannière. Rend l'erreur, s'il y en a une. */
+async function launch(p: Prospect): Promise<string | null> {
+  const at = Date.now();
+  setCalls({ out: { id: p.id, at, name: displayName(p), company: p.societe, phone: p.telephone, href: `${HOME}/contacts/${p.id}`, ended: null }, big: true });
+  const result = await startCall(p.id).catch(() => ({ success: false as const, error: "La connexion a coupé." }));
+  if (result.success) return null;
+  if (calls().out?.at === at) setCalls({ out: null });
+  return result.error;
+}
+
 /** Notre téléphone sonne, puis la personne est appelée. Sans le numéro BailNotarie, c'est l'appareil qui compose. */
 function Live({ p, dial, auto }: { p: Prospect; dial: boolean; auto: boolean }) {
   const { phone } = useProspection();
   const { out, in: received } = useCalls();
   const [error, setError] = React.useState<string | null>(null);
   const mine = out?.id === p.id ? out : null;
-  const ringing = useRinging(mine?.at ?? null);
-  const call = async () => {
-    const at = Date.now();
-    setError(null);
-    setCalls({ out: { id: p.id, at, name: displayName(p), company: p.societe, phone: p.telephone, href: `${HOME}/contacts/${p.id}`, ended: null }, big: true });
-    const result = await startCall(p.id).catch(() => ({ success: false as const, error: "La connexion a coupé." }));
-    if (result.success) return;
-    if (calls().out?.at === at) setCalls({ out: null });
-    setError(result.error);
-  };
+  const call = async () => { setError(null); setError(await launch(p)); };
   React.useEffect(() => {
     if (!dial || !phone) return;
     // Deux appuis rapprochés ne font pas sonner deux fois.
@@ -61,15 +62,8 @@ function Live({ p, dial, auto }: { p: Prospect; dial: boolean; auto: boolean }) 
   }, []);
   // Cette personne est au bout du fil : rien à lancer.
   if (received.some((c) => c.prospectId === p.id && c.answered && !c.ended)) return null;
-  if (mine) {
-    const live = !mine.ended && ringing;
-    return (
-      <div role="status" className={cn("flex items-center gap-3 rounded-xl p-4", live ? "bg-green-50 text-green-950" : "bg-muted")}>
-        <div className="min-w-0 flex-1"><p className="font-semibold">{live ? "Décrochez et restez en ligne" : mine.ended ? mine.ended.replace("Appel passé", "Appel terminé") : "Appel en cours"}</p><p className="text-sm">{live ? "Votre téléphone sonne d'abord, puis celui de cette personne." : "Choisissez le résultat plus bas : l'appel compte une fois enregistré."}</p></div>
-        {!live && <Button type="button" variant="outline" className="h-11 shrink-0 bg-background" onClick={() => void call()}>Rappeler</Button>}
-      </div>
-    );
-  }
+  // La bannière dit où en est l'appel, et « Rappeler » vient sous les résultats.
+  if (mine) return null;
   return (
     <div className="space-y-3">
       {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-900"><span className="font-semibold">L&apos;appel n&apos;est pas parti.</span> {error}</p>}
@@ -84,6 +78,7 @@ function Live({ p, dial, auto }: { p: Prospect; dial: boolean; auto: boolean }) 
 
 function CallBody({ p, dial, close, queue }: { p: Prospect; dial: boolean; close: () => void; queue?: Queue }) {
   const s = useProspection();
+  const { out } = useCalls();
   const partner = p.status === "inscrit";
   const at = partner ? null : callStep(p.id, s);
   const after = at?.c.messages[at.step + 1];
@@ -142,6 +137,7 @@ function CallBody({ p, dial, close, queue }: { p: Prospect; dial: boolean; close
         {other ? <div className="grid grid-cols-2 gap-2">{(["numero", "stop"] as const).map(choice)}</div>
           : <button type="button" onClick={() => setOther(true)} className="min-h-11 w-full text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">Mauvais numéro, ou ne plus contacter</button>}
       </fieldset>
+      {out?.id === p.id && out.ended && <Button type="button" variant="outline" className="h-11 w-full gap-2" onClick={() => void launch(p).then((error) => { if (error) toast.error("L'appel n'est pas parti", { description: error }); })}><Phone className="size-4" />Rappeler</Button>}
       <div ref={extra} className="scroll-mb-28 space-y-3">
         {result === "interesse" && <RecapFields p={p} email={email} onEmail={setEmail} />}
         {result === "rappeler" && <MeetingFields value={when} onChange={setWhen} />}
