@@ -711,9 +711,20 @@ export function meetingDate(day: string, heure: string | null, today: string) {
 
 /* ---------- À faire aujourd'hui ---------- */
 
-export type Task = { p: Prospect; kind: "message" | "rdv" | "appel"; why: string; /** Sans la note, déjà affichée à part sur la fiche. */ short?: string; verb: "repondre" | "appeler" | "ecrire" | "relancer" | "ouvrir" };
+export type Task = { p: Prospect; kind: "message" | "rdv" | "appel"; why: string; /** Sans la note, déjà affichée à part sur la fiche. */ short?: string; verb: "repondre" | "appeler" | "ecrire" | "relancer" | "noter" | "ouvrir" };
 /** Il a appelé notre numéro, et personne n'a encore noté la suite. */
-const calledUs = (p: Prospect) => (p.history[0]?.kind === "ligne" && !p.history[0].title.startsWith("Appel passé") ? p.history[0] : null);
+const calledUs = (p: Prospect) => (p.history[0]?.kind === "ligne" && !p.history[0].title.startsWith("Appel passé") && !notedDuring(p, p.history[0]) ? p.history[0] : null);
+/** Noté avant d'avoir raccroché : la fin de l'appel arrive après la note, et ne demande plus rien. */
+function notedDuring(p: Prospect, line: ProspectEvent) {
+  const [, min, sec] = line.title.match(/, (?:(\d+) min)? ?(?:(\d+)(?: s)?)?$/) ?? [];
+  const from = Date.parse(line.time ?? "") - (Number(min ?? 0) * 60 + Number(sec ?? 0) + 30) * 1000;
+  return p.history.some((e) => e.kind === "appel" && Date.parse(e.time ?? "") >= from);
+}
+/** Le dernier appel où quelqu'un a décroché, tant que personne n'a dit ce qu'il a donné. */
+function toNote(p: Prospect) {
+  const line = p.history.find((e) => e.kind === "ligne" || e.kind === "appel" || e.kind === "statut");
+  return line?.kind === "ligne" && /^Appel (passé|reçu), \d/.test(line.title) && !notedDuring(p, line) ? line : null;
+}
 /** L'étape « Appel » où en est une personne, même si sa date n'est pas encore arrivée. */
 export function callStep(id: string, s: Pick<ProspectionState, "campaigns">) {
   for (const c of s.campaigns) {
@@ -775,6 +786,11 @@ export const todayTasks = memo((s: ProspectionState) => {
       const reply = p.history.find((e) => e.kind === "reponse");
       return { p, kind: "message", verb: "repondre", why: reply?.text || (reply?.mail?.files ? "Il a envoyé une pièce jointe." : "Il a répondu.") };
     }
+    const talked = toNote(p);
+    if (talked) {
+      if (p.status === "a_rappeler" && p.relance && p.relance > s.day) soon++;
+      return { p, kind: "appel", verb: "noter", why: `${talked.title}, ${eventAgo(talked, s.day)}. Dites ce que ça a donné` };
+    }
     if (p.status === "inscrit") return partnerTask(p, s);
     const verb = p.telephone ? "appeler" : p.email ? "ecrire" : "ouvrir";
     const rang = p.telephone ? calledUs(p) : null;
@@ -808,7 +824,8 @@ export const todayTasks = memo((s: ProspectionState) => {
       return { p, kind, verb, why: `Intéressé${since ? ` ${daysBetween(since.at, s.day) ? `depuis ${plural(daysBetween(since.at, s.day), "jour")}` : "aujourd'hui"}` : ""}, pas encore inscrit` };
     }
     const last = lastContact(p);
-    return { p, kind, verb, why: last ? `${last.kind === "email" ? "E-mail envoyé" : last.kind === "whatsapp" ? "WhatsApp envoyé" : last.title}${last.kind === "appel" ? "," : ""} ${eventAgo(last, s.day)}${last.kind === "appel" ? "" : ", sans réponse"}` : "Rappel prévu" };
+    const line = p.history.find((e) => e.kind === "ligne");
+    return { p, kind, verb, why: line && !(last && last.at > line.at) ? `${line.title}, ${eventAgo(line, s.day)}` : last ? `${last.kind === "email" ? "E-mail envoyé" : last.kind === "whatsapp" ? "WhatsApp envoyé" : last.title}${last.kind === "appel" ? "," : ""} ${eventAgo(last, s.day)}${last.kind === "appel" ? "" : ", sans réponse"}` : "À recontacter aujourd'hui" };
   };
   for (const p of s.prospects) {
     const task = taskFor(p);
@@ -830,7 +847,7 @@ export const todayTasks = memo((s: ProspectionState) => {
 
 /* ---------- La situation d'une personne ---------- */
 
-export type Do = "repondre" | "appeler" | "ecrire" | "relancer" | "note" | "deplacer" | "rappel" | "relien" | "lien" | "campagne" | "numero" | "reprendre";
+export type Do = "repondre" | "noter" | "appeler" | "ecrire" | "relancer" | "note" | "deplacer" | "rappel" | "relien" | "lien" | "campagne" | "numero" | "reprendre";
 /** Ce qu'il faut faire maintenant, pourquoi, et les seules actions utiles : trois au plus. `lead` : la première est à faire. */
 export type Situation = { title: string; why: string; actions: Do[]; lead: boolean };
 
@@ -845,6 +862,7 @@ export function situation(p: Prospect, s: ProspectionState): Situation {
   if (p.optedOut) return make("Ne plus contacter", "Cette personne s'est désinscrite. Personne ne peut annuler ce choix à sa place", ["note"]);
   if (isBlocked(p, s)) return make("Ne plus contacter", "Aucun appel, aucun e-mail. Un import ne la remettra pas dans la liste", ["note"]);
   if (p.waiting) return make("Lui répondre", "", ["repondre", "appeler", "note"]);
+  if (task?.verb === "noter") return make("Noter l'appel", why, ["noter", "appeler", "ecrire"]);
   if (p.status === "inscrit") {
     if (task) return make(task.kind === "rdv" ? "L'appeler" : "L'aider à envoyer son premier propriétaire", why, ["appeler", "lien", "note"]);
     const pro = partnerOf(p, s);
@@ -866,6 +884,9 @@ export function situation(p: Prospect, s: ProspectionState): Situation {
   }
   const last = lastContact(p);
   if (p.relance) return make(`Le recontacter le ${longDate(p.relance)}`, last ? `Dernier contact ${eventAgo(last, s.day)}` : "", ["appeler", "ecrire", "note"], false);
+  // Appelé, mais personne n'a décroché et rien n'est noté : ce n'est pas « jamais contacté ».
+  const tried = p.history.find((e) => e.kind === "ligne");
+  if (!last && tried) return make("Choisir la suite", `${tried.title}, ${eventAgo(tried, s.day)}`, ["appeler", p.email ? "campagne" : "rappel", "note"]);
   if (!last) return p.email ? make("Le mettre dans une campagne", p.telephone ? "Jamais contacté" : "Jamais contacté. Sans numéro, il ne recevra que les e-mails", ["campagne", p.telephone ? "appeler" : "numero", "note"]) : make("L'appeler", p.telephone ? "Jamais contacté, sans adresse e-mail" : "Ni e-mail ni téléphone : complétez ses coordonnées", ["appeler", "note"]);
   return make("Choisir la suite", `Dernier contact ${eventAgo(last, s.day)}, sans réponse`, ["rappel", "appeler", "note"], false);
 }

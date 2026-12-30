@@ -87,7 +87,8 @@ export async function callEnded(form: Record<string, string>) {
         await db.prospectEvent.create({ data: { id: `ligne-${form.pbx_call_id}`, prospectId: id, day: parisDay(), kind: "ligne", title } });
         if (out) return;
         await stopFollowUps(id, "Vous a appelé", {}, db);
-        await db.prospect.updateMany({ where: { id, optedOut: false, status: { in: ["a_contacter", "contacte", "interesse"] } }, data: { relance: parisDay() } });
+        // Un appel manqué se rappelle aujourd'hui. Un appel pris reste seulement à noter.
+        if (!answered) await db.prospect.updateMany({ where: { id, optedOut: false, status: { in: ["a_contacter", "contacte", "interesse"] } }, data: { relance: parisDay() } });
         await db.prospect.updateMany({ where: { id, status: "a_contacter" }, data: { status: "contacte" } });
       });
     } catch (error) {

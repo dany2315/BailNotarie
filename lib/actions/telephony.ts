@@ -1,8 +1,10 @@
 "use server";
 
+import { after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireStaff } from "@/lib/auth-helpers";
-import { cleanPhone, isBlocked } from "@/lib/prospection/rules";
+import { sendPushToUsers } from "@/lib/notifications/push";
+import { cleanPhone, contactName, isBlocked } from "@/lib/prospection/rules";
 import { loadBlocked, toProspect } from "@/lib/prospection/server";
 import { connectPhone, dialable, forwardPost, phoneReady, phoneState, ringThenCall, type PhoneState } from "@/lib/telephony/zadarma";
 
@@ -64,7 +66,7 @@ export async function setPostMobile(post: string, mobile: string): Promise<{ suc
 
 /** Notre téléphone sonne, puis la personne est appelée. Une seule à la fois, lancée à la main. */
 export async function callProspect(id: string, post?: string): Promise<{ success: true } | { success: false; error: string }> {
-  await requireStaff();
+  const user = await requireStaff();
   if (!phoneReady()) return { success: false, error: "Le téléphone n'est pas encore relié." };
   const row = await prisma.prospect.findUnique({ where: { id: String(id) } });
   const phone = cleanPhone(row?.telephone ?? "");
@@ -72,6 +74,10 @@ export async function callProspect(id: string, post?: string): Promise<{ success
   if (row.optedOut || isBlocked(toProspect(row), { blocked: await loadBlocked() })) return { success: false, error: "Cette personne ne veut plus être contactée." };
   try {
     await ringThenCall(phone, POST.test(post ?? "") ? post : undefined);
+    // L'application Zadarma ne montre que le numéro : une alerte dit qui est appelé, seulement chez la personne qui appelle.
+    const p = toProspect(row);
+    const name = contactName(p) || p.societe;
+    after(() => sendPushToUsers([user.id], { title: `Vous appelez ${name}`, body: [p.societe !== name ? p.societe : "", phone].filter(Boolean).join(", "), url: `/interface/affiliation/prospection/contacts/${p.id}`, tag: `PROSPECT_OUT:${p.id}`, level: "TODO", family: "clients", kind: "prospect-call" }, { ttl: 30 }).then(() => undefined, (error) => console.error("[téléphone] alerte impossible", error)));
     return { success: true };
   } catch (error) {
     return { success: false, error: error instanceof Error ? error.message : "Zadarma ne répond pas." };

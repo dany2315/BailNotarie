@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { CalendarClock, FolderPlus, Link2, Mail, MessageSquareReply, Phone, PhoneOff, RotateCcw, Send, StickyNote, type LucideIcon } from "lucide-react";
+import { CalendarClock, FolderPlus, Link2, Mail, MessageSquareReply, NotebookPen, Phone, PhoneOff, RotateCcw, Send, StickyNote, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -16,11 +16,11 @@ import { TalkPanel } from "./talk";
 
 /** Le même mot et le même dessin partout pour une même action. */
 export const ACTIONS: Record<Do, [string, LucideIcon]> = {
-  repondre: ["Répondre", MessageSquareReply], appeler: ["Appeler", Phone], ecrire: ["Écrire", Mail], relancer: ["Relancer", Send], note: ["Note", StickyNote], deplacer: ["Déplacer", CalendarClock], rappel: ["Prochain rappel", CalendarClock],
+  repondre: ["Répondre", MessageSquareReply], noter: ["Noter l'appel", NotebookPen], appeler: ["Appeler", Phone], ecrire: ["Écrire", Mail], relancer: ["Relancer", Send], note: ["Note", StickyNote], deplacer: ["Déplacer", CalendarClock], rappel: ["Prochain rappel", CalendarClock],
   relien: ["Renvoyer le lien", Link2], lien: ["Envoyer son lien", Link2], campagne: ["Campagne", FolderPlus], numero: ["Ajouter un numéro", PhoneOff], reprendre: ["Reprendre contact", RotateCcw],
 };
-/** `noter` : l'appel a déjà lieu, il reste à l'écrire. `interesse` : il vient de dire oui. */
-export type Action = Do | "noter" | "interesse";
+/** `interesse` : il vient de dire oui. */
+export type Action = Do | "interesse";
 
 /** Tous les panneaux d'une personne : les mêmes depuis Aujourd'hui, sa fiche et la messagerie. */
 export function ProspectActions({ p, action, onClose, queue }: { p: Prospect; action: Action | null; onClose: () => void; queue?: Queue }) {

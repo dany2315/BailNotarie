@@ -3,7 +3,7 @@
 /** L'appel en cours, reçu ou passé, en haut de l'écran et partout dans l'interface. Il y reste jusqu'à ce qu'il soit noté ou fermé. */
 import * as React from "react";
 import Link from "next/link";
-import { Phone, PhoneIncoming, PhoneOff, PhoneOutgoing, X } from "lucide-react";
+import { PhoneIncoming, PhoneOutgoing, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { currentCalls } from "@/lib/actions/telephony";
 import { cn } from "@/lib/utils";
@@ -89,17 +89,22 @@ export function IncomingCall() {
   if (!call) return null;
 
   const live = !call.ended;
-  const Icon = !live ? PhoneOff : call.out ? (ringing ? PhoneOutgoing : Phone) : call.answered ? Phone : PhoneIncoming;
+  // Reçu : vert, la flèche entre. Passé : bleu, la flèche sort. Le mot le dit aussi.
+  const Icon = call.out ? PhoneOutgoing : PhoneIncoming;
+  const way = call.out ? "Appel sortant" : "Appel entrant";
+  const tone = !live ? "bg-slate-700" : call.out ? "bg-blue-600" : "bg-green-600";
   const waiting = live && (call.out ? ringing : !call.answered);
-  const title = call.ended ? call.ended.replace(/^Appel (passé|reçu)/, "Appel terminé") : call.out ? (ringing ? "Vous appelez" : "Appel en cours") : call.answered ? "Appel en cours" : "Appel entrant";
+  const title = call.ended ? `${way} terminé${call.ended.replace(/^Appel (passé|reçu)/, "")}` : waiting ? (call.out ? `${way}, ça sonne` : `${way}, on vous appelle`) : `${way} en cours`;
+  // La petite barre n'a pas la place de tout dire : l'icône montre le sens.
+  const short = call.ended ? "Terminé" : waiting ? "Ça sonne" : "En cours";
   const clock = live && call.answered && <> · <Clock key={call.key} from={call.at} /></>;
   const place = cn("pointer-events-auto fixed inset-x-3 z-[60] mx-auto max-w-md bg-slate-950 text-white shadow-2xl duration-300 ease-out animate-in fade-in slide-in-from-top-4 motion-reduce:slide-in-from-top-0", s.noting && "lg:left-auto lg:right-4 lg:mx-0 lg:w-96");
   if (slim) {
     return (
-      <section ref={box} data-call-banner role="status" aria-live="polite" className={cn(place, "top-[calc(env(safe-area-inset-top)+0.25rem)] flex min-h-10 items-center gap-2 rounded-full px-4 py-2 text-sm")}>
-        <span aria-hidden className={cn("size-2.5 shrink-0 rounded-full", live ? "bg-green-500 motion-safe:animate-pulse" : "bg-slate-500")} />
+      <section ref={box} data-call-banner role="status" aria-live="polite" className={cn(place, "top-[calc(env(safe-area-inset-top)+0.25rem)] flex min-h-10 items-center gap-2 rounded-full py-2 pl-2 pr-4 text-sm")}>
+        <span className={cn("flex size-6 shrink-0 items-center justify-center rounded-full", tone)}><Icon aria-hidden className="size-3.5" /><span className="sr-only">{way}</span></span>
         <span className="min-w-0 flex-1 truncate font-semibold">{call.name ?? call.phone}</span>
-        <span className="shrink-0 text-slate-300">{title}{clock}</span>
+        <span className="shrink-0 text-slate-300">{short}{clock}</span>
       </section>
     );
   }
@@ -107,7 +112,7 @@ export function IncomingCall() {
   return (
     <section ref={box} data-call-banner role="status" aria-live="assertive" className={cn(place, "top-[calc(env(safe-area-inset-top)+0.75rem)] rounded-2xl p-4")}>
       <div className="flex items-start gap-3">
-        <span className={cn("flex size-11 shrink-0 items-center justify-center rounded-full", live ? "bg-green-600" : "bg-slate-700", waiting && "motion-safe:animate-pulse")}><Icon aria-hidden className="size-5" /></span>
+        <span className={cn("flex size-11 shrink-0 items-center justify-center rounded-full", tone, waiting && "motion-safe:animate-pulse")}><Icon aria-hidden className="size-5" /></span>
         <div className="min-w-0 flex-1">
           <p className="text-[13px] text-slate-300">{title}{clock}</p>
           <p className="break-words text-lg font-semibold leading-snug">{call.name ?? "Numéro inconnu"}</p>

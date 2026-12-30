@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { loadProspection, loadRest, todayTasks, useProspection, useProspectionStatus, useWholeList } from "@/lib/prospection/store";
+import { useCalls } from "@/components/notifications/live-call";
 import { TEAM_NOTIFICATION_EVENT } from "@/components/notifications/team-live";
 import { cn } from "@/lib/utils";
 import { TOUCH } from "./sheet";
@@ -28,6 +29,10 @@ export function ProspectionShell({ children }: { children: React.ReactNode }) {
     window.addEventListener(TEAM_NOTIFICATION_EVENT, onLive);
     return () => window.removeEventListener(TEAM_NOTIFICATION_EVENT, onLive);
   }, []);
+  // L'appel se passe dans une autre application, où la nouvelle de sa fin se perd : l'historique est relu dès que la bannière la connaît.
+  const { out } = useCalls();
+  const ended = out?.ended ? out.at : null;
+  React.useEffect(() => { if (ended) void loadProspection(); }, [ended]);
   return (
     <div data-prospection className={cn("space-y-5", TOUCH)}>
       {main && <Pages pathname={pathname} />}
