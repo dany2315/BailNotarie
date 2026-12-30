@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requireStaff } from "@/lib/auth-helpers";
 import { saveProspection } from "@/lib/actions/prospection";
 import type { Patch } from "@/lib/prospection/patch";
-import { loadEventTexts, loadProspectionState } from "@/lib/prospection/server";
+import { loadAsleep, loadEventTexts, loadProspectionState } from "@/lib/prospection/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,10 +10,10 @@ export const dynamic = "force-dynamic";
 const staff = () => requireStaff().then(() => true, () => false);
 const HEADERS = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "private, no-store" };
 
-/** Toute la prospection. Envoyée par morceaux : la liste peut dépasser la taille permise pour une réponse d'un bloc. */
-export async function GET() {
+/** Ce qui sert dès l'ouverture, ou le reste de la liste (« ?partie=reste »). Envoyé par morceaux : la liste peut dépasser la taille permise pour une réponse d'un bloc. */
+export async function GET(request: Request) {
   if (!(await staff())) return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
-  const bytes = new TextEncoder().encode(JSON.stringify(await loadProspectionState()));
+  const bytes = new TextEncoder().encode(JSON.stringify(await (new URL(request.url).searchParams.get("partie") === "reste" ? loadAsleep() : loadProspectionState())));
   let at = 0;
   return new Response(new ReadableStream({
     pull(controller) {

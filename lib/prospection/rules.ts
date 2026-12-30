@@ -3,7 +3,7 @@ import { parisDay, siteUrl } from "@/lib/affiliation/format";
 /* Prospection de futurs professionnels : règles pures, partagées par l'écran et le serveur.
    Les changements passent par ./store (navigateur) et ./server. */
 
-export const JOBS = ["Agence immobilière", "Gestionnaire", "Mandataire", "Courtier en prêt", "Courtier en assurance", "Marchand de biens", "Autre"] as const;
+export const JOBS = ["Agence immobilière", "Gestionnaire", "Mandataire", "Diagnostiqueur", "Chasseur / clé en main", "Courtier en prêt", "Courtier en assurance", "Marchand de biens", "Autre"] as const;
 export type Job = (typeof JOBS)[number];
 export type ProspectStatus = "a_contacter" | "contacte" | "a_rappeler" | "interesse" | "inscrit" | "pas_interesse" | "stop";
 export const STATUSES: ProspectStatus[] = ["a_contacter", "contacte", "a_rappeler", "interesse", "inscrit", "pas_interesse", "stop"];
@@ -52,6 +52,8 @@ export type Prospect = Contact & {
   /** Il s'est désinscrit lui-même : l'équipe ne peut pas revenir dessus. */
   optedOut?: boolean;
   proId?: string;
+  /** Date d'ajout, pour ranger la liste. Absente : ajouté à l'instant. */
+  cree?: number;
   history: ProspectEvent[];
 };
 
@@ -104,6 +106,8 @@ export type ProspectionState = {
   /** Boîte qui reçoit une copie de chaque réponse. */
   replyCopy: string;
   prospects: Prospect[];
+  /** Personnes jamais contactées qui arrivent encore : la page s'affiche sans les attendre. */
+  later?: number;
   templates: Template[];
   campaigns: Campaign[];
   drafts: CampaignDraft[];
@@ -261,6 +265,8 @@ export const toJob = (value: string): Job => {
   const v = fold(value);
   const exact = JOBS.find((job) => fold(job) === v);
   if (exact) return exact;
+  if (/diagnosti/.test(v)) return "Diagnostiqueur";
+  if (/chasseu|cle en main|investissement locatif/.test(v)) return "Chasseur / clé en main";
   if (/assurance/.test(v)) return "Courtier en assurance";
   if (/courtier|courtage|pret|credit/.test(v)) return "Courtier en prêt";
   if (/marchand/.test(v)) return "Marchand de biens";

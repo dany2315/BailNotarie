@@ -2,13 +2,13 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Download, FolderPlus, Trash2, X } from "lucide-react";
+import { Download, FolderPlus, Loader2, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { DataTable, type Column } from "@/components/data-table/data-table";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
-import { autoNext, citiesOf, displayName, daysBetween, download, eventDate, fold, getProspection, isCall, JOBS, lastAction, loadTexts, longDate, meetingDate, removeProspects, restoreProspection, searchText, STATUS_LABELS, toCsv, underName, useProspection, type Prospect, type ProspectStatus } from "@/lib/prospection/store";
+import { autoNext, citiesOf, displayName, daysBetween, download, eventDate, fold, getProspection, isCall, JOBS, lastAction, loadRest, loadTexts, longDate, meetingDate, removeProspects, restoreProspection, searchText, STATUS_LABELS, toCsv, underName, useProspection, useWholeList, type Prospect, type ProspectStatus } from "@/lib/prospection/store";
 import { ficheHref, FilterChip, plural, StatusPill } from "./ui";
 import { Confirm, Sheet } from "./sheet";
 
@@ -100,13 +100,19 @@ export function ProspectList({ onWrite, onImport }: { onWrite: (ids: string[]) =
       return words.every((w) => text.includes(w)) || (digits.length >= 4 && phone.includes(digits));
     });
   }, [s.prospects, wanted, status, job, city]);
-  const pages = Math.max(1, Math.ceil(rows.length / size));
+  // Le reste de la liste arrive derrière la première page : le total est déjà le bon.
+  const whole = useWholeList();
+  const filtered = !!(status || job || city || wanted.trim());
+  const later = filtered ? 0 : s.later ?? 0;
+  const total = rows.length + later;
+  const pages = Math.max(1, Math.ceil(total / size));
   const at = Math.min(page, pages);
   const counts = React.useMemo(() => {
     const seen = new Map<string, number>();
     for (const p of s.prospects) for (const k of [`statut ${p.status}`, `metier ${p.metier}`]) seen.set(k, (seen.get(k) ?? 0) + 1);
+    if (s.later) seen.set("statut a_contacter", (seen.get("statut a_contacter") ?? 0) + s.later);
     return seen;
-  }, [s.prospects]);
+  }, [s.prospects, s.later]);
   const cities = citiesOf(s.prospects);
   const chosen = React.useMemo(() => (ids.size ? s.prospects.filter((p) => ids.has(p.id)) : []), [s.prospects, ids]);
   const allIn = rows.length > 0 && ids.size >= rows.length && rows.every((p) => ids.has(p.id));
@@ -127,8 +133,10 @@ export function ProspectList({ onWrite, onImport }: { onWrite: (ids: string[]) =
       <div role="group" aria-label="Étapes" className="grid grid-cols-5 divide-x overflow-hidden rounded-2xl border bg-card">
         {STEPS.map(([key, label]) => <button key={key} type="button" aria-pressed={status === key} onClick={() => reset(setFilterStatus)(status === key ? null : key)} className={cn("flex min-w-0 flex-col items-center gap-0.5 px-0.5 py-3 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:items-start sm:px-4 sm:text-left", status === key ? "bg-primary/[0.09] text-primary" : "hover:bg-muted/60")}><span className="text-xl font-semibold tabular-nums sm:text-2xl">{counts.get(`statut ${key}`) ?? 0}</span><span className={cn("text-[12px] leading-tight tracking-tight sm:text-sm sm:tracking-normal", status === key ? "font-semibold" : "text-muted-foreground")}>{label}</span></button>)}
       </div>
-      <DataTable data={rows.slice((at - 1) * size, at * size)} columns={COLUMNS} total={rows.length} page={at} pageSize={size} totalPages={pages} searchPlaceholder="Société, nom, e-mail, téléphone..." onSearch={reset(setSearch)} onPageChange={setPage} onPageSizeChange={reset(setSize)} mobileCard={MobileProspect} compact
+      <DataTable data={rows.slice((at - 1) * size, at * size)} columns={COLUMNS} total={total} page={at} pageSize={size} totalPages={pages} searchPlaceholder="Société, nom, e-mail, téléphone..." onSearch={reset(setSearch)} onPageChange={setPage} onPageSizeChange={reset(setSize)} mobileCard={MobileProspect} compact
         belowSearchContent={<div className="space-y-3">
+          {whole === "erreur" ? <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm"><span>Une partie de la liste n&apos;a pas pu être lue.</span><Button variant="outline" className="h-11 md:h-9" onClick={() => void loadRest()}>Réessayer</Button></div>
+          : whole === "charge" ? <p role="status" className="flex min-h-11 items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin motion-reduce:animate-none" />{filtered ? "Recherche dans toute la liste…" : "La liste complète arrive…"}</p> : <>
           <div className="flex flex-wrap items-center gap-2">
             <FilterChip label="Métier" value={job} onChange={reset(setJob)} options={JOBS.map((x) => ({ value: x, label: x, count: counts.get(`metier ${x}`) ?? 0 })).filter((x) => x.count)} />
             <FilterChip label="Ville" value={city} onChange={reset(setCity)} options={cities} />
@@ -138,6 +146,7 @@ export function ProspectList({ onWrite, onImport }: { onWrite: (ids: string[]) =
             <label className="flex min-h-11 md:min-h-9 cursor-pointer items-center gap-2.5 pl-1 font-medium"><Checkbox checked={allIn} disabled={!rows.length} onCheckedChange={() => setIds((old) => { const next = new Set(old); rows.forEach((p) => (allIn ? next.delete(p.id) : next.add(p.id))); return next; })} />Tout choisir ({rows.length})</label>
             <Button variant="ghost" size="sm" className="gap-1.5" disabled={!rows.length} onClick={() => save(rows)}><Download className="size-4" />Exporter</Button>
           </div>
+          </>}
         </div>} />
       {bar && (
         <div role="region" aria-label="Prospects choisis" className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] z-40 mx-auto flex max-w-2xl items-center gap-1.5 rounded-xl border bg-background p-2 shadow-xl duration-200 animate-in fade-in slide-in-from-bottom-4 motion-reduce:slide-in-from-bottom-0">

@@ -51,19 +51,26 @@ function mailOf(meta: Prisma.JsonValue): Pick<ProspectEvent, "mail"> {
   return { mail: { subject, from, files, quoted, unsure, signature, social } };
 }
 
-/** Tout l'état, sans les longs messages. Les cases vides ne sont pas envoyées : la liste reste légère. */
-export async function loadProspectionState() {
-  const settings = await prospectionSettings();
-  const [prospects, events, templates, campaigns, recipients, drafts, blocked, pros] = await Promise.all([
-    prisma.prospect.findMany({ orderBy: [{ createdAt: "desc" }, { id: "asc" }] }),
-    prisma.prospectEvent.findMany({ orderBy: { createdAt: "desc" }, select: { id: true, prospectId: true, day: true, kind: true, title: true, text: true, createdAt: true, meta: true } }),
-    prisma.prospectTemplate.findMany({ orderBy: { createdAt: "asc" } }),
-    prisma.prospectCampaign.findMany({ orderBy: { createdAt: "desc" } }),
-    prisma.prospectRecipient.findMany({ orderBy: { position: "asc" } }),
-    prisma.prospectDraft.findMany({ orderBy: { createdAt: "desc" } }),
-    loadBlocked(),
-    prisma.affiliate.findMany({ select: { id: true, company: true, email: true, code: true, createdAt: true, status: true, _count: { select: { referrals: true } } } }),
-  ]);
+/** Jamais contactés et rien de prévu : ils ne servent qu'à la liste et aux nouvelles campagnes. */
+const ASLEEP = Prisma.sql`(p."status" = 'a_contacter' AND p."relance" IS NULL AND NOT p."waiting" AND NOT p."optedOut" AND p."affiliateId" IS NULL
+  AND NOT EXISTS (SELECT 1 FROM "ProspectRecipient" r WHERE r."prospectId" = p."id")
+  AND NOT EXISTS (SELECT 1 FROM "ProspectEvent" e WHERE e."prospectId" = p."id" AND e."kind" NOT IN ('import', 'note')))`;
+/** Combien ils sont, et une empreinte : tant qu'elle ne change pas, le navigateur garde ceux qu'il a déjà. */
+async function asleep() {
+  const [row] = await prisma.$queryRaw<Array<{ n: number; stamp: string }>>`
+    SELECT COUNT(*)::int AS n, COALESCE(md5(string_agg(x.k, ',' ORDER BY x.k)), '') AS stamp
+    FROM (SELECT p."id" || p."updatedAt"::text || (SELECT COUNT(*) FROM "ProspectEvent" e WHERE e."prospectId" = p."id")::text AS k FROM "Prospect" p WHERE ${ASLEEP}) x`;
+  return row;
+}
+/** Les plus récents partent avec la première réponse : la première page de la liste est complète tout de suite. */
+const FIRST = 50;
+
+type EventLine = { id: string; prospectId: string; day: string; kind: string; title: string; text: string | null; createdAt: Date; meta: Prisma.JsonValue };
+const eventsFor = (ids: string[]) => prisma.$queryRaw<EventLine[]>`SELECT "id", "prospectId", "day", "kind", "title", "text", "createdAt", "meta" FROM "ProspectEvent" WHERE "prospectId" = ANY(${ids}) ORDER BY "createdAt" DESC`;
+
+/** Les fiches telles que le navigateur les reçoit. Les cases vides et les longs messages ne sont pas envoyés. */
+async function people(rows: ProspectRow[]) {
+  const events = rows.length ? await eventsFor(rows.map((p) => p.id)) : [];
   const history = new Map<string, ProspectEvent[]>();
   for (const e of events) {
     const list = history.get(e.prospectId) ?? [];
@@ -71,11 +78,40 @@ export async function loadProspectionState() {
     list.push({ id: e.id, at: e.day, kind: e.kind as ProspectEvent["kind"], title: e.title, ...(keep ? { text: e.text! } : e.text ? { more: true } : {}), ...(timed(e.createdAt) ? { time: e.createdAt.toISOString() } : {}), ...mailOf(e.meta) });
     history.set(e.prospectId, list);
   }
-  const people = new Map<string, Recipient[]>();
+  return rows.map((row) => {
+    const p = toProspect(row);
+    return { ...Object.fromEntries(Object.entries(p).filter(([, v]) => v !== "" && v !== null && v !== undefined && v !== false)), cree: row.createdAt.getTime(), history: history.get(p.id) ?? [] };
+  });
+}
+
+/** Le reste de la liste : les personnes jamais contactées. */
+export async function loadAsleep() {
+  const { stamp } = await asleep();
+  return { stamp, prospects: await people(await prisma.$queryRaw<ProspectRow[]>`SELECT p.* FROM "Prospect" p WHERE ${ASLEEP} ORDER BY p."createdAt" DESC, p."id" ASC`) };
+}
+
+/** Tout ce qui sert dès l'ouverture : les personnes suivies, les campagnes et les réglages. */
+export async function loadProspectionState() {
+  const settings = await prospectionSettings();
+  const [rest, awake, first, templates, campaigns, recipients, drafts, blocked, pros] = await Promise.all([
+    asleep(),
+    prisma.$queryRaw<ProspectRow[]>`SELECT p.* FROM "Prospect" p WHERE NOT ${ASLEEP}`,
+    prisma.$queryRaw<ProspectRow[]>`SELECT p.* FROM "Prospect" p WHERE ${ASLEEP} ORDER BY p."createdAt" DESC, p."id" ASC LIMIT ${FIRST}`,
+    prisma.prospectTemplate.findMany({ orderBy: { createdAt: "asc" } }),
+    prisma.prospectCampaign.findMany({ orderBy: { createdAt: "desc" } }),
+    prisma.prospectRecipient.findMany({ orderBy: { position: "asc" } }),
+    prisma.prospectDraft.findMany({ orderBy: { createdAt: "desc" } }),
+    loadBlocked(),
+    prisma.affiliate.findMany({ select: { id: true, company: true, email: true, code: true, createdAt: true, status: true, _count: { select: { referrals: true } } } }),
+  ]);
+  // Contacté entre deux lectures : une seule fiche par personne.
+  const seen = new Set(awake.map((p) => p.id));
+  const shown = [...awake, ...first.filter((p) => !seen.has(p.id))].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? -1 : 1));
+  const targets = new Map<string, Recipient[]>();
   for (const r of recipients) {
-    const list = people.get(r.campaignId) ?? [];
+    const list = targets.get(r.campaignId) ?? [];
     list.push({ id: r.prospectId, company: r.company, sent: r.sent, next: r.next, state: r.state as Recipient["state"], ...(r.reason ? { reason: r.reason } : {}), ...(r.opened ? { opened: true } : {}), ...(r.replied ? { replied: true } : {}), ...(r.registered ? { registered: true } : {}) });
-    people.set(r.campaignId, list);
+    targets.set(r.campaignId, list);
   }
   return {
     day: parisDay(),
@@ -83,14 +119,13 @@ export async function loadProspectionState() {
     testSite: !isProductionEmailEnvironment(),
     phone: phoneReady(),
     templates: templates.map((t): Template => ({ id: t.id, kind: t.kind as Template["kind"], name: t.name, subject: t.subject, body: t.body })),
-    campaigns: campaigns.map((c): Campaign => ({ id: c.id, name: c.name, created: c.day, time: c.createdAt.toISOString(), messages: c.messages as Campaign["messages"], status: c.status as Campaign["status"], recipients: people.get(c.id) ?? [] })),
+    campaigns: campaigns.map((c): Campaign => ({ id: c.id, name: c.name, created: c.day, time: c.createdAt.toISOString(), messages: c.messages as Campaign["messages"], status: c.status as Campaign["status"], recipients: targets.get(c.id) ?? [] })),
     drafts: drafts.map((d) => ({ ...(d.data as object), id: d.id, at: d.day }) as CampaignDraft),
     blocked,
     pros: pros.map((x): KnownPro => ({ id: x.id, company: x.company, email: x.email, code: x.code, day: parisDay(x.createdAt), owners: x._count.referrals, ...(x.status === "SUSPENDED" || x.status === "REFUSED" ? { off: true } : {}) })),
-    prospects: prospects.map((row) => {
-      const p = toProspect(row);
-      return { ...Object.fromEntries(Object.entries(p).filter(([, v]) => v !== "" && v !== null && v !== undefined && v !== false)), history: history.get(p.id) ?? [] };
-    }),
+    prospects: await people(shown),
+    stamp: rest.stamp,
+    later: Math.max(0, rest.n - first.length),
   };
 }
 

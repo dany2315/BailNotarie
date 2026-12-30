@@ -8,12 +8,13 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { contactName, displayName, eventAgo, getProspection, isBlocked, lastNote, loadTexts, longDate, removeProspects, restoreProspection, setStatus, situation, underName, useProspection, type Do } from "@/lib/prospection/store";
+import { contactName, displayName, eventAgo, getProspection, isBlocked, lastNote, loadRest, loadTexts, longDate, removeProspects, restoreProspection, setStatus, situation, underName, useProspection, useWholeList, type Do } from "@/lib/prospection/store";
 import { ContactForm } from "./contact-form";
 import { hasTalk } from "./conversation";
 import { History } from "./history";
 import { ACTIONS, ProspectActions, type Action } from "./prospect-actions";
 import { RichText } from "./rich-text";
+import { Waiting } from "./shell";
 import { Confirm, Sheet } from "./sheet";
 import { ActionBar, BackLink, HOME, keepPicked, StatusPill, talkHref, WITH_ACTIONS } from "./ui";
 
@@ -23,6 +24,7 @@ type Doing = Action | "modifier" | "supprimer" | "bloquer" | null;
 
 export function ProspectFiche({ id }: { id: string }) {
   const s = useProspection();
+  const whole = useWholeList();
   const router = useRouter();
   const p = s.prospects.find((x) => x.id === id);
   const [doing, setDoing] = React.useState<Doing>(null);
@@ -34,6 +36,8 @@ export function ProspectFiche({ id }: { id: string }) {
     setDoing("noter");
     window.history.replaceState(null, "", window.location.pathname);
   }, []);
+  if (!p && whole === "charge") return <Waiting />;
+  if (!p && whole === "erreur") return <div role="alert" className="space-y-3"><BackLink href={`${HOME}/contacts`}>Prospects</BackLink><p>Cette fiche ne se charge pas. Vérifiez votre connexion, puis réessayez.</p><Button className="h-11 md:h-10" onClick={() => void loadRest()}>Réessayer</Button></div>;
   if (!p) return <div className="space-y-3"><BackLink href={`${HOME}/contacts`}>Prospects</BackLink><p>Ce prospect n&apos;est plus dans la liste.</p></div>;
 
   const blocked = isBlocked(p, s) || !!p.optedOut;

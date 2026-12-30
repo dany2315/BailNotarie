@@ -58,27 +58,81 @@ export function flush(): Promise<unknown> {
 }
 const busy = () => saving > 0 || timer !== null;
 
-type Loaded = Omit<ProspectionState, "prospects"> & { prospects: Array<Partial<Prospect> & Pick<Prospect, "id" | "history">> };
+type Row = Partial<Prospect> & Pick<Prospect, "id" | "history">;
+type Loaded = Omit<ProspectionState, "prospects"> & { prospects: Row[]; stamp: string; later: number };
 const BLANK: Omit<Prospect, "id" | "history"> = { societe: "", metier: "Autre", prenom: "", nom: "", email: "", telephone: "", site: "", ville: "", code_postal: "", siret: "", source: "", source_url: "", collecte_le: "", status: "a_contacter", relance: null, heure: null };
-/** Relit tout en base. Sans `force`, ne remplace jamais un changement en cours d'enregistrement. */
+const full = (rows: Row[]): Prospect[] => rows.map((p) => ({ ...BLANK, ...p }));
+
+/** Les personnes jamais contactées, relues seulement quand leur empreinte change. */
+let rest: { stamp: string; rows: Prospect[] } | null = null;
+let restFailed = false;
+let restLoading: Promise<void> | null = null;
+async function fetchRest() {
+  const res = await fetch("/interface/affiliation/prospection/donnees?partie=reste", { cache: "no-store" });
+  if (!res.ok) throw new Error(String(res.status));
+  const data = (await res.json()) as { stamp: string; prospects: Row[] };
+  return { stamp: data.stamp, rows: full(data.prospects) };
+}
+/** Ajoute ceux qui manquent, sans toucher aux fiches déjà là. Les plus récents d'abord ; ajouté à l'instant : tout en haut. */
+function withRest(prospects: Prospect[], rows: Prospect[], known = new Set(prospects.map((p) => p.id))): Prospect[] {
+  const date = (p: Prospect) => p.cree ?? Number.MAX_SAFE_INTEGER;
+  return [...prospects, ...rows.filter((p) => !known.has(p.id))].sort((a, b) => date(b) - date(a));
+}
+/** Complète la liste derrière la page déjà affichée. */
+export function loadRest(): Promise<void> {
+  restLoading ??= (async () => {
+    if (restFailed) { restFailed = false; emit(); }
+    // Une fiche supprimée pendant la lecture ne doit pas revenir avec elle.
+    const already = state.prospects.map((p) => p.id);
+    try {
+      const got = await fetchRest();
+      if (!state.later) return;
+      rest = got;
+      const known = new Set([...already, ...[...base.prospects, ...state.prospects].map((p) => p.id)]);
+      const complete = (s: ProspectionState): ProspectionState => ({ ...s, later: 0, prospects: withRest(s.prospects, got.rows, known) });
+      // Lecture seule : rien à renvoyer au serveur.
+      if (base === state) base = state = complete(state);
+      else { base = complete(base); state = complete(state); }
+    } catch {
+      restFailed = true;
+    } finally {
+      restLoading = null;
+      emit();
+    }
+  })();
+  return restLoading;
+}
+
+/** Une lecture à la fois : au retour sur l'onglet, plusieurs écrans la demandent ensemble. */
+let reading = false;
+/** Relit la base. Sans `force`, ne remplace jamais un changement en cours d'enregistrement. */
 export async function loadProspection(force = false) {
-  if (!force && (busy() || status === "charge")) return;
+  if (!force && (busy() || reading)) return;
+  reading = true;
   if (status !== "pret") { status = "charge"; emit(); }
   try {
     const res = await fetch("/interface/affiliation/prospection/donnees", { cache: "no-store" });
     if (!res.ok) throw new Error(String(res.status));
     const data = (await res.json()) as Loaded;
+    // Déjà complète à l'écran, elle le reste : les personnes ajoutées ou parties sont relues avant de la remplacer.
+    if (data.later && rest?.stamp !== data.stamp && status === "pret" && !state.later) rest = await fetchRest();
+    const rows = !data.later ? [] : rest?.stamp === data.stamp || (status === "pret" && !state.later) ? rest!.rows : null;
     if (!force && busy()) return;
     if (timer) clearTimeout(timer);
     timer = null;
     // Les longs messages déjà ouverts restent affichés.
     const texts = new Map(state.prospects.flatMap((p) => p.history.flatMap((e) => (e.text ? [[e.id, e.text] as const] : []))));
-    state = { ...data, prospects: data.prospects.map((p) => ({ ...BLANK, ...p, history: p.history.map((e) => (e.more && texts.has(e.id) ? { ...e, text: texts.get(e.id), more: undefined } : e)) })) };
+    const { stamp: _stamp, prospects, ...others } = data;
+    const shown = full(prospects).map((p) => (p.history.some((e) => e.more && texts.has(e.id)) ? { ...p, history: p.history.map((e) => (e.more && texts.has(e.id) ? { ...e, text: texts.get(e.id), more: undefined } : e)) } : p));
+    state = { ...others, later: rows ? 0 : data.later, prospects: rows ? withRest(shown, rows) : shown };
     base = state;
+    if (!rows) void loadRest();
     status = "pret";
     loadedAt = Date.now();
   } catch {
     if (status !== "pret") status = "erreur";
+  } finally {
+    reading = false;
   }
   emit();
 }
@@ -100,7 +154,7 @@ export async function loadTexts(ids: string[]) {
 }
 
 function subscribe(listener: () => void) {
-  if (status === "vide") {
+  if (status === "vide" && !listeners.size) {
     queueMicrotask(() => void loadProspection());
     // Au retour sur l'onglet, des e-mails ont pu partir ou être ouverts.
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Date.now() - loadedAt > 30_000 && listeners.size) void loadProspection(); else if (document.visibilityState === "hidden") void flush(); });
@@ -110,6 +164,8 @@ function subscribe(listener: () => void) {
   return () => void listeners.delete(listener);
 }
 export const useProspection = () => React.useSyncExternalStore(subscribe, () => state, () => EMPTY);
+/** La liste entière est là, arrive encore, ou n'a pas pu être lue. */
+export const useWholeList = () => React.useSyncExternalStore(subscribe, () => (!state.later ? "pret" : restFailed ? "erreur" : "charge"), () => "charge" as const);
 export const useProspectionStatus = () => React.useSyncExternalStore(subscribe, () => status, () => "vide" as const);
 
 function commit(next: ProspectionState) {
@@ -121,7 +177,10 @@ function commit(next: ProspectionState) {
 export const getProspection = () => state;
 export const patchProspection = (patch: Partial<ProspectionState>) => commit({ ...state, ...patch });
 /** Annuler ne touche pas aux campagnes créées ou supprimées entre-temps : en recréer une renverrait ses e-mails. */
-export const restoreProspection = (previous: ProspectionState) => commit({ ...previous, campaigns: state.campaigns.map((c) => previous.campaigns.find((x) => x.id === c.id) ?? c), pros: state.pros, day: state.day });
+export const restoreProspection = (previous: ProspectionState) => commit({ ...previous,
+  // Retenu avant l'arrivée du reste de la liste : il ne doit pas passer pour supprimé.
+  ...(previous.later && !state.later && rest ? { later: 0, prospects: withRest(previous.prospects, rest.rows) } : {}),
+  campaigns: state.campaigns.map((c) => previous.campaigns.find((x) => x.id === c.id) ?? c), pros: state.pros, day: state.day });
 
 /** Envoie un e-mail écrit pour une seule personne, puis relit la fiche. */
 export async function sendEmail(id: string, draft: { subject: string; body: string }) {

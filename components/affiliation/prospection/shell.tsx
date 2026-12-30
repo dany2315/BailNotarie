@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { loadProspection, todayTasks, useProspection, useProspectionStatus } from "@/lib/prospection/store";
+import { loadProspection, loadRest, todayTasks, useProspection, useProspectionStatus, useWholeList } from "@/lib/prospection/store";
 import { TEAM_NOTIFICATION_EVENT } from "@/components/notifications/team-live";
 import { cn } from "@/lib/utils";
 import { TOUCH } from "./sheet";
@@ -12,11 +12,16 @@ import { HOME, Pill, TRACK, usePill } from "./ui";
 
 const PAGES = [["", "Aujourd'hui"], ["/messagerie", "Messagerie"], ["/contacts", "Prospects"], ["/campagnes", "Campagnes"]] as const;
 
+/** Un import cherche les doublons, une campagne choisit parmi tout le monde : ces pages attendent la liste entière. */
+const WHOLE = ["/importer", "/campagnes/nouvelle"];
+
 /** Reste en place d'une page à l'autre : l'onglet touché s'allume tout de suite. */
 export function ProspectionShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() ?? "";
   const main = PAGES.some(([path]) => pathname === `${HOME}${path}`);
-  const status = useProspectionStatus();
+  const loaded = useProspectionStatus();
+  const whole = useWholeList();
+  const status = loaded === "pret" && WHOLE.some((path) => pathname === `${HOME}${path}`) ? whole : loaded;
   // Une réponse arrive : la liste se met à jour sans recharger la page.
   React.useEffect(() => {
     const onLive = (e: Event) => { const key = (e as CustomEvent<{ eventKey?: string }>).detail?.eventKey; if (key?.startsWith("PROSPECT_")) void loadProspection(); };
@@ -27,13 +32,15 @@ export function ProspectionShell({ children }: { children: React.ReactNode }) {
     <div data-prospection className={cn("space-y-5", TOUCH)}>
       {main && <Pages pathname={pathname} />}
       {status === "pret" ? children : status === "erreur" ? (
-        <div role="alert" className="rounded-xl border bg-card p-8 text-center"><p className="font-semibold">La prospection ne se charge pas</p><p className="mt-1 text-sm text-muted-foreground">Vérifiez votre connexion, puis réessayez.</p><Button className="mt-4 h-11 md:h-10" onClick={() => void loadProspection()}>Réessayer</Button></div>
+        <div role="alert" className="rounded-xl border bg-card p-8 text-center"><p className="font-semibold">La prospection ne se charge pas</p><p className="mt-1 text-sm text-muted-foreground">Vérifiez votre connexion, puis réessayez.</p><Button className="mt-4 h-11 md:h-10" onClick={() => void (loaded === "pret" ? loadRest() : loadProspection())}>Réessayer</Button></div>
       ) : (
-        <div role="status" className="space-y-5"><span className="sr-only">Chargement de la prospection</span><div className="h-9 w-56 animate-pulse rounded-lg bg-slate-200/70 motion-reduce:animate-none dark:bg-muted" /><div className="h-24 animate-pulse rounded-xl bg-slate-200/70 motion-reduce:animate-none dark:bg-muted" /><div className="h-72 animate-pulse rounded-xl bg-slate-200/70 motion-reduce:animate-none dark:bg-muted" /></div>
+        <Waiting />
       )}
     </div>
   );
 }
+
+export const Waiting = () => <div role="status" className="space-y-5"><span className="sr-only">Chargement de la prospection</span><div className="h-9 w-56 animate-pulse rounded-lg bg-slate-200/70 motion-reduce:animate-none dark:bg-muted" /><div className="h-24 animate-pulse rounded-xl bg-slate-200/70 motion-reduce:animate-none dark:bg-muted" /><div className="h-72 animate-pulse rounded-xl bg-slate-200/70 motion-reduce:animate-none dark:bg-muted" /></div>;
 
 function Pages({ pathname }: { pathname: string }) {
   const s = useProspection();

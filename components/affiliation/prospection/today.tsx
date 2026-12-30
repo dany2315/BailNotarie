@@ -44,7 +44,7 @@ export function Today() {
   const shown = all ? list : list.slice(0, FIRST);
   const total = tasks.length + done.length;
   const first = list.find(doOf);
-  const fresh = tasks.length ? 0 : s.prospects.filter((p) => p.status === "a_contacter").length;
+  const fresh = tasks.length ? 0 : s.prospects.filter((p) => p.status === "a_contacter").length + (s.later ?? 0);
   return (
     <div className="space-y-5">
       {tasks.length > 0 && <div className="space-y-4 rounded-2xl border bg-card p-4 sm:flex sm:items-center sm:gap-6 sm:space-y-0 sm:p-5">

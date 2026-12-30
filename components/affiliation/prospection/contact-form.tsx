@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { addProspect, displayName, cleanEmail, cleanPhone, cleanSiret, editProspect, findSame, JOBS, knownPro, useProspection, type Contact, type Job, type Prospect } from "@/lib/prospection/store";
+import { addProspect, displayName, cleanEmail, cleanPhone, cleanSiret, editProspect, findSame, JOBS, knownPro, loadRest, useProspection, useWholeList, type Contact, type Job, type Prospect } from "@/lib/prospection/store";
 import { Sheet, SheetFooter, useKept } from "./sheet";
 import { ficheHref } from "./ui";
 
@@ -42,7 +42,9 @@ function Form({ prospect, onAdded, close }: { prospect?: Prospect; onAdded?: (id
   const twin = others.map((p) => ({ p, why: findSame(clean, p) })).find((x) => x.why);
   const blocked = !prospect && s.blocked.some((b) => findSame(clean, b));
   const pro = !prospect && clean.societe ? knownPro(clean, s) : undefined;
-  const stop = blocked || !!twin || !!pro;
+  // Un doublon se cherche dans toute la liste : tant qu'elle arrive, on n'enregistre pas.
+  const whole = useWholeList();
+  const stop = blocked || !!twin || !!pro || whole !== "pret";
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -77,7 +79,9 @@ function Form({ prospect, onAdded, close }: { prospect?: Prospect; onAdded?: (id
       </div>
       {blocked ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm font-medium text-red-900">Cette personne est dans « Ne plus contacter ». Elle ne peut pas être ajoutée.</p>
         : twin ? <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Déjà dans la liste ({twin.why}) : <Link className="font-semibold underline" href={ficheHref(twin.p.id)}>{displayName(twin.p)}</Link></p>
-        : pro ? <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Déjà partenaire : <Link className="font-semibold underline" href={`/interface/affiliation/${pro.id}`}>{pro.company}</Link></p> : null}
+        : pro ? <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Déjà partenaire : <Link className="font-semibold underline" href={`/interface/affiliation/${pro.id}`}>{pro.company}</Link></p>
+        : whole === "erreur" ? <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">La liste n&apos;a pas pu être lue en entier, pour vérifier les doublons.<Button type="button" variant="outline" className="h-11 md:h-9" onClick={() => void loadRest()}>Réessayer</Button></div>
+        : whole === "charge" ? <p role="status" className="text-sm text-muted-foreground">Vérification des doublons…</p> : null}
       <SheetFooter className="max-md:flex-col-reverse"><Button type="button" variant="outline" onClick={cancel}>Annuler</Button><Button type="submit" disabled={stop}>{prospect ? "Enregistrer" : "Ajouter le prospect"}</Button></SheetFooter>
     </form>
   );
