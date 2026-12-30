@@ -12,7 +12,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { DateInput } from "@/components/ui/date-picker";
 import { updateBailTermsAdmin } from "@/lib/actions/admin-bail-edit";
 
-import { todayInFrance } from "@/lib/bail/dates";
+import { EFFECTIVE_DATE_MIN_YEAR } from "@/lib/bail/dates";
+import { EffectiveDateNotice } from "@/components/shared/effective-date-notice";
 export type BailTermField =
   | "bailType"
   | "bailFamily"
@@ -134,10 +135,8 @@ export function BailTermsEditor({ bailId, title, fields }: { bailId: string; tit
                     id={id}
                     value={value}
                     onChange={set}
-                    fromYear={year - 30}
+                    fromYear={f.field === "effectiveDate" ? EFFECTIVE_DATE_MIN_YEAR : year - 30}
                     toYear={year + 30}
-                    // Nouvelle date de prise d'effet : jamais avant aujourd'hui (la date de fin n'est pas saisie).
-                    minDate={f.field === "effectiveDate" ? todayInFrance() : undefined}
                   />
                 ) : (
                   <div className="relative">
@@ -154,6 +153,7 @@ export function BailTermsEditor({ bailId, title, fields }: { bailId: string; tit
                     </span>
                   </div>
                 )}
+                {f.field === "effectiveDate" && <EffectiveDateNotice value={value} />}
                 {f.help && <span className="text-xs text-muted-foreground">{f.help}</span>}
                 {f.optional && value && (
                   <button type="button" className="w-fit text-xs font-medium text-primary underline-offset-2 hover:underline" onClick={() => set("")}>

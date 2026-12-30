@@ -50,7 +50,7 @@ import { readAgreementSnapshot, recordTenantAgreement, settleTenantAgreement } f
 import { attachPaymentToBail, verifyFeePayment } from "@/lib/payments/dossier-payment";
 import { dossierFeeCents } from "@/lib/utils/dossier-fee";
 import { isBailPaidById } from "@/lib/payments/paid-check";
-import { DATES_REQUIRED_WITH_TENANT, assertEffectiveDateNotPast, assertPaymentDay, missingTenantDates } from "@/lib/bail/dates";
+import { DATES_REQUIRED_WITH_TENANT, assertEffectiveDate, assertPaymentDay, missingTenantDates } from "@/lib/bail/dates";
 import { computeBailEndDate } from "@/lib/utils/bail-duration";
 import { birthDateIssue, regimeIfMarried } from "@/lib/utils/person-checks";
 import { SENT_DOCUMENTS } from "@/lib/complements/sent";
@@ -165,8 +165,8 @@ export async function createFullClient(data: unknown) {
   // Essayer d'abord avec le schéma complet (avec bien, bail, locataire)
   try {
     const validated = createFullClientWithPropertySchema.parse(data);
-    // Date de prise d'effet passée : refusée avant de créer quoi que ce soit (m2).
-    assertEffectiveDateNotPast(validated.bailEffectiveDate ?? null);
+    // Date de prise d'effet à l'année fausse : refusée avant de créer quoi que ce soit.
+    assertEffectiveDate(validated.bailEffectiveDate ?? null);
     assertPaymentDay(validated.bailPaymentDay);
 
     const providedPersons = Array.isArray((validated as any).persons)
@@ -1128,8 +1128,8 @@ export async function submitOwnerForm(data: unknown, paymentIntentId?: string) {
   if (tenantOnBail && missingTenantDates({ effectiveDate: validated.bailEffectiveDate, paymentDay: validated.bailPaymentDay }).length > 0) {
     throw new Error(DATES_REQUIRED_WITH_TENANT);
   }
-  // Date déjà enregistrée sur le bail (étapes précédentes) : acceptée telle quelle, même passée depuis.
-  assertEffectiveDateNotPast(validated.bailEffectiveDate ?? null, ownerIntakeLink?.bail ? ownerIntakeLink.bail.effectiveDate ?? null : undefined);
+  // Date passée acceptée (locataire déjà en place) ; seule une année fausse est refusée.
+  assertEffectiveDate(validated.bailEffectiveDate ?? null, ownerIntakeLink?.bail ? ownerIntakeLink.bail.effectiveDate ?? null : undefined);
   assertPaymentDay(validated.bailPaymentDay, ownerIntakeLink?.bail?.paymentDay ?? null);
 
   // Utiliser le bail existant ou en créer un nouveau

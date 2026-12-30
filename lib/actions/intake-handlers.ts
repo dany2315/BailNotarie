@@ -18,7 +18,7 @@ import { commercialTermsFromForm, entrepriseCommercialFields } from "@/lib/utils
 import { entrepriseRegistryFields } from "@/lib/services/company-registry";
 import { readAgreementSnapshot, settleTenantAgreement } from "@/lib/bail/tenant-agreement";
 import { installationsFromForm } from "@/lib/utils/installations";
-import { DATES_REQUIRED_WITH_TENANT, assertEffectiveDateNotPast, assertPaymentDay, effectiveDateGiven, missingTenantDates } from "@/lib/bail/dates";
+import { DATES_REQUIRED_WITH_TENANT, assertEffectiveDate, assertPaymentDay, effectiveDateGiven, missingTenantDates } from "@/lib/bail/dates";
 import { computeBailEndDate } from "@/lib/utils/bail-duration";
 
 /**
@@ -484,7 +484,7 @@ export async function handleOwnerBailStep(
       if (securityDeposit !== undefined) updateData.securityDeposit = securityDeposit;
       if (payload.bailEffectiveDate) {
         updateData.effectiveDate = new Date(payload.bailEffectiveDate);
-        assertEffectiveDateNotPast(updateData.effectiveDate, intakeLink.bail.effectiveDate ?? null);
+        assertEffectiveDate(updateData.effectiveDate, intakeLink.bail.effectiveDate ?? null);
       }
       if (payload.bailEndDate) updateData.endDate = new Date(payload.bailEndDate);
       if (payload.bailPaymentDay !== undefined) {
@@ -507,7 +507,7 @@ export async function handleOwnerBailStep(
       if (!propertyId) {
         throw new Error("PropertyId manquant pour créer le bail");
       }
-      if (payload.bailEffectiveDate) assertEffectiveDateNotPast(new Date(payload.bailEffectiveDate));
+      if (payload.bailEffectiveDate) assertEffectiveDate(new Date(payload.bailEffectiveDate));
       assertPaymentDay(payload.bailPaymentDay);
 
       const newBail = await tx.bail.create({
@@ -595,7 +595,7 @@ export async function handleOwnerTenantStep(
   if (missingTenantDates({ effectiveDate: tenantEffectiveDate, paymentDay: tenantPaymentDay }).length > 0) {
     throw new Error(DATES_REQUIRED_WITH_TENANT);
   }
-  assertEffectiveDateNotPast(tenantEffectiveDate, intakeLink.bail?.effectiveDate ?? null);
+  assertEffectiveDate(tenantEffectiveDate, intakeLink.bail?.effectiveDate ?? null);
   assertPaymentDay(payload.bailPaymentDay, intakeLink.bail?.paymentDay ?? null);
   // Date de fin : celle calculée par l'écran, sinon recalculée ici (type de bail + date de prise d'effet).
   const sentEndDate = payload.bailEndDate ? new Date(payload.bailEndDate) : null;

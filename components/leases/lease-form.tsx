@@ -26,7 +26,8 @@ import { RentControlAlert } from "@/components/ui/rent-control-alert";
 import { validateRentAmount } from "@/lib/utils/rent-validation";
 import type { RentValidationResult } from "@/lib/utils/rent-validation";
 
-import { todayInFrance } from "@/lib/bail/dates";
+import { EFFECTIVE_DATE_MIN_YEAR } from "@/lib/bail/dates";
+import { EffectiveDateNotice } from "@/components/shared/effective-date-notice";
 /** Vérifie que le bien possède les 13 éléments obligatoires pour une location meublée (Décret 2015-981) */
 function isPropertyMeuble(property: any): boolean {
   if (!property) return false;
@@ -480,12 +481,13 @@ export const LeaseForm = forwardRef<LeaseFormRef, LeaseFormProps>(function Lease
                     value={field.value}
                     onChange={field.onChange}
                     onBlur={field.onBlur}
-                    minDate={initialData?.id ? undefined : todayInFrance()}
+                    fromYear={EFFECTIVE_DATE_MIN_YEAR}
                     disabled={isLoading}
                     aria-invalid={!!form.formState.errors.effectiveDate}
                   />
                 )}
               />
+              <EffectiveDateNotice value={form.watch("effectiveDate") as string | Date | undefined} />
               {form.formState.errors.effectiveDate && (
                 <p className="text-sm text-destructive">
                   {form.formState.errors.effectiveDate.message}

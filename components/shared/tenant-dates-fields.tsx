@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { getBailTenantDates } from "@/lib/actions/leases";
+import { EffectiveDateNotice } from "@/components/shared/effective-date-notice";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
@@ -101,6 +102,7 @@ export function TenantDatesFields({
           />
         </div>
       </div>
+      <EffectiveDateNotice value={state.effectiveDate} />
     </div>
   );
 }

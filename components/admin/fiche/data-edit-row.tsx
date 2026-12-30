@@ -17,7 +17,8 @@ import { COMPLEX_OPTIONS, LEGAL_OPTIONS, SUBDIVISION_OPTIONS, TYPE_OPTIONS } fro
 import { updatePartyFieldAdmin } from "@/lib/actions/admin-bail";
 import { updateBailTermsAdmin } from "@/lib/actions/admin-bail-edit";
 import { updatePropertyDetailsAdmin } from "@/lib/actions/admin-property";
-import { todayInFrance } from "@/lib/bail/dates";
+import { EFFECTIVE_DATE_MIN_YEAR } from "@/lib/bail/dates";
+import { EffectiveDateNotice } from "@/components/shared/effective-date-notice";
 import { cn } from "@/lib/utils";
 
 /*
@@ -235,14 +236,16 @@ export function BailDataRow({
   const input = options ? (
     <Choice id={inputId} value={e.draft} onChange={e.setDraft} options={options} />
   ) : field.field === "effectiveDate" || field.field === "endDate" ? (
-    <DateInput
-      id={inputId}
-      value={e.draft}
-      onChange={e.setDraft}
-      fromYear={year - 30}
-      toYear={year + 30}
-      minDate={field.field === "effectiveDate" ? todayInFrance() : undefined}
-    />
+    <div className="flex flex-col gap-1.5">
+      <DateInput
+        id={inputId}
+        value={e.draft}
+        onChange={e.setDraft}
+        fromYear={field.field === "effectiveDate" ? EFFECTIVE_DATE_MIN_YEAR : year - 30}
+        toYear={year + 30}
+      />
+      {field.field === "effectiveDate" && <EffectiveDateNotice value={e.draft} />}
+    </div>
   ) : (
     <div className="relative">
       <Input
