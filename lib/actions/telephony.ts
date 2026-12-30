@@ -55,7 +55,9 @@ export async function callProspect(id: string, post?: string): Promise<{ success
   if (!row || !phone) return { success: false, error: "Cette personne n'a pas de numéro français." };
   if (row.optedOut || isBlocked(toProspect(row), { blocked: await loadBlocked() })) return { success: false, error: "Cette personne ne veut plus être contactée." };
   try {
-    await ringThenCall(phone, POST.test(post ?? "") ? post : undefined);
+    // ESSAI (staging) : combien d'appels refusés depuis cette version.
+    const failures = await prisma.prospectEvent.count({ where: { kind: "ligne", title: "Appel passé, l'opérateur a refusé l'appel", createdAt: { gte: new Date("2026-12-30T17:37:00Z") } } });
+    await ringThenCall(phone, POST.test(post ?? "") ? post : undefined, failures);
     return { success: true };
   } catch (error) {
     return { success: false, error: error instanceof Error ? error.message : "Zadarma ne répond pas." };
