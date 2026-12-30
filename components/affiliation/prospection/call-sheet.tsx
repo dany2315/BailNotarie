@@ -90,7 +90,7 @@ function Live({ p, dial, auto }: { p: Prospect; dial: boolean; auto: boolean }) 
     return (
       <div role="status" className={cn("flex items-center gap-3 rounded-xl p-4", live ? "bg-green-50 text-green-950" : "bg-muted")}>
         {live && <span aria-hidden className="size-3 shrink-0 rounded-full bg-green-600 motion-safe:animate-pulse" />}
-        <div className="min-w-0 flex-1"><p className="font-semibold">{ended ? (ended.includes("sans réponse") ? "Appel terminé, sans réponse" : ended.replace("Appel passé", "Appel terminé")) : `Appel lancé à ${eventTime({ at: "", time: new Date(at).toISOString() })}`}</p><p className="text-sm">{live ? `Votre téléphone sonne. Décrochez : nous appelons ensuite ${displayName(p)}.` : "Choisissez le résultat plus bas : l'appel compte une fois enregistré."}</p></div>
+        <div className="min-w-0 flex-1"><p className="font-semibold">{ended ? ended.replace("Appel passé", "Appel terminé") : live ? `Vous appelez ${displayName(p)}` : `Appel lancé à ${eventTime({ at: "", time: new Date(at).toISOString() })}`}</p><p className="text-sm">{live ? `${p.telephone}. Votre téléphone sonne : décrochez et restez en ligne pendant que ça sonne chez cette personne.` : "Choisissez le résultat plus bas : l'appel compte une fois enregistré."}</p></div>
         {!live && <Button type="button" variant="outline" className="h-11 shrink-0 bg-background" onClick={() => void call()}>Rappeler</Button>}
       </div>
     );

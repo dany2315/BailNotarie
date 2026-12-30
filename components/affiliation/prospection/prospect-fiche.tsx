@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowRight, ChevronDown, MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -30,12 +30,13 @@ export function ProspectFiche({ id }: { id: string }) {
   const [doing, setDoing] = React.useState<Doing>(null);
   const more = !!p?.history.some((e) => e.more);
   React.useEffect(() => { if (more) loadTexts([id]).catch(() => toast.error("Les messages complets ne se chargent pas")); }, [id, more]);
-  // Ouvert depuis une alerte d'appel : il reste à écrire ce qui s'est dit.
+  // Ouvert depuis l'écran d'appel, parfois alors que la fiche est déjà affichée : il reste à écrire ce qui s'est dit.
+  const toNote = useSearchParams().get("faire") === "appel";
   React.useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("faire") !== "appel") return;
+    if (!toNote) return;
     setDoing("noter");
     window.history.replaceState(null, "", window.location.pathname);
-  }, []);
+  }, [toNote]);
   if (!p && whole === "charge") return <Waiting />;
   if (!p && whole === "erreur") return <div role="alert" className="space-y-3"><BackLink href={`${HOME}/contacts`}>Prospects</BackLink><p>Cette fiche ne se charge pas. Vérifiez votre connexion, puis réessayez.</p><Button className="h-11 md:h-10" onClick={() => void loadRest()}>Réessayer</Button></div>;
   if (!p) return <div className="space-y-3"><BackLink href={`${HOME}/contacts`}>Prospects</BackLink><p>Ce prospect n&apos;est plus dans la liste.</p></div>;

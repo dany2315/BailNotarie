@@ -6,6 +6,7 @@ import { notifyTeamSafely, publishTeamEvent } from "@/lib/notifications/notify";
 import { sendPushToUsers } from "@/lib/notifications/push";
 import { cleanPhone, contactName } from "@/lib/prospection/rules";
 import { stopFollowUps, toProspect } from "@/lib/prospection/server";
+import { outcome } from "./zadarma";
 
 type Caller = { name: string; company: string; href: string; prospectId?: string };
 
@@ -76,7 +77,8 @@ export async function callEnded(form: Record<string, string>) {
   const seconds = Math.max(0, Number(form.duration) || 0);
   // Sans poste, c'est la messagerie ou l'accueil qui a répondu : personne ne lui a parlé.
   const answered = form.disposition === "answered" && (out || !!(form.internal || form.last_internal));
-  const title = out ? (answered ? `Appel passé, ${lasted(seconds)}` : "Appel passé, sans réponse") : answered ? `Appel reçu, ${lasted(seconds)}` : "Appel manqué";
+  const title = out ? (answered ? `Appel passé, ${lasted(seconds)}` : `Appel passé, ${outcome(form.disposition)}`) : answered ? `Appel reçu, ${lasted(seconds)}` : "Appel manqué";
+  if (!answered) console.info(`[téléphone] ${form.event} : ${form.disposition}, code ${form.status_code ?? "absent"}`);
   if (!out) await prisma.phoneCall.updateMany({ where: { id: form.pbx_call_id, endedAt: null }, data: { endedAt: new Date() } });
   if (who?.prospectId) {
     const id = who.prospectId;

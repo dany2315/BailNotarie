@@ -63,15 +63,34 @@ async function posts(): Promise<Post[]> {
 /** Le téléphone portable sonne comme pour n'importe quel appel, sans rien installer. */
 export const forwardPost = (id: string, digits: string) => call("POST", "/v1/pbx/redirection/", digits ? { pbx_number: id, status: "on", type: "phone", destination: digits, condition: "always" } : { pbx_number: id, status: "off" });
 
-export type PhoneState = { state: "absent" | "erreur" | "ailleurs" | "a_brancher" | "branche"; posts?: Post[]; number?: string; balance?: string; error?: string };
+/** Pourquoi un appel passé n'a pas eu de conversation, d'après ce qu'en dit Zadarma. */
+export function outcome(disposition: string | undefined): string {
+  const d = disposition ?? "";
+  if (/no money/.test(d)) return "bloqué, crédit Zadarma insuffisant";
+  if (/limit/.test(d)) return "bloqué, limite Zadarma atteinte";
+  if (/busy/.test(d)) return "ligne occupée";
+  if (/unallocated/.test(d)) return "numéro inexistant";
+  if (/failed/.test(d)) return "l'opérateur a refusé l'appel";
+  return "sans réponse";
+}
+/** Le dernier appel passé depuis hier, tel que Zadarma l'a compté. */
+async function lastOut(): Promise<PhoneState["last"]> {
+  const at = (days: number) => new Date(Date.now() + days * 864e5).toISOString().slice(0, 19).replace("T", " ");
+  const { stats } = await call<{ stats?: Array<{ callstart: string; destination: string | number; disposition: string; seconds: number; pbx_call_id?: string }> }>("GET", "/v1/statistics/pbx/", { start: at(-1), end: at(1), version: "2" });
+  const row = (stats ?? []).filter((x) => x.pbx_call_id?.startsWith("out") && String(x.destination).length >= 8).sort((a, b) => (a.callstart < b.callstart ? 1 : -1))[0];
+  return row && { phone: shown(String(row.destination).replace(/\D/g, "")), result: row.disposition === "answered" ? `${row.seconds} s de conversation` : outcome(row.disposition), code: row.disposition };
+}
+
+export type PhoneState = { last?: { phone: string; result: string; code: string }; state: "absent" | "erreur" | "ailleurs" | "a_brancher" | "branche"; posts?: Post[]; number?: string; balance?: string; error?: string };
 export async function phoneState(): Promise<PhoneState> {
   if (!phoneReady()) return { state: "absent" };
   try {
-    const [money, hook, numbers, list] = await Promise.all([
+    const [money, hook, numbers, list, last] = await Promise.all([
       call<{ balance: number; currency: string }>("GET", "/v1/info/balance/"),
       call<{ url?: string; notifications?: Record<string, string> }>("GET", "/v1/pbx/callinfo/"),
       call<{ info?: Array<{ number: string }> }>("GET", "/v1/direct_numbers/").catch(() => null),
       posts().catch(() => []),
+      lastOut().catch(() => undefined),
     ]);
     const url = hook.url?.trim() ?? "";
     const on = (["notify_start", "notify_answer", "notify_end", "notify_out_end"] as const).every((k) => hook.notifications?.[k] === "true");
@@ -79,6 +98,7 @@ export async function phoneState(): Promise<PhoneState> {
     return {
       state: url === hookUrl() ? (on ? "branche" : "a_brancher") : url ? "ailleurs" : "a_brancher",
       posts: list,
+      ...(last ? { last } : {}),
       balance: Number(money.balance).toLocaleString("fr-FR", { style: "currency", currency: money.currency || "EUR" }),
       ...(number ? { number: cleanPhone(number) || `+${number}` } : {}),
     };
