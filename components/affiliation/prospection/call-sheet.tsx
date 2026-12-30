@@ -137,7 +137,8 @@ function CallBody({ p, dial, close, queue }: { p: Prospect; dial: boolean; close
         {other ? <div className="grid grid-cols-2 gap-2">{(["numero", "stop"] as const).map(choice)}</div>
           : <button type="button" onClick={() => setOther(true)} className="min-h-11 w-full text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">Mauvais numéro, ou ne plus contacter</button>}
       </fieldset>
-      {out?.id === p.id && out.ended && <Button type="button" variant="outline" className="h-11 w-full gap-2" onClick={() => void launch(p).then((error) => { if (error) toast.error("L'appel n'est pas parti", { description: error }); })}><Phone className="size-4" />Rappeler</Button>}
+      {/* Sa place est gardée pendant l'appel : rien ne bouge sous le doigt au moment de raccrocher. */}
+      {out?.id === p.id && <Button type="button" variant="outline" className={cn("h-11 w-full gap-2", !out.ended && "invisible")} onClick={() => void launch(p).then((error) => { if (error) toast.error("L'appel n'est pas parti", { description: error }); })}><Phone className="size-4" />Rappeler</Button>}
       <div ref={extra} className="scroll-mb-28 space-y-3">
         {result === "interesse" && <RecapFields p={p} email={email} onEmail={setEmail} />}
         {result === "rappeler" && <MeetingFields value={when} onChange={setWhen} />}
