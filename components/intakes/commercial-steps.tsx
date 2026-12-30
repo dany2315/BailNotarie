@@ -21,7 +21,8 @@ import { DateInput } from "@/components/ui/date-picker";
 import { FileUpload } from "@/components/ui/file-upload";
 import { DocumentUploaded } from "./document-uploaded";
 import { computeBailEndDate, dateToIsoDay, formatDateFr } from "@/lib/utils/bail-duration";
-import { todayInFrance } from "@/lib/bail/dates";
+import { EFFECTIVE_DATE_MIN_YEAR, effectiveDateInPast } from "@/lib/bail/dates";
+import { EffectiveDateNotice } from "@/components/shared/effective-date-notice";
 import {
   CHARGE_ITEMS,
   CLAUSE_OPTIONS,
@@ -351,13 +352,14 @@ export function CommercialDurationStep({
               value={field.value ? dateValue(field.value) : undefined}
               onChange={(val) => field.onChange(val || "")}
               onBlur={field.onBlur}
-              minDate={todayInFrance()}
+              fromYear={EFFECTIVE_DATE_MIN_YEAR}
               aria-invalid={!!form.formState.errors.bailEffectiveDate}
             />
           )}
         />
         <FieldError form={form} path="bailEffectiveDate" />
-        {endDate && (
+        <EffectiveDateNotice value={effectiveDate as string | Date | undefined} endDate={endDate} />
+        {endDate && !effectiveDateInPast(endDate) && (
           <p className="text-sm text-muted-foreground">
             Le bail se terminera le <span className="font-medium text-foreground">{formatDateFr(endDate)}</span>.
           </p>

@@ -20,7 +20,7 @@ import { createBailAuditLog, getActorName, getClientDisplayName } from "@/lib/ac
 import { readAgreementSnapshot, settleTenantAgreement } from "@/lib/bail/tenant-agreement";
 import { attachPaymentToBail, verifyFeePayment } from "@/lib/payments/dossier-payment";
 import { HISTORICAL_PAYMENT_SELECT, PAID_WHERE, UNPAID_WHERE, isBailPaid, paymentKind } from "@/lib/payments/paid";
-import { DATES_REQUIRED_WITH_TENANT, PAYMENT_DAY_INVALID, assertEffectiveDateNotPast, assertPaymentDay, effectiveDateGiven, missingTenantDates } from "@/lib/bail/dates";
+import { DATES_REQUIRED_WITH_TENANT, PAYMENT_DAY_INVALID, assertEffectiveDate, assertPaymentDay, effectiveDateGiven, missingTenantDates } from "@/lib/bail/dates";
 import { computeBailEndDate } from "@/lib/utils/bail-duration";
 import { newBailAvailability, newBailBlockedMessage } from "@/lib/utils/bail-availability";
 import { SENT_DOCUMENTS } from "@/lib/complements/sent";
@@ -110,11 +110,11 @@ async function createLeaseUnguarded(data: unknown, paymentIntentId?: string, dra
   const validated = createLeaseSchema.parse(data);
   // Seuls l'équipe et les propriétaires créent un bail.
   if (!STAFF_ROLES.includes(user.role)) await requireProprietaireAuth();
-  // Date de prise d'effet passée refusée (sauf date déjà enregistrée sur le brouillon), avant tout autre effet.
+  // Date de prise d'effet à l'année fausse refusée, avant tout autre effet (une date passée est acceptée).
   const draft = draftBailId
     ? await prisma.bail.findUnique({ where: { id: draftBailId }, select: { effectiveDate: true, paymentDay: true } })
     : undefined;
-  assertEffectiveDateNotPast(validated.effectiveDate, draft === undefined ? undefined : draft?.effectiveDate ?? null);
+  assertEffectiveDate(validated.effectiveDate, draft === undefined ? undefined : draft?.effectiveDate ?? null);
   assertPaymentDay(validated.paymentDay, draft?.paymentDay ?? null);
   const paidIntent = paymentIntentId ? await assertBailPayment(paymentIntentId, user.id, draftBailId) : null;
 
@@ -377,7 +377,7 @@ export async function updateLease(data: unknown) {
   if (!bail) {
     throw new Error("Bail introuvable");
   }
-  if (updateData.effectiveDate) assertEffectiveDateNotPast(updateData.effectiveDate, bail.effectiveDate);
+  if (updateData.effectiveDate) assertEffectiveDate(updateData.effectiveDate, bail.effectiveDate);
   assertPaymentDay(updateData.paymentDay, bail.paymentDay);
 
   const propertyId = updateData.propertyId || bail.propertyId;
@@ -1121,7 +1121,7 @@ async function createTenantForLeaseUnguarded(data: unknown) {
   if (missingTenantDates({ effectiveDate: tenantEffectiveDate, paymentDay: tenantPaymentDay }).length > 0) {
     throw new Error(DATES_REQUIRED_WITH_TENANT);
   }
-  assertEffectiveDateNotPast(tenantEffectiveDate, bail.effectiveDate);
+  assertEffectiveDate(tenantEffectiveDate, bail.effectiveDate);
   assertPaymentDay(givenDay, bail.paymentDay);
 
   // Chercher une personne existante avec cet email (toutes profils confondus)
@@ -1657,7 +1657,7 @@ export async function saveBailDraft(data: {
   const draft = data.draftBailId
     ? await prisma.bail.findUnique({ where: { id: data.draftBailId }, select: { effectiveDate: true, paymentDay: true } })
     : undefined;
-  assertEffectiveDateNotPast(effectiveDate, draft === undefined ? undefined : draft?.effectiveDate ?? null);
+  assertEffectiveDate(effectiveDate, draft === undefined ? undefined : draft?.effectiveDate ?? null);
   assertPaymentDay(data.paymentDay, draft?.paymentDay ?? null);
   const endDate = data.endDate ? new Date(data.endDate) : null;
   const paymentDay = data.paymentDay ? (parseInt(data.paymentDay, 10) || null) : null;

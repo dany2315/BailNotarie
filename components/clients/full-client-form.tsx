@@ -28,7 +28,8 @@ import { FileUpload } from "@/components/ui/file-upload";
 import { NationalitySelect } from "@/components/ui/nationality-select";
 import { PhoneInput } from "@/components/ui/phone-input";
 
-import { todayInFrance } from "@/lib/bail/dates";
+import { EFFECTIVE_DATE_MIN_YEAR } from "@/lib/bail/dates";
+import { EffectiveDateNotice } from "@/components/shared/effective-date-notice";
 import { FAMILY_STATUS_LABELS, MATRIMONIAL_REGIME_LABELS } from "@/lib/utils/person-labels";
 import { getPropertyTypeLabel } from "@/lib/utils/property-labels";
 import { getPropertyLegalStatusLabel } from "@/lib/utils/legaleStatus-label";
@@ -859,12 +860,13 @@ export function FullClientForm({ onSubmit }: FullClientFormProps) {
                       value={field.value as string | undefined}
                       onChange={field.onChange}
                       onBlur={field.onBlur}
-                      minDate={todayInFrance()}
+                      fromYear={EFFECTIVE_DATE_MIN_YEAR}
                       disabled={isLoading}
                       aria-invalid={!!form.formState.errors.bailEffectiveDate}
                     />
                   )}
                 />
+                <EffectiveDateNotice value={form.watch("bailEffectiveDate") as string | Date | undefined} />
                 {form.formState.errors.bailEffectiveDate && (
                   <p className="text-sm text-destructive">{(form.formState.errors.bailEffectiveDate as any)?.message}</p>
                 )}

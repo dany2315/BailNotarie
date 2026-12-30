@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { NumberInputGroup } from "@/components/ui/number-input-group";
+import { EffectiveDateNotice } from "@/components/shared/effective-date-notice";
 import { DateInput } from "@/components/ui/date-picker";
 import { PhoneInput } from "@/components/ui/phone-input";
 import { NationalitySelect } from "@/components/ui/nationality-select";
@@ -846,6 +847,9 @@ function QuestionFields({ refQ, form, ctx }: { refQ: QuestionRef; form: FormLike
         <div className="grid gap-3 sm:grid-cols-2">
           <DateField form={form} path="bailEffectiveDate" label="Date de prise d'effet" />
           <NumberField form={form} path="bailPaymentDay" label="Jour de paiement du loyer" min={1} max={28} hint="Entre 1 et 28. Ex. : 5 pour le 5 de chaque mois." />
+          <div className="empty:hidden sm:col-span-2">
+            <EffectiveDateNotice value={values.bailEffectiveDate} />
+          </div>
         </div>
       );
     case "bail.rentRules": {
