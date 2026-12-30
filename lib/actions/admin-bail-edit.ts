@@ -20,7 +20,7 @@ import {
 } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { computeBailEndDate } from "@/lib/utils/bail-duration";
-import { EFFECTIVE_DATE_IN_PAST, PAYMENT_DAY_INVALID, effectiveDateInPast, paymentDayInvalid } from "@/lib/bail/dates";
+import { EFFECTIVE_DATE_INVALID, PAYMENT_DAY_INVALID, effectiveDateInvalid, paymentDayInvalid } from "@/lib/bail/dates";
 import { requireRole } from "@/lib/auth-helpers";
 import { createBailAuditLog, getActorName, getClientDisplayName, getClientGreetingName } from "@/lib/actions/bail-audit-log";
 import { resendSendEmail } from "@/lib/resend-rate-limited";
@@ -126,8 +126,8 @@ export async function updateBailTermsAdmin(data: unknown): Promise<Result> {
   const rentAmount = values.rentAmount ?? bail.rentAmount;
   const securityDeposit = values.securityDeposit ?? bail.securityDeposit;
   const effectiveDate = values.effectiveDate ? utcDate(values.effectiveDate) : bail.effectiveDate;
-  if (values.effectiveDate && effectiveDateInPast(effectiveDate, bail.effectiveDate)) {
-    return { success: false, error: EFFECTIVE_DATE_IN_PAST };
+  if (values.effectiveDate && effectiveDateInvalid(effectiveDate, bail.effectiveDate)) {
+    return { success: false, error: EFFECTIVE_DATE_INVALID };
   }
   if (values.paymentDay !== undefined && paymentDayInvalid(values.paymentDay, bail.paymentDay)) {
     return { success: false, error: PAYMENT_DAY_INVALID };

@@ -50,7 +50,8 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-import { PAYMENT_DAY_INVALID, paymentDayInvalid, todayInFrance } from "@/lib/bail/dates";
+import { EFFECTIVE_DATE_MIN_YEAR, PAYMENT_DAY_INVALID, effectiveDateInPast, paymentDayInvalid } from "@/lib/bail/dates";
+import { EffectiveDateNotice } from "@/components/shared/effective-date-notice";
 import { EmailCheckHint } from "@/components/shared/email-check-hint";
 // ─── Schema ──────────────────────────────────────────────────────────────────
 
@@ -894,7 +895,7 @@ export function CreateBailPageClient({
                     value={field.value}
                     onChange={field.onChange}
                     onBlur={field.onBlur}
-                    minDate={todayInFrance()}
+                    fromYear={EFFECTIVE_DATE_MIN_YEAR}
                     className="h-11"
                     aria-invalid={!!errors.effectiveDate}
                   />
@@ -903,7 +904,8 @@ export function CreateBailPageClient({
               {errors.effectiveDate && (
                 <p className="text-sm text-destructive">{errors.effectiveDate.message}</p>
               )}
-              {computedEndDate && (
+              <EffectiveDateNotice value={effectiveDate} endDate={computedEndDate} />
+              {computedEndDate && !effectiveDateInPast(computedEndDate) && (
                 <p className="text-sm text-muted-foreground">
                   Le bail se terminera le{" "}
                   <span className="font-medium text-slate-900">{formatDateFr(computedEndDate)}</span>

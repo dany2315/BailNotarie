@@ -158,7 +158,8 @@ import {
 import { Separator } from "../ui/separator";
 import { PaymentStep } from "./payment-step";
 
-import { todayInFrance } from "@/lib/bail/dates";
+import { EFFECTIVE_DATE_MIN_YEAR, effectiveDateInPast } from "@/lib/bail/dates";
+import { EffectiveDateNotice } from "@/components/shared/effective-date-notice";
 import { FAMILY_STATUS_LABELS } from "@/lib/utils/person-labels";
 import { surfaceWarning } from "@/lib/utils/surface";
 import { EmailCheckHint } from "@/components/shared/email-check-hint";
@@ -4739,7 +4740,7 @@ const BailStep = ({ form, propertyId, slice, token, showRentErrors, rentAdvanceR
               value={field.value ? toDateValue(field.value as any) : undefined}
               onChange={(val) => field.onChange(val || "")}
               onBlur={field.onBlur}
-              minDate={todayInFrance()}
+              fromYear={EFFECTIVE_DATE_MIN_YEAR}
               aria-invalid={!!form.formState.errors.bailEffectiveDate}
             />
           )}
@@ -4749,7 +4750,8 @@ const BailStep = ({ form, propertyId, slice, token, showRentErrors, rentAdvanceR
             {form.formState.errors.bailEffectiveDate.message as string}
           </p>
         )}
-        {computedBailEndDate && (
+        <EffectiveDateNotice value={watchedEffectiveDate as string | Date | undefined} endDate={computedBailEndDate} />
+        {computedBailEndDate && !effectiveDateInPast(computedBailEndDate) && (
           <p className="text-sm text-muted-foreground">
             Le bail se terminera le{" "}
             <span className="font-medium text-slate-900">{formatDateFr(computedBailEndDate)}</span>

@@ -31,31 +31,39 @@ export function effectiveDateGiven(bail: { effectiveDate?: MaybeDate; paymentDay
   return day(bail.effectiveDate) !== day(bail.createdAt);
 }
 
-/** Message commun : date de prise d'effet antérieure à aujourd'hui (décision de l'utilisateur du 17/11/2026, m2). */
-export const EFFECTIVE_DATE_IN_PAST = "La date de prise d'effet ne peut pas être dans le passé : choisissez aujourd'hui ou une date à venir.";
+/**
+ * Une date de prise d'effet passée est acceptée : le locataire peut déjà occuper le logement et le bail en
+ * cours être repris en bail notarié (décision de l'utilisateur du 30/12/2026, qui remplace le refus m2 du
+ * 17/11/2026). Les formulaires affichent un avertissement ; seule une année manifestement fausse est refusée.
+ */
+export const EFFECTIVE_DATE_MIN_YEAR = 1950;
+export const EFFECTIVE_DATE_INVALID = "La date de prise d'effet semble incorrecte : vérifiez l'année.";
 
 /** Jour d'aujourd'hui en France, au format AAAA-MM-JJ (celui des champs de date). */
 export function todayInFrance(now: Date = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
 
+/** La date de prise d'effet est-elle passée ? Aujourd'hui : non. Sert à avertir, jamais à refuser. */
+export function effectiveDateInPast(value: MaybeDate, now: Date = new Date()): boolean {
+  const given = day(value);
+  return !!given && given < todayInFrance(now);
+}
+
 /**
- * La date de prise d'effet saisie est-elle dans le passé ? Aujourd'hui est accepté.
- *
- * Seule une date nouvelle ou modifiée est refusée : avec `previous` (la date déjà enregistrée), une date
- * inchangée passe toujours, pour ne jamais bloquer un dossier existant dont la date est entre-temps passée
- * (bail déjà en cours, modification d'un autre champ par l'équipe…).
+ * Année manifestement fausse (« 0202 », « 1025 »…) ? Avec `previous` (la date déjà enregistrée), une date
+ * inchangée passe toujours, pour ne jamais bloquer un dossier existant.
  */
-export function effectiveDateInPast(value: MaybeDate, previous?: MaybeDate, now: Date = new Date()): boolean {
+export function effectiveDateInvalid(value: MaybeDate, previous?: MaybeDate): boolean {
   const given = day(value);
   if (!given) return false;
   if (previous !== undefined && given === day(previous)) return false;
-  return given < todayInFrance(now);
+  return given < `${EFFECTIVE_DATE_MIN_YEAR}-01-01`;
 }
 
 /** Même contrôle, qui lève l'erreur à afficher. */
-export function assertEffectiveDateNotPast(value: MaybeDate, previous?: MaybeDate): void {
-  if (effectiveDateInPast(value, previous)) throw new Error(EFFECTIVE_DATE_IN_PAST);
+export function assertEffectiveDate(value: MaybeDate, previous?: MaybeDate): void {
+  if (effectiveDateInvalid(value, previous)) throw new Error(EFFECTIVE_DATE_INVALID);
 }
 
 /** Jour de paiement du loyer : du 1er au 28, un jour présent dans tous les mois (décision du 17/11/2026, m1). */

@@ -16,7 +16,7 @@ import { ensurePropertyGeocoded } from "@/lib/geocode";
 import { entrepriseRegistryFields } from "@/lib/services/company-registry";
 import { updateClientCompletionStatus, updatePropertyCompletionStatus } from "@/lib/utils/completion-status";
 import { FURNITURE_KEYS, isFurnishedBail } from "@/lib/rules/dossier-rules";
-import { EFFECTIVE_DATE_IN_PAST, PAYMENT_DAY_INVALID, effectiveDateInPast, paymentDayInvalid } from "@/lib/bail/dates";
+import { EFFECTIVE_DATE_INVALID, PAYMENT_DAY_INVALID, effectiveDateInvalid, paymentDayInvalid } from "@/lib/bail/dates";
 import { normalizePhoneNumber } from "@/lib/utils/phone-validation";
 import {
   questionErrors,
@@ -322,8 +322,8 @@ export async function checkAnswer(state: DossierState, ref: QuestionRef, answer:
   }
   // Dates du bail : mêmes règles que les formulaires (m1, m2) ; les valeurs déjà enregistrées restent acceptées.
   if (ref.id === "bail.dates" || ref.id === "commercial.duration") {
-    if (merged.bailEffectiveDate && effectiveDateInPast(merged.bailEffectiveDate, state.bail.effectiveDate ?? null)) {
-      return { ok: false, error: EFFECTIVE_DATE_IN_PAST, fieldErrors: { bailEffectiveDate: EFFECTIVE_DATE_IN_PAST } };
+    if (merged.bailEffectiveDate && effectiveDateInvalid(merged.bailEffectiveDate, state.bail.effectiveDate ?? null)) {
+      return { ok: false, error: EFFECTIVE_DATE_INVALID, fieldErrors: { bailEffectiveDate: EFFECTIVE_DATE_INVALID } };
     }
     if (paymentDayInvalid(merged.bailPaymentDay, state.bail.paymentDay ?? null)) {
       return { ok: false, error: PAYMENT_DAY_INVALID, fieldErrors: { bailPaymentDay: PAYMENT_DAY_INVALID } };
