@@ -3,12 +3,13 @@
 import * as React from "react";
 import { ChevronDown, Phone } from "lucide-react";
 import { toast } from "sonner";
+import { callNoted, calls, setCalls, useCalls, useRinging } from "@/components/notifications/live-call";
 import { CopyButton } from "@/components/pro/pro-ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { addDays, afterCallMail, CALL_RESULTS, callStep, canSend, contactName, displayName, eventTime, fill, isCall, lastNote, logCall, longDate, underName, useProspection, workday, type CallResult, type Prospect } from "@/lib/prospection/store";
+import { addDays, afterCallMail, CALL_RESULTS, callStep, canSend, contactName, displayName, fill, isCall, lastNote, logCall, longDate, underName, useProspection, workday, type CallResult, type Prospect } from "@/lib/prospection/store";
 import { cn } from "@/lib/utils";
 import { Script } from "./message-editor";
 import { MeetingFields, type When } from "./meeting";
@@ -35,71 +36,45 @@ export function CallSheet({ p, open, dial = true, onClose, queue }: { p: Prospec
 
 const GREEN = "h-12 w-full gap-2 bg-green-700 text-base text-white hover:bg-green-800";
 const startCall = async (id: string): Promise<{ success: true } | { success: false; error: string }> => (await fetch(`${HOME}/appeler`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, post: myPost() }) })).json();
-/** Le dernier appel lancé : deux appuis rapprochés ne font pas sonner deux fois. */
-let last = { id: "", at: 0 };
-
-/** Où en est l'appel lancé à `at`. La fin vient de Zadarma ; sans nouvelle, on ne prétend pas que l'appel dure encore. */
-function useCallEnd(id: string, at: number | null) {
-  const [ringing, setRinging] = React.useState(true);
-  const [ended, setEnded] = React.useState<string | null>(null);
-  React.useEffect(() => {
-    setRinging(true);
-    setEnded(null);
-    if (!at) return;
-    let done = false;
-    const ask = async () => {
-      if (done || document.visibilityState !== "visible") return;
-      // L'heure du serveur peut avoir quelques secondes d'écart avec celle de l'appareil.
-      const { ended: title } = await fetch(`${HOME}/appeler?${new URLSearchParams({ id, depuis: String(at - 5_000) })}`).then((r) => r.json()).catch(() => ({ ended: null }));
-      if (done || !title) return;
-      done = true;
-      setEnded(title);
-    };
-    const later = setTimeout(() => setRinging(false), Math.max(0, at + 45_000 - Date.now()));
-    const every = setInterval(() => void ask(), 5_000);
-    const onShow = () => void ask();
-    document.addEventListener("visibilitychange", onShow);
-    return () => { done = true; clearTimeout(later); clearInterval(every); document.removeEventListener("visibilitychange", onShow); };
-  }, [id, at]);
-  return { ringing, ended };
-}
-
 /** Notre téléphone sonne, puis la personne est appelée. Sans le numéro BailNotarie, c'est l'appareil qui compose. */
 function Live({ p, dial, auto }: { p: Prospect; dial: boolean; auto: boolean }) {
   const { phone } = useProspection();
-  const [state, setState] = React.useState<{ at: number } | { error: string } | null>(null);
+  const { out, in: received } = useCalls();
+  const [error, setError] = React.useState<string | null>(null);
+  const mine = out?.id === p.id ? out : null;
+  const ringing = useRinging(mine?.at ?? null);
   const call = async () => {
     const at = Date.now();
-    last = { id: p.id, at };
-    setState({ at });
+    setError(null);
+    setCalls({ out: { id: p.id, at, name: displayName(p), company: p.societe, phone: p.telephone, href: `${HOME}/contacts/${p.id}`, ended: null }, big: true });
     const result = await startCall(p.id).catch(() => ({ success: false as const, error: "La connexion a coupé." }));
     if (result.success) return;
-    last = { id: "", at: 0 };
-    setState({ error: result.error });
+    if (calls().out?.at === at) setCalls({ out: null });
+    setError(result.error);
   };
   React.useEffect(() => {
     if (!dial || !phone) return;
-    if (last.id === p.id && Date.now() - last.at < 60_000) setState({ at: last.at });
-    else if (auto) void call();
+    // Deux appuis rapprochés ne font pas sonner deux fois.
+    const now = calls().out;
+    if (auto && !(now?.id === p.id && Date.now() - now.at < 60_000)) void call();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const at = state && "at" in state ? state.at : null;
-  const { ringing, ended } = useCallEnd(p.id, at);
-  if (at) {
-    const live = ringing && !ended;
+  // Cette personne est au bout du fil : rien à lancer.
+  if (received.some((c) => c.prospectId === p.id && c.answered && !c.ended)) return null;
+  if (mine) {
+    const live = !mine.ended && ringing;
     return (
       <div role="status" className={cn("flex items-center gap-3 rounded-xl p-4", live ? "bg-green-50 text-green-950" : "bg-muted")}>
-        {live && <span aria-hidden className="size-3 shrink-0 rounded-full bg-green-600 motion-safe:animate-pulse" />}
-        <div className="min-w-0 flex-1"><p className="font-semibold">{ended ? ended.replace("Appel passé", "Appel terminé") : live ? `Vous appelez ${displayName(p)}` : `Appel lancé à ${eventTime({ at: "", time: new Date(at).toISOString() })}`}</p><p className="text-sm">{live ? `${p.telephone}. Votre téléphone sonne : décrochez et restez en ligne pendant que ça sonne chez cette personne.` : "Choisissez le résultat plus bas : l'appel compte une fois enregistré."}</p></div>
+        <div className="min-w-0 flex-1"><p className="font-semibold">{live ? "Décrochez et restez en ligne" : mine.ended ? mine.ended.replace("Appel passé", "Appel terminé") : "Appel en cours"}</p><p className="text-sm">{live ? "Votre téléphone sonne d'abord, puis celui de cette personne." : "Choisissez le résultat plus bas : l'appel compte une fois enregistré."}</p></div>
         {!live && <Button type="button" variant="outline" className="h-11 shrink-0 bg-background" onClick={() => void call()}>Rappeler</Button>}
       </div>
     );
   }
   return (
     <div className="space-y-3">
-      {state && "error" in state && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-900"><span className="font-semibold">L&apos;appel n&apos;est pas parti.</span> {state.error}</p>}
+      {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-900"><span className="font-semibold">L&apos;appel n&apos;est pas parti.</span> {error}</p>}
       <div className="flex gap-2">
-        {phone ? <Button type="button" className={GREEN} variant={dial ? "default" : "outline"} onClick={() => void call()}><Phone className="size-4" />{state ? "Réessayer" : "Appeler"}</Button>
+        {phone ? <Button type="button" className={GREEN} variant={dial ? "default" : "outline"} onClick={() => void call()}><Phone className="size-4" />{error ? "Réessayer" : "Appeler"}</Button>
           : <Button asChild className={GREEN}><a href={`tel:${p.telephone.replace(/\s/g, "")}`}><Phone className="size-4" />Appeler</a></Button>}
         <CopyButton text={p.telephone} label="Copier" done="Copié" className="h-12 shrink-0 rounded-md" />
       </div>
@@ -135,10 +110,18 @@ function CallBody({ p, dial, close, queue }: { p: Prospect; dial: boolean; close
     const l = label(k, CALL_RESULTS.find(([x]) => x === k)![1]);
     return <label key={k} className={cn("flex min-h-12 cursor-pointer items-center justify-center rounded-xl border px-2 py-2 text-center text-[15px] font-semibold leading-tight transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] motion-reduce:active:scale-100 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring", result === k ? "border-primary bg-primary/[0.09] text-primary" : "bg-card hover:bg-muted")}><input type="radio" name="resultat" className="sr-only" checked={result === k} onChange={() => choose(k)} />{l}</label>;
   };
+  // La bannière de l'appel devient une petite barre dès qu'on écrit ici.
+  React.useEffect(() => {
+    setCalls({ noting: p.id, ...(dial ? {} : { big: false }) });
+    return () => { if (calls().noting === p.id) setCalls({ noting: null, big: true }); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.id]);
+  const shrink = () => { if (calls().big) setCalls({ big: false }); };
   const save = (e: React.FormEvent) => {
     e.preventDefault();
     if (!result) return;
     const { mail } = logCall(p.id, result, note, when, who);
+    callNoted(p.id);
     forget();
     forgetWho();
     if (result === "interesse" && recap) void postRecap(p, address);
@@ -146,7 +129,7 @@ function CallBody({ p, dial, close, queue }: { p: Prospect; dial: boolean; close
     toast.success(`${displayName(p)} : ${label(result, CALL_RESULTS.find(([k]) => k === result)![1]).toLowerCase()}`, { description: mail && canSend(s) ? (mail <= s.day ? afterCallMail() : `Prochain e-mail le ${longDate(mail)}.`) : undefined });
   };
   return (
-    <form className="space-y-4" onSubmit={save}>
+    <form className="space-y-4" onSubmit={save} onClickCapture={shrink} onInputCapture={shrink}>
       {/* En enchaînant sa journée, on lit d'abord : l'appel attend un appui. */}
       <Live p={p} dial={dial} auto={!queue} />
       {known?.text && <div className="rounded-xl bg-amber-50 p-3 text-amber-950"><p className="text-[13px] font-semibold">À savoir</p><p className="line-clamp-4 whitespace-pre-line break-words text-[15px] leading-snug">{known.text}</p></div>}

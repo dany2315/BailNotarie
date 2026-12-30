@@ -21,14 +21,30 @@ export async function plugPhone(): Promise<PhoneState> {
   return phoneState();
 }
 
-export type LiveCall = { id: string; phone: string; name: string | null; company: string | null; href: string | null; prospectId: string | null; answered: boolean };
-/** L'appel qui sonne ou qui est en cours. */
-export async function currentCall(): Promise<LiveCall | null> {
+export type LiveCall = { id: string; phone: string; name: string | null; company: string | null; href: string | null; prospectId: string | null; answered: boolean; /** Depuis qu'il sonne, ou depuis qu'on a décroché. */ seconds: number; ended: string | null };
+/** Les appels reçus à montrer : ceux qui sonnent ou durent, puis ceux qui restent à noter. Plusieurs à la fois en cas de double appel. */
+export async function currentCalls(): Promise<LiveCall[]> {
   await requireStaff();
   const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000);
-  // Une fin d'appel perdue en route ne laisse pas l'écran affiché.
-  const row = await prisma.phoneCall.findFirst({ where: { endedAt: null, OR: [{ answeredAt: null, startedAt: { gte: ago(2) } }, { answeredAt: { gte: ago(60) } }] }, orderBy: { startedAt: "desc" } });
-  return row && { id: row.id, phone: row.phone, name: row.name, company: row.company, href: row.href, prospectId: row.prospectId, answered: !!row.answeredAt };
+  const rows = await prisma.phoneCall.findMany({
+    where: { OR: [
+      // Une fin d'appel perdue en route ne laisse pas l'écran affiché.
+      { endedAt: null, answeredAt: null, startedAt: { gte: ago(2) } },
+      { endedAt: null, answeredAt: { gte: ago(60) } },
+      { answeredAt: { not: null }, prospectId: { not: null }, endedAt: { gte: ago(120) } },
+    ] },
+    orderBy: { startedAt: "desc" }, take: 10,
+  });
+  const done = rows.filter((r) => r.endedAt);
+  const events = done.length ? await prisma.prospectEvent.findMany({ where: { prospectId: { in: done.map((r) => r.prospectId!) }, kind: { in: ["appel", "ligne"] }, createdAt: { gte: done[done.length - 1].startedAt } }, select: { id: true, prospectId: true, kind: true, title: true, createdAt: true } }) : [];
+  return rows
+    // Quelqu'un de l'équipe l'a déjà noté.
+    .filter((r) => !r.endedAt || !events.some((e) => e.kind === "appel" && e.prospectId === r.prospectId && e.createdAt >= r.startedAt))
+    .map((r) => ({
+      id: r.id, phone: r.phone, name: r.name, company: r.company, href: r.href, prospectId: r.prospectId, answered: !!r.answeredAt,
+      seconds: Math.max(0, Math.round((Date.now() - (r.answeredAt ?? r.startedAt).getTime()) / 1000)),
+      ended: r.endedAt ? events.find((e) => e.id === `ligne-${r.id}`)?.title ?? "Appel reçu" : null,
+    }));
 }
 
 const POST = /^\d{3}$/;
@@ -55,9 +71,7 @@ export async function callProspect(id: string, post?: string): Promise<{ success
   if (!row || !phone) return { success: false, error: "Cette personne n'a pas de numéro français." };
   if (row.optedOut || isBlocked(toProspect(row), { blocked: await loadBlocked() })) return { success: false, error: "Cette personne ne veut plus être contactée." };
   try {
-    // ESSAI (staging) : combien d'appels refusés depuis cette version.
-    const failures = await prisma.prospectEvent.count({ where: { kind: "ligne", title: "Appel passé, l'opérateur a refusé l'appel", createdAt: { gte: new Date("2026-12-30T17:37:00Z") } } });
-    await ringThenCall(phone, POST.test(post ?? "") ? post : undefined, failures);
+    await ringThenCall(phone, POST.test(post ?? "") ? post : undefined);
     return { success: true };
   } catch (error) {
     return { success: false, error: error instanceof Error ? error.message : "Zadarma ne répond pas." };

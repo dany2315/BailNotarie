@@ -114,19 +114,8 @@ export async function connectPhone() {
 }
 
 /** Fait sonner notre poste. Dès qu'on décroche, la personne est appelée avec le numéro BailNotarie. */
-export async function ringThenCall(phone: string, post?: string, failures = 0) {
-  const from = post || config().sip;
-  const to = dialable(phone);
-  // ESSAI (staging) : le même numéro passe au clavier de l'application et échoue ici. Après chaque échec, l'écriture suivante.
-  const line = failures % 4 === 3 ? (await call<{ sips?: Array<{ id: string }> }>("GET", "/v1/sip/").catch(() => null))?.sips?.[0]?.id : undefined;
-  const ways: Array<Record<string, string>> = [{ from, to: `+${to}`, sip: from }, { from, to }, { from, to: `00${to}`, sip: from }, { from, to, sip: line ? String(line) : from }];
-  const way = failures % ways.length;
-  try {
-    await call("GET", "/v1/request/callback/", ways[way]);
-    console.info(`[téléphone] rappel, écriture ${way + 1} acceptée`);
-  } catch (error) {
-    console.error(`[téléphone] rappel, écriture ${way + 1} refusée : ${error instanceof Error ? error.message : "inconnue"}`);
-    // La manière documentée, plutôt que rien.
-    await call("GET", "/v1/request/callback/", { from, to, sip: from });
-  }
+export async function ringThenCall(phone: string, post?: string) {
+  const sip = post || config().sip;
+  // Avec le « + ». Sans lui, Zadarma accepte la demande, puis coupe au moment d'appeler la personne (code 34).
+  await call("GET", "/v1/request/callback/", { from: sip, to: `+${dialable(phone)}`, sip });
 }
