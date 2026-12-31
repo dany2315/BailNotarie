@@ -57,7 +57,7 @@ function Header({ view, onWrite }: { view: View; onWrite: () => void }) {
       <div className="flex min-h-11 items-center justify-between gap-3">
         <h1 className="min-w-0 text-2xl font-bold sm:text-3xl">{title}</h1>
         <div className="flex shrink-0 items-center gap-1">
-        {view === "contacts" && s.prospects.length > 0 && <DropdownMenu>
+        {view === "contacts" && <DropdownMenu>
           <DropdownMenuTrigger asChild><Button className="h-11 shrink-0 gap-2 md:h-10"><Plus className="size-4" />Ajouter</Button></DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="[&_[role=menuitem]]:min-h-11"><DropdownMenuItem onSelect={() => setAdding(true)}><UserPlus className="size-4" />Un prospect</DropdownMenuItem><DropdownMenuItem asChild><Link href={`${HOME}/importer`}><FileUp className="size-4" />Un fichier</Link></DropdownMenuItem></DropdownMenuContent>
         </DropdownMenu>}
