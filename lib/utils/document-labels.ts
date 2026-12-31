@@ -11,7 +11,6 @@ export const documentKindLabels: Record<string, string> = {
   LIVRET_DE_FAMILLE: "Livret de famille",
   CONTRAT_DE_PACS: "Convention de PACS",
   CONTRAT_DE_MARIAGE: "Contrat de mariage",
-  BIRTH_CERTIFICATE: "Acte de naissance",
   DIAGNOSTICS: "Diagnostics",
   REGLEMENT_COPROPRIETE: "Règlement de copropriété",
   CAHIER_DE_CHARGE_LOTISSEMENT: "Règlement du lotissement",

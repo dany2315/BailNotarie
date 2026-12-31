@@ -169,15 +169,6 @@ export function partyDocumentRequirements(input: PartyDocumentInput): DocumentRe
       personIndex: index,
       level: "blocking",
     });
-    // Acte de naissance : jamais bloquant (jusqu'à 10 jours pour l'obtenir), inutile si la commune est raccordée à COMEDEC.
-    rules.push({
-      kind: DocumentKind.BIRTH_CERTIFICATE,
-      label: name ? `Acte de naissance de ${name}` : "Acte de naissance",
-      hint: "De moins de 3 mois",
-      target: "person",
-      personIndex: index,
-      level: "optional",
-    });
   });
   // Contrat de mariage ou convention de PACS : selon la situation de la personne principale.
   const primary = persons[0];

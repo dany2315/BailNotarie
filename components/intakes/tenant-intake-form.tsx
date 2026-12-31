@@ -1,6 +1,5 @@
 "use client";
 
-import { BirthCertificateUpload } from "@/components/intakes/birth-certificate-upload";
 import { TenantFeesNotice } from "@/components/leases/tenant-fees-notice";
 import { useStepBackGesture } from "@/hooks/use-step-back-gesture";
 import { unwrapAction } from "@/lib/utils/action-error";
@@ -2706,14 +2705,6 @@ export function TenantIntakeForm({ intakeLink: initialIntakeLink }: { intakeLink
                             />
                           </DocumentUploaded>
                         </div>
-                        <BirthCertificateUpload
-                          token={intakeLink.token}
-                          clientId={client?.id}
-                          disabled={isSubmitting}
-                          personIndex={index}
-                          birthPlace={person.birthPlace}
-                          onUploadStateChange={handleUploadStateChange}
-                        />
                       </div>
                     </div>
                   );

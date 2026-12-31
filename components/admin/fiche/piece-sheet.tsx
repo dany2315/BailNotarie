@@ -41,7 +41,6 @@ const HINTS: Record<string, string[]> = {
   DIAGNOSTICS: ["Tous les diagnostics obligatoires sont là", "Chacun est encore valable", "Pour ce logement"],
   TITLE_DEED: ["Lisible et complet", "Au nom du propriétaire", "Pour ce logement"],
   CONTRAT_DE_MARIAGE: ["Lisible et complet", "Au nom des deux époux"],
-  BIRTH_CERTIFICATE: ["Lisible et complet", "Daté de moins de 3 mois", "Au nom de la personne, avec la même date et le même lieu de naissance"],
   CONTRAT_DE_PACS: ["Lisible et complet", "Au nom des deux partenaires"],
   INSURANCE: ["Lisible", "En cours de validité", "Pour ce logement"],
 };

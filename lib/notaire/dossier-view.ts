@@ -14,8 +14,6 @@ import { FAMILY_STATUS_LABELS, MATRIMONIAL_REGIME_LABELS } from "@/lib/utils/per
 import { PERIOD_LABELS, ROOMS_LABELS } from "@/lib/utils/rent-cap";
 import { DESIGNATION_LABELS } from "@/lib/utils/designation";
 import { notaryFeesText } from "@/lib/utils/notary-cost";
-import { birthCertificates } from "@/lib/comedec";
-import { birthCertificateText, type BirthCertificateInfo } from "@/lib/utils/birth-commune";
 import { registryNotes } from "@/lib/utils/company-registry";
 import { FURNITURE_KEYS, isFurnishedBail } from "@/lib/rules/dossier-rules";
 import { formatPhone } from "@/lib/utils/phone-format";
@@ -90,8 +88,6 @@ export interface NotaireDossierView {
   bail: FactSection[];
   property: FactSection[];
   parties: DossierParty[];
-  /** Actes de naissance : commune raccordée à COMEDEC, acte fourni. */
-  birthCertificates: BirthCertificateInfo[];
   documents: DocumentGroup[];
   documentCount: number;
   diagnostics: any | null;
@@ -199,13 +195,12 @@ async function buildView(a: Assignment): Promise<NotaireDossierView> {
   const tenants = parties.filter((p) => p.profilType === ProfilType.LOCATAIRE);
 
   // Parties
-  const certificates = await birthCertificates(parties.filter((p) => p.type === ClientType.PERSONNE_PHYSIQUE).flatMap((p) => p.persons));
   const partyViews: DossierParty[] = [];
   for (const [role, list] of [
     ["OWNER", owners],
     ["TENANT", tenants],
   ] as const) {
-    for (const party of list) partyViews.push(partyView(party, role, bail?.id ?? null, commercial, new Map(certificates.map((c) => [c.personId, birthCertificateText(c)]))));
+    for (const party of list) partyViews.push(partyView(party, role, bail?.id ?? null, commercial));
   }
 
   // Bail
@@ -367,7 +362,6 @@ async function buildView(a: Assignment): Promise<NotaireDossierView> {
     bail: bailSections,
     property: propertySections,
     parties: partyViews,
-    birthCertificates: certificates,
     documents,
     documentCount: documents.reduce((n, g) => n + g.documents.length, 0),
     diagnostics,
@@ -386,7 +380,7 @@ async function buildView(a: Assignment): Promise<NotaireDossierView> {
   return view;
 }
 
-function partyView(party: Assignment["bail"] extends infer B ? (B extends { parties: Array<infer P> } ? P : never) : never, role: "OWNER" | "TENANT", bailId: string | null, commercial: boolean, certificates: Map<string, string>): DossierParty {
+function partyView(party: Assignment["bail"] extends infer B ? (B extends { parties: Array<infer P> } ? P : never) : never, role: "OWNER" | "TENANT", bailId: string | null, commercial: boolean): DossierParty {
   const company = party.type === ClientType.PERSONNE_MORALE && party.entreprise;
   const sections: FactSection[] = [];
   if (company) {
@@ -419,7 +413,6 @@ function partyView(party: Assignment["bail"] extends infer B ? (B extends { part
           ["Nom", person.lastName],
           ["Date de naissance", day(person.birthDate)],
           ["Lieu de naissance", person.birthPlace],
-          ["Acte de naissance", certificates.get(person.id) ?? null],
           ["Nationalité", person.nationality],
           ["Profession", person.profession],
           ["Situation familiale", person.familyStatus ? FAMILY_STATUS_LABELS[person.familyStatus] ?? person.familyStatus : null],

@@ -1,10 +1,8 @@
 // Module serveur (appelé par la tâche de fond, quelques minutes après l'assignation).
-import { BailFamille, BailMessageType, BailStatus, NotificationType, ProfilType, Role } from "@prisma/client";
+import { BailFamille, BailMessageType, BailStatus, ProfilType, Role } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { pusherServer } from "@/lib/pusher";
 import { notifyChatRecipients } from "@/lib/bail-chat-notify";
-import { notifyTeam } from "@/lib/notifications/notify";
-import { computeNotaryProvision } from "@/lib/utils/notary-cost";
 import { provisionMessageText } from "@/lib/notaire/provision-text";
 
 /** Le dossier est chez le notaire et la provision n'est pas encore versée. */
@@ -50,7 +48,6 @@ export async function sendProvisionMessages(bailId: string, notaireId: string): 
   const done = new Set(already.map((m) => m.recipientPartyId));
 
   const sent: string[] = [];
-  const roles: string[] = [];
   for (const recipient of recipients) {
     if (done.has(recipient.id)) continue;
     const content = provisionMessageText({ rentAmount: bail.rentAmount, shared, role: recipient.role, address: bail.property?.fullAddress });
@@ -62,7 +59,6 @@ export async function sendProvisionMessages(bailId: string, notaireId: string): 
       },
     });
     sent.push(message.id);
-    roles.push(recipient.role);
     try {
       await pusherServer.trigger(`presence-bail-${bailId}`, "new-message", { message: { ...message, createdAt: message.createdAt.toISOString() } });
     } catch (error) {
@@ -73,17 +69,5 @@ export async function sendProvisionMessages(bailId: string, notaireId: string): 
   if (sent.length === 0) return { sent, reason: "Déjà envoyé" };
 
   await prisma.dossierNotaireAssignment.update({ where: { id: assignment.id }, data: { provisionMessageSentAt: new Date() } });
-  await notifyTeam({
-    type: NotificationType.PROVISION_MESSAGE_SENT,
-    targetType: "BAIL",
-    targetId: bailId,
-    metadata: {
-      bailId,
-      notaireName: assignment.notaire.name,
-      provision: computeNotaryProvision(bail.rentAmount).total,
-      shared,
-      recipients: roles,
-    },
-  });
   return { sent };
 }

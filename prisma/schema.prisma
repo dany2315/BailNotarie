@@ -192,7 +192,7 @@ enum NotificationType {
   // Le propriétaire demande à retirer le locataire du dossier
   TENANT_REMOVAL_REQUESTED
   // Message automatique sur la provision, parti au nom du notaire
-  PROVISION_MESSAGE_SENT
+  PROVISION_MESSAGE_SENT // Plus envoyée : la date se lit sur la fiche du dossier
 }
 
 enum DocumentKind {
@@ -204,7 +204,7 @@ enum DocumentKind {
   TITLE_DEED
 
   ID_IDENTITY
-  BIRTH_CERTIFICATE // Acte de naissance de moins de 3 mois : facultatif, si la commune de naissance n'est pas raccordée à COMEDEC
+  BIRTH_CERTIFICATE // N'est pas demandé : le notaire l'obtient lui-même
   LIVRET_DE_FAMILLE // N'est plus demandé : gardé pour les pièces déjà envoyées
   CONTRAT_DE_PACS
   CONTRAT_DE_MARIAGE // Demandé seulement si le régime n'est pas la communauté légale
@@ -2214,16 +2214,4 @@ model TenantRemovalRequest {
   answer        String?             @db.Text
 
   @@index([bailId, status])
-}
-
-/// Communes consultées sur le site officiel : raccordées ou non à COMEDEC (le notaire obtient alors
-/// l'acte de naissance directement). Une réponse vaut pour tous les dossiers.
-model ComedecCommune {
-  /// Nom normalisé et département, par exemple « SARCELLES|95 »
-  key           String   @id
-  name          String
-  department    String
-  connected     Boolean
-  checkedAt     DateTime @default(now())
-  checkedByName String?
 }

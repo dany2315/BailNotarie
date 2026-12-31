@@ -53,9 +53,7 @@ import {
 import { cn } from "@/lib/utils";
 import { formatPhone } from "@/lib/utils/phone-format";
 import { format } from "date-fns";
-import { BirthCertificatesCard } from "@/components/leases/birth-certificates-card";
 import { TenantRemovalBanner } from "@/components/admin/tenant-removal-banner";
-import { birthCertificates } from "@/lib/comedec";
 import { DESIGNATION_LABELS } from "@/lib/utils/designation";
 import { notaryFeesText } from "@/lib/utils/notary-cost";
 import type { BailTermInput } from "@/components/admin/bail-terms-editor";
@@ -352,10 +350,8 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   const commonDocs = (docs: any[]) => docs.filter((doc: any) => !doc.personId && !doc.entrepriseId && !doc.bailId && !doc.propertyId);
 
   const stage = getStage(lease.status);
-  const [removalRequest, birthCertificateItems, provisionMessage] = await Promise.all([
+  const [removalRequest, provisionMessage] = await Promise.all([
     prisma.tenantRemovalRequest.findFirst({ where: { bailId: lease.id, status: "PENDING" }, orderBy: { createdAt: "desc" } }),
-    // Actes de naissance : commune raccordée à COMEDEC ou non, acte fourni ou pas.
-    birthCertificates([owner, tenant].filter((party: any) => party?.type === "PERSONNE_PHYSIQUE").flatMap((party: any) => party.persons ?? [])),
     prisma.dossierNotaireAssignment.findFirst({ where: { bailId: lease.id }, select: { provisionMessageSentAt: true } }),
   ]);
   const lastActivity = getLastActivity(lease.updatedAt, followUp.lastActivityAt);
@@ -2162,8 +2158,6 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
               ) : undefined
             }
           />
-
-          <BirthCertificatesCard items={birthCertificateItems} />
 
           {!paid && (
           <CheckSection

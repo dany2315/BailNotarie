@@ -206,7 +206,7 @@ export function partyPieceRows(data: PartyPoints, locked: boolean, verifiedKeys:
         id: holder.editor.id,
         title: holder.editor.title,
         fields: show(holder.editor.fields),
-        lastCheck: row.kind === DocumentKind.ID_IDENTITY ? "Lisible et en cours de validité" : row.kind === DocumentKind.BIRTH_CERTIFICATE ? "Daté de moins de 3 mois" : undefined,
+        lastCheck: row.kind === DocumentKind.ID_IDENTITY ? "Lisible et en cours de validité" : undefined,
       },
     };
   });
@@ -421,7 +421,6 @@ export function buildPartyPoints(
             target: { personId: person.id },
             labels: {
               [DocumentKind.ID_IDENTITY]: persons.length > 1 ? `Pièce d'identité · ${person.firstName || "personne"}` : "Pièce d'identité",
-              [DocumentKind.BIRTH_CERTIFICATE]: persons.length > 1 ? `Acte de naissance · ${person.firstName || "personne"}` : "Acte de naissance",
             },
           }),
         )

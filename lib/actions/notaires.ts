@@ -15,8 +15,6 @@ import { pusherServer } from "@/lib/pusher";
 import { createBailAuditLog, getActorName, getClientGreetingName } from "@/lib/actions/bail-audit-log";
 import { formatAgreementValue } from "@/lib/bail/agreement-terms";
 import { formatEuros, formatFrenchDate } from "@/lib/utils/email-format";
-import { birthCertificates } from "@/lib/comedec";
-import { birthCertificateText } from "@/lib/utils/birth-commune";
 import { notaireReviewForBail } from "@/lib/notaire/review";
 import { SENT_DOCUMENTS } from "@/lib/complements/sent";
 
@@ -164,7 +162,7 @@ async function assignDossierToNotaireUnguarded(data: unknown) {
       },
       parties: {
         include: {
-          persons: { orderBy: { isPrimary: "desc" }, include: { documents: { where: SENT_DOCUMENTS, select: { kind: true } } } },
+          persons: { where: { isPrimary: true }, take: 1 },
           entreprise: true,
         },
       },
@@ -274,10 +272,6 @@ async function assignDossierToNotaireUnguarded(data: unknown) {
     const ownerName = getClientGreetingName(ownerParty) || clientName;
     const tenantName = getClientGreetingName(tenantParty);
     const effectiveDate = formatFrenchDate(bail.effectiveDate);
-    // Communes de naissance raccordées ou non à COMEDEC, et actes déjà fournis.
-    const certificates = (
-      await birthCertificates(bail.parties.filter((party) => party.type === "PERSONNE_PHYSIQUE").flatMap((party) => party.persons))
-    ).map((item) => ({ name: item.personName, text: birthCertificateText(item) }));
 
     await resendSendEmail({
       from: "BailNotarie – Équipe <contact@bailnotarie.fr>",
@@ -293,7 +287,6 @@ async function assignDossierToNotaireUnguarded(data: unknown) {
         rentText: rent ? `${rent}${charges ? ` + ${charges} de charges` : ""}` : null,
         documentsVerified,
         effectiveDate,
-        birthCertificates: certificates,
         notes: validated.notes || undefined,
         interfaceUrl: `${process.env.NEXT_PUBLIC_URL || "https://www.bailnotarie.fr"}/notaire/dossiers/${assignment.id}`,
       }),

@@ -114,7 +114,6 @@ import { ownerFormSchema } from "@/lib/zod/client";
 import { OWNER_PERIODS, PERIOD_LABELS, ROOMS_LABELS } from "@/lib/utils/rent-cap";
 import { ERP_URL, INSTALLATION_PATHS, installationsToForm, requiredDiagnostics } from "@/lib/utils/installations";
 import { InstallationQuestions } from "@/components/properties/installation-questions";
-import { BirthCertificateUpload } from "@/components/intakes/birth-certificate-upload";
 import { DesignationQuestion } from "@/components/properties/designation-question";
 import { FeesSharedQuestion } from "@/components/leases/fees-shared-question";
 import {
@@ -5091,13 +5090,6 @@ const DocumentsStep = ({
                           />
                         </DocumentUploaded>
                       </div>
-                      <BirthCertificateUpload
-                        token={intakeLink.token}
-                        clientId={intakeLink.clientId}
-                        personIndex={index}
-                        birthPlace={person.birthPlace}
-                        onUploadStateChange={onUploadStateChange}
-                      />
                     </div>
                   </div>
                 );

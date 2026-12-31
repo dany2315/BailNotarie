@@ -79,7 +79,6 @@ export const ALERT_KINDS: AlertKind[] = [
   { key: "diagnostics", family: "clients", label: "Diagnostics à contrôler", on: true },
 
   { key: "notary-back", family: "notaire", label: "Le notaire est revenu en arrière", on: true },
-  { key: "provision-message", family: "notaire", label: "Message de provision envoyé aux clients", on: true },
   { key: "provision", family: "notaire", label: "Provision versée au notaire", on: true },
   { key: "signed", family: "notaire", label: "Bail signé", on: true },
   { key: "client-abandons", family: "notaire", label: "Le client abandonne", on: true, urgent: true },
@@ -123,7 +122,6 @@ const SIMPLE_KINDS: Record<string, string> = {
   CONTACT_REQUEST: "contact-request",
   BLOG_COMMENT: "blog-comment",
   TENANT_REMOVAL_REQUESTED: "tenant-removal",
-  PROVISION_MESSAGE_SENT: "provision-message",
 };
 
 const NOTARY_STEP_KINDS: Record<string, string> = {
@@ -510,7 +508,6 @@ export function describeNotification(input: NotificationInput): NotificationView
         body: sentences(
           `${capitalize(whoRole(meta))} a envoyé ses informations et ses pièces${sp(dossierRef(meta, "bail", "pour", isOwner(meta)))}`,
           clean(meta.diagnostics) && `Diagnostics : ${clean(meta.diagnostics)}`,
-          clean(meta.birthCertificates) && `Acte de naissance : ${clean(meta.birthCertificates)}`,
         ),
         level: "TODO",
         family: "clients",
@@ -697,21 +694,6 @@ export function describeNotification(input: NotificationInput): NotificationView
       });
 
     // ——— Notaire ———
-    case "PROVISION_MESSAGE_SENT": {
-      const both = Array.isArray(meta.recipients) && meta.recipients.includes("OWNER") && meta.recipients.includes("TENANT");
-      const onlyTenant = Array.isArray(meta.recipients) && !meta.recipients.includes("OWNER");
-      const amount = Number(meta.provision);
-      return view({
-        title: "Provision demandée aux clients",
-        body: `Le message automatique ${of(notaryName(meta) === "Le notaire" ? "le notaire" : notaryName(meta))} est parti ${both ? "au propriétaire et au locataire" : onlyTenant ? "au locataire" : "au propriétaire"}${sp(dossierRef(meta, "bail", "pour"))}${amount > 0 ? ` : provision de ${amount.toLocaleString("fr-FR")} €${meta.shared ? ", partagée en deux" : ""}` : ""}`,
-        level: "INFO",
-        family: "notaire",
-        icon: "chat",
-        href,
-        actionLabel: "Voir le dossier",
-        alert: true,
-      });
-    }
     case "COMPLEMENT_REQUESTED_BY_NOTAIRE": {
       const count = days(meta.count);
       return view({
