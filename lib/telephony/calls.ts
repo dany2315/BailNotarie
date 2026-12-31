@@ -11,9 +11,9 @@ import { outcome } from "./zadarma";
 type Caller = { name: string; company: string; href: string; prospectId?: string };
 
 /** Un standard peut servir à plusieurs personnes : celle avec qui nous avons échangé en dernier. */
-async function whoHas(phone: string): Promise<Caller | null> {
+async function whoHas(phone: string, prospectId?: string | null): Promise<Caller | null> {
   if (!phone) return null;
-  const rows = await prisma.prospect.findMany({ where: { telephone: phone }, include: { events: { where: { kind: { in: ["email", "whatsapp", "appel", "reponse"] } }, orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true } } } });
+  const rows = await prisma.prospect.findMany({ where: prospectId ? { id: prospectId } : { telephone: phone }, include: { events: { where: { kind: { in: ["email", "whatsapp", "appel", "reponse"] } }, orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true } } } });
   const last = (r: (typeof rows)[number]) => r.events[0]?.createdAt.getTime() ?? 0;
   const row = rows.sort((a, b) => last(b) - last(a))[0];
   if (row) {
@@ -29,6 +29,23 @@ async function whoHas(phone: string): Promise<Caller | null> {
 const outside = (value: string | undefined) => (value && value.replace(/\D/g, "").length >= 8 ? value : "");
 const readable = (raw: string) => cleanPhone(raw) || (/^\d+$/.test(raw) ? `+${raw}` : raw);
 const lasted = (seconds: number) => (seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min${seconds % 60 ? ` ${String(seconds % 60).padStart(2, "0")}` : ""}`);
+
+/** Un appel lancé depuis ce site : Zadarma ne dit pas d'où vient un appel passé. Gardé à part des appels reçus. */
+export const LAUNCH = "site-";
+const launch = (raw: string) => prisma.phoneCall.findFirst({ where: { id: { startsWith: LAUNCH }, phone: readable(raw), endedAt: null, startedAt: { gte: new Date(Date.now() - 3 * 3_600_000) } }, orderBy: { startedAt: "desc" } });
+const isOut = (form: Record<string, string>) => form.event.startsWith("NOTIFY_OUT_");
+const other = (form: Record<string, string>) => outside(isOut(form) ? form.destination : form.caller_id);
+
+/** Cet appel est-il déjà suivi ici : lancé d'ici, ou annoncé ici quand il a sonné ? */
+export async function followsCall(form: Record<string, string>): Promise<boolean> {
+  if (isOut(form)) return !!(await launch(other(form)));
+  return !!(await prisma.phoneCall.findUnique({ where: { id: form.pbx_call_id ?? "" }, select: { id: true } }));
+}
+/** Ce numéro est-il celui d'un prospect ou d'un partenaire de ce site ? Rien, si l'appel ne vient pas de l'extérieur. */
+export async function knowsNumber(form: Record<string, string>): Promise<boolean | null> {
+  const raw = other(form);
+  return raw ? !!(await whoHas(cleanPhone(raw))) : null;
+}
 
 const RINGS = 5;
 const RING_EVERY = 5_000;
@@ -73,13 +90,14 @@ export async function callEnded(form: Record<string, string>) {
   const out = form.event === "NOTIFY_OUT_END";
   const raw = outside(out ? form.destination : form.caller_id);
   if (!raw || !form.pbx_call_id) return;
-  const who = await whoHas(cleanPhone(raw));
+  const from = out ? await launch(raw) : null;
+  const who = await whoHas(cleanPhone(raw), from?.prospectId);
   const seconds = Math.max(0, Number(form.duration) || 0);
   // Sans poste, c'est la messagerie ou l'accueil qui a répondu : personne ne lui a parlé.
   const answered = form.disposition === "answered" && (out || !!(form.internal || form.last_internal));
   const title = out ? (answered ? `Appel passé, ${lasted(seconds)}` : `Appel passé, ${outcome(form.disposition)}`) : answered ? `Appel reçu, ${lasted(seconds)}` : "Appel manqué";
   if (!answered) console.info(`[téléphone] ${form.event} : ${form.disposition}, code ${form.status_code ?? "absent"}`);
-  if (!out) await prisma.phoneCall.updateMany({ where: { id: form.pbx_call_id, endedAt: null }, data: { endedAt: new Date() } });
+  if (!out || from) await prisma.phoneCall.updateMany({ where: { id: from?.id ?? form.pbx_call_id, endedAt: null }, data: { endedAt: new Date() } });
   if (who?.prospectId) {
     const id = who.prospectId;
     try {

@@ -11,6 +11,9 @@ const config = () => ({ key: env("ZADARMA_KEY"), secret: env("ZADARMA_SECRET"), 
 export const phoneReady = () => !!config().key && !!config().secret;
 export const hookUrl = () => `${siteUrl()}/api/webhooks/zadarma`;
 
+/** Zadarma prévient le vrai site, qui nous passe les appels de nos prospects d'essai. */
+const VRAI_SITE = /^https:\/\/(www\.)?bailnotarie\.fr\//;
+
 /** PHP : hash_hmac rend du texte hexadécimal, encodé ensuite en base64. */
 const sign = (text: string, secret: string) => Buffer.from(createHmac("sha1", secret).update(text).digest("hex")).toString("base64");
 
@@ -81,7 +84,7 @@ async function lastOut(): Promise<PhoneState["last"]> {
   return row && { phone: shown(String(row.destination).replace(/\D/g, "")), result: row.disposition === "answered" ? `${row.seconds} s de conversation` : outcome(row.disposition), code: row.disposition };
 }
 
-export type PhoneState = { last?: { phone: string; result: string; code: string }; state: "absent" | "erreur" | "ailleurs" | "a_brancher" | "branche"; posts?: Post[]; number?: string; balance?: string; error?: string };
+export type PhoneState = { last?: { phone: string; result: string; code: string }; state: "absent" | "erreur" | "relais" | "ailleurs" | "a_brancher" | "branche"; posts?: Post[]; number?: string; balance?: string; error?: string };
 export async function phoneState(): Promise<PhoneState> {
   if (!phoneReady()) return { state: "absent" };
   try {
@@ -96,7 +99,7 @@ export async function phoneState(): Promise<PhoneState> {
     const on = (["notify_start", "notify_answer", "notify_end", "notify_out_end"] as const).every((k) => hook.notifications?.[k] === "true");
     const number = numbers?.info?.[0]?.number;
     return {
-      state: url === hookUrl() ? (on ? "branche" : "a_brancher") : url ? "ailleurs" : "a_brancher",
+      state: url === hookUrl() ? (on ? "branche" : "a_brancher") : url ? (VRAI_SITE.test(url) && process.env.VERCEL_ENV !== "production" ? "relais" : "ailleurs") : "a_brancher",
       posts: list,
       ...(last ? { last } : {}),
       balance: Number(money.balance).toLocaleString("fr-FR", { style: "currency", currency: money.currency || "EUR" }),

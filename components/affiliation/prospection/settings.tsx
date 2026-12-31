@@ -121,6 +121,7 @@ function Receiving() {
 const PHONE: Record<Awaited<ReturnType<typeof checkPhone>>["state"], [string, string]> = {
   absent: ["Pas encore relié", "En attendant, « Appeler » ouvre le téléphone de votre appareil, avec votre propre numéro."],
   erreur: ["Vérification impossible", "Zadarma n'a pas accepté la demande."],
+  relais: ["Relié par le vrai site", "Les appels de vos prospects d'essai arrivent ici. Ceux des vrais prospects restent sur le vrai site."],
   ailleurs: ["Relié à un autre site", "Zadarma prévient un seul site à la fois. Le brancher ici le débranche de l'autre."],
   a_brancher: ["À brancher", "Les clés sont bonnes. Il reste à dire à Zadarma de prévenir ce site à chaque appel."],
   branche: ["Relié", "« Appeler » fait sonner votre téléphone, puis appelle la personne avec le numéro BailNotarie. Chaque appel est noté dans la fiche, et un appel manqué vous prévient avec le nom."],
@@ -144,7 +145,7 @@ function Telephone() {
     return next;
   }, []);
   React.useEffect(() => { void run(checkPhone); }, [run]);
-  const ok = info?.state === "branche";
+  const ok = info?.state === "branche" || info?.state === "relais";
   return (
     <section className="space-y-4 rounded-xl border bg-card p-5">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
@@ -155,7 +156,7 @@ function Telephone() {
       {info?.error && <p className="rounded-lg bg-muted p-3 text-sm">Réponse de Zadarma : {info.error}</p>}
       {(info?.number || info?.balance || info?.last) && <dl className="flex flex-wrap gap-x-8 gap-y-2 text-sm">{info.number && <div><dt className="text-muted-foreground">Votre numéro</dt><dd className="font-semibold tabular-nums">{info.number}</dd></div>}{info.balance && <div><dt className="text-muted-foreground">Crédit restant</dt><dd className="font-semibold tabular-nums">{info.balance}</dd></div>}{info.last && <div><dt className="text-muted-foreground">Dernier appel passé</dt><dd className="font-semibold tabular-nums">{info.last.phone} : <span title={info.last.code}>{info.last.result}</span></dd></div>}</dl>}
       {!!info?.posts?.length && <Phones posts={info.posts} reload={() => void run(checkPhone)} />}
-      {info && info.state !== "branche" && <Button type="button" variant="outline" className="h-11 md:h-10" disabled={busy} onClick={() => void (info.state === "a_brancher" || info.state === "ailleurs" ? run(plugPhone).then((next) => { if (next.state === "branche") toast.success("Le téléphone est relié"); }) : run(checkPhone))}>{busy ? "Un instant…" : info.state === "a_brancher" ? "Brancher" : info.state === "ailleurs" ? "Brancher sur ce site" : "Vérifier à nouveau"}</Button>}
+      {info && info.state !== "branche" && info.state !== "relais" && <Button type="button" variant="outline" className="h-11 md:h-10" disabled={busy} onClick={() => void (info.state === "a_brancher" || info.state === "ailleurs" ? run(plugPhone).then((next) => { if (next.state === "branche") toast.success("Le téléphone est relié"); }) : run(checkPhone))}>{busy ? "Un instant…" : info.state === "a_brancher" ? "Brancher" : info.state === "ailleurs" ? "Brancher sur ce site" : "Vérifier à nouveau"}</Button>}
     </section>
   );
 }

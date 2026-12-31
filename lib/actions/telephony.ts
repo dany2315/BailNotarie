@@ -1,11 +1,13 @@
 "use server";
 
+import { randomUUID } from "crypto";
 import { after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireStaff } from "@/lib/auth-helpers";
 import { sendPushToUsers } from "@/lib/notifications/push";
 import { cleanPhone, contactName, isBlocked } from "@/lib/prospection/rules";
 import { loadBlocked, toProspect } from "@/lib/prospection/server";
+import { LAUNCH } from "@/lib/telephony/calls";
 import { connectPhone, dialable, forwardPost, phoneReady, phoneState, ringThenCall, type PhoneState } from "@/lib/telephony/zadarma";
 
 export async function checkPhone(): Promise<PhoneState> {
@@ -29,7 +31,7 @@ export async function currentCalls(): Promise<LiveCall[]> {
   await requireStaff();
   const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000);
   const rows = await prisma.phoneCall.findMany({
-    where: { OR: [
+    where: { NOT: { id: { startsWith: LAUNCH } }, OR: [
       // Une fin d'appel perdue en route ne laisse pas l'écran affiché.
       { endedAt: null, answeredAt: null, startedAt: { gte: ago(2) } },
       { endedAt: null, answeredAt: { gte: ago(60) } },
@@ -72,7 +74,10 @@ export async function callProspect(id: string, post?: string): Promise<{ success
   const phone = cleanPhone(row?.telephone ?? "");
   if (!row || !phone) return { success: false, error: "Cette personne n'a pas de numéro français." };
   if (row.optedOut || isBlocked(toProspect(row), { blocked: await loadBlocked() })) return { success: false, error: "Cette personne ne veut plus être contactée." };
+  // Noté avant de sonner : c'est ce qui dit, à la fin, que l'appel est parti d'ici.
+  const trace = `${LAUNCH}${randomUUID()}`;
   try {
+    await prisma.phoneCall.create({ data: { id: trace, phone, prospectId: row.id } });
     await ringThenCall(phone, POST.test(post ?? "") ? post : undefined);
     // L'application Zadarma ne montre que le numéro : une alerte dit qui est appelé, seulement chez la personne qui appelle.
     const p = toProspect(row);
@@ -80,6 +85,7 @@ export async function callProspect(id: string, post?: string): Promise<{ success
     after(() => sendPushToUsers([user.id], { title: `Vous appelez ${name}`, body: [p.societe !== name ? p.societe : "", phone].filter(Boolean).join(", "), url: `/interface/affiliation/prospection/contacts/${p.id}`, tag: `PROSPECT_OUT:${p.id}`, level: "TODO", family: "clients", kind: "prospect-call" }, { ttl: 30 }).then(() => undefined, (error) => console.error("[téléphone] alerte impossible", error)));
     return { success: true };
   } catch (error) {
+    await prisma.phoneCall.deleteMany({ where: { id: trace } });
     return { success: false, error: error instanceof Error ? error.message : "Zadarma ne répond pas." };
   }
 }
