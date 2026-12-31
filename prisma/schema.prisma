@@ -187,6 +187,8 @@ enum NotificationType {
   AFFILIATE_TO_REVIEW
   // Prospection : un professionnel a répondu par e-mail
   PROSPECT_REPLIED
+  PROSPECT_CALL_MISSED
+  PROSPECT_CALL_DUE
 }
 
 enum DocumentKind {
@@ -2041,6 +2043,8 @@ model Prospect {
   collecteLe  String   @default("")
   status      String   @default("a_contacter")
   relance     String?
+  /// Heure du rendez-vous téléphonique (« 14:30 »), le jour de `relance`.
+  heure       String?
   waiting     Boolean  @default(false)
   optedOut    Boolean  @default(false)
   affiliateId String?
@@ -2070,6 +2074,22 @@ model ProspectEvent {
   createdAt  DateTime @default(now())
 
   @@index([prospectId, createdAt])
+}
+
+/// Chaque appel reçu sur le numéro BailNotarie : sert à afficher qui appelle, et à arrêter la sonnerie.
+model PhoneCall {
+  /// Identifiant de l'appel chez Zadarma
+  id         String    @id
+  phone      String
+  name       String?
+  company    String?
+  href       String?
+  prospectId String?
+  startedAt  DateTime  @default(now())
+  answeredAt DateTime?
+  endedAt    DateTime?
+
+  @@index([startedAt])
 }
 
 model ProspectTemplate {

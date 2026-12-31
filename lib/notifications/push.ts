@@ -130,7 +130,7 @@ async function todoCount(userId: string): Promise<number> {
 export async function sendPushToUsers(
   userIds: string[],
   payload: PushPayload,
-  options: { force?: boolean; deviceIds?: string[] } = {},
+  options: { force?: boolean; deviceIds?: string[]; /** Un appel : tout de suite, et plus rien après quelques secondes. */ ttl?: number } = {},
 ): Promise<{ sent: number; skipped: number; failed: number }> {
   const result = { sent: 0, skipped: 0, failed: 0 };
   if (userIds.length === 0 || !pushConfigured()) return result;
@@ -154,7 +154,7 @@ export async function sendPushToUsers(
       await webpush.sendNotification(
         { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
         body,
-        { TTL: 60 * 60 * 24, urgency: payload.level === "URGENT" ? "high" : "normal", topic: payload.tag.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32) || undefined },
+        { TTL: options.ttl ?? 60 * 60 * 24, urgency: payload.level === "URGENT" || options.ttl ? "high" : "normal", topic: payload.tag.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32) || undefined },
       );
       result.sent++;
       await prisma.pushSubscription.update({ where: { id: sub.id }, data: { lastSuccessAt: new Date(), failureCount: 0 } });

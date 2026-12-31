@@ -17,7 +17,7 @@ import { syncIrl } from "@/lib/inngest/functions/irl";
 import { sendTenantReconfirmation } from "@/lib/inngest/functions/tenant-reconfirmation";
 import { teamMorningDigest, teamQuietCatchup } from "@/lib/inngest/functions/team-notifications";
 import { affiliationDaily, affiliationMonthly, sendAffiliateMail } from "@/lib/inngest/functions/affiliation";
-import { sendProspectionMails } from "@/lib/inngest/functions/prospection";
+import { planProspectMeetings, remindProspectMeeting, sendProspectionMails } from "@/lib/inngest/functions/prospection";
 import { NextRequest } from "next/server";
 
 const handler = serve({
@@ -46,6 +46,8 @@ const handler = serve({
     affiliationDaily,
     affiliationMonthly,
     sendProspectionMails,
+    planProspectMeetings,
+    remindProspectMeeting,
   ],
 });
 

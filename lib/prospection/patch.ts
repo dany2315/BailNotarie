@@ -2,10 +2,12 @@ import type { Blocked, Campaign, CampaignDraft, Contact, Prospect, ProspectEvent
 
 /* Ce qui a changé entre deux états : le navigateur l'envoie au serveur, qui n'écrit que ces lignes. */
 
-export type ProspectFields = Contact & { status: ProspectStatus; relance: string | null; waiting: boolean };
+export type ProspectFields = Contact & { status: ProspectStatus; relance: string | null; heure: string | null; waiting: boolean };
 export type EventRow = Omit<ProspectEvent, "more" | "time" | "mail"> & { prospectId: string };
 /** Seulement ce qui a changé : une ouverture arrivée entre-temps n'est jamais effacée. */
 export type RecipientFields = Pick<Recipient, "state" | "next"> & { reason: string | null; opened: boolean; replied: boolean; registered: boolean };
+/** Une étape « Appel » vient d'être faite, ou ne peut pas l'être : le serveur calcule la suite. */
+export type CallDone = { campaignId: string; id: string; step: number; made: boolean };
 export type RecipientChange = { campaignId: string; id: string; fields: Partial<RecipientFields> };
 export type CampaignCreate = Pick<Campaign, "id" | "name" | "created" | "messages"> & { ids: string[] };
 export type Patch = {
@@ -22,11 +24,13 @@ export type Patch = {
   prospectsRemoved?: string[];
   events?: EventRow[];
   recipients?: RecipientChange[];
+  calls?: CallDone[];
   campaignsChanged?: Array<{ id: string; status?: Campaign["status"]; messages?: Campaign["messages"] }>;
   campaignsCreated?: CampaignCreate[];
+  campaignsRemoved?: string[];
 };
 
-const FIELDS: Array<keyof ProspectFields> = ["societe", "metier", "prenom", "nom", "email", "telephone", "site", "ville", "code_postal", "siret", "source", "source_url", "collecte_le", "status", "relance", "waiting"];
+const FIELDS: Array<keyof ProspectFields> = ["societe", "metier", "prenom", "nom", "email", "telephone", "site", "ville", "code_postal", "siret", "source", "source_url", "collecte_le", "status", "relance", "heure", "waiting"];
 const fieldsOf = (p: Prospect) => Object.fromEntries(FIELDS.map((k) => [k, k === "waiting" ? !!p.waiting : p[k]])) as ProspectFields;
 const eventsOf = (p: Prospect, known?: Set<string>): EventRow[] => p.history.filter((e) => !known?.has(e.id)).map(({ id, at, kind, title, text }) => ({ id, at, kind, title, ...(text ? { text } : {}), prospectId: p.id }));
 
@@ -78,19 +82,25 @@ export function patchesBetween(a: ProspectionState, b: ProspectionState): Patch[
     return Object.keys(change).length > 1 ? [change] : [];
   });
   if (campaignsChanged.length) small.campaignsChanged = campaignsChanged;
+  if (campaigns.removed.length) small.campaignsRemoved = campaigns.removed;
   if (Object.keys(small).length) out.push(small);
   for (const d of [...drafts.added, ...drafts.changed.map(([, x]) => x)]) out.push({ drafts: [d] });
 
   for (const part of slices(blocked.removed, ROWS)) out.push({ blockedRemoved: part });
   for (const part of slices(blocked.added, ROWS)) out.push({ blocked: part });
+  const calls = campaigns.changed.flatMap(([x, y]) => byId(x.recipients, y.recipients).changed.flatMap(([p, q]): CallDone[] => (q.sent.length > p.sent.length ? [{ campaignId: y.id, id: q.id, step: p.sent.length, made: !!q.sent[p.sent.length] }] : [])));
   const recipients = campaigns.changed.flatMap(([x, y]) =>
     byId(x.recipients, y.recipients).changed.flatMap(([p, q]): RecipientChange[] => {
+      // Appel fait et suite en cours : la date de la suite vient du serveur.
+      if (q.sent.length > p.sent.length && q.state !== "arrete") return [];
       const [old, now] = [recipientFields(p), recipientFields(q)];
       const fields = Object.fromEntries(Object.entries(now).filter(([k, v]) => old[k as keyof RecipientFields] !== v)) as Partial<RecipientFields>;
       return Object.keys(fields).length ? [{ campaignId: y.id, id: q.id, fields }] : [];
     }),
   );
+  // Les arrêts d'abord : un appel noté peut faire partir l'e-mail suivant aussitôt.
   for (const part of slices(recipients, ROWS)) out.push({ recipients: part });
+  if (calls.length) out.push({ calls });
 
   for (const part of slices(prospects.removed, ROWS)) out.push({ prospectsRemoved: part });
   for (const part of slices(prospects.added, PROSPECTS)) out.push({ prospectsAdded: part.map((p) => ({ id: p.id, ...fieldsOf(p), ...(p.optedOut ? { optedOut: true } : {}), ...(p.proId ? { proId: p.proId } : {}) })), events: part.flatMap((p) => eventsOf(p)) });

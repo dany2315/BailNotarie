@@ -18,25 +18,28 @@ export const TOUCH = cn(
   "max-md:[&_button.h-9]:h-11 max-md:[&_a.h-9]:h-11 max-md:[&_input:not([type=checkbox]):not([type=radio])]:h-11",
 );
 
+/** La bannière d'un appel est posée par-dessus : la toucher ne ferme pas le panneau. */
+const keepOpen = (e: { target: EventTarget | null; detail: { originalEvent: Event }; preventDefault: () => void }) => { if ((e.detail.originalEvent.target as Element | null)?.closest?.("[data-call-banner]")) e.preventDefault(); };
+
 /** Panneau : se tire vers le bas au doigt sur téléphone, fenêtre au centre sur ordinateur. */
 export function Sheet({ open, onOpenChange, title, description, size = "sm", children }: { open: boolean; onOpenChange: (v: boolean) => void; title: string; description?: React.ReactNode; size?: "sm" | "md" | "lg"; children: React.ReactNode }) {
   const mobile = useIsMobile();
   if (mobile) {
     return (
       <Drawer open={open} onOpenChange={onOpenChange}>
-        <DrawerContent className={cn("!bottom-0 !top-auto !mt-0 !h-auto !max-h-[94dvh] !rounded-t-2xl border-0 [&>div:first-child]:!mt-2.5 [&>div:first-child]:!h-[5px] [&>div:first-child]:!w-9 [&>div:first-child]:!bg-slate-400/70 motion-reduce:!animate-none motion-reduce:!transition-none", TOUCH)}>
+        <DrawerContent onPointerDownOutside={keepOpen} className={cn("!bottom-0 !top-auto !mt-0 !h-auto !max-h-[min(94dvh,calc(100dvh-var(--call-room,0px)))] !rounded-t-2xl border-0 [&>div:first-child]:!mt-2.5 [&>div:first-child]:!h-[5px] [&>div:first-child]:!w-9 [&>div:first-child]:!bg-slate-400/70 motion-reduce:!animate-none motion-reduce:!transition-none", TOUCH)}>
           <div className="flex items-start gap-3 px-4 pb-3 pt-2">
             <div className="min-w-0 flex-1 pt-1.5"><DrawerTitle className="break-words text-lg font-semibold leading-snug">{title}</DrawerTitle><DrawerDescription className={cn("mt-0.5 break-words text-sm text-muted-foreground", !description && "sr-only")}>{description || title}</DrawerDescription></div>
             <DrawerClose aria-label="Fermer" className="-mr-1 flex size-11 items-center justify-center rounded-full text-muted-foreground"><span className="flex size-8 items-center justify-center rounded-full bg-slate-200/80 dark:bg-muted"><X className="size-4" /></span></DrawerClose>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[calc(env(safe-area-inset-bottom)+1rem)]">{children}</div>
+          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pb-[calc(env(safe-area-inset-bottom)+1rem)]">{children}</div>
         </DrawerContent>
       </Drawer>
     );
   }
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={cn("max-h-[92dvh] overflow-y-auto motion-reduce:!animate-none", { sm: "sm:max-w-md", md: "sm:max-w-xl", lg: "sm:max-w-5xl" }[size], TOUCH)}>
+      <DialogContent onPointerDownOutside={keepOpen} onInteractOutside={keepOpen} className={cn("max-h-[92dvh] overflow-y-auto overflow-x-hidden motion-reduce:!animate-none", { sm: "sm:max-w-md", md: "sm:max-w-xl", lg: "sm:max-w-5xl" }[size], TOUCH)}>
         <DialogHeader className="text-left"><DialogTitle className="break-words pr-6">{title}</DialogTitle><DialogDescription className={cn("break-words", !description && "sr-only")}>{description || title}</DialogDescription></DialogHeader>
         {children}
       </DialogContent>

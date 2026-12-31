@@ -33,18 +33,21 @@ const PHONE = "!h-12 !rounded-xl !border-slate-200 !bg-white !px-3.5 !py-0 flex 
 type Found = { name: string; address: string; form: string };
 const RETRY = "Quelque chose n'a pas marché. Réessayez dans un instant.";
 
-export function ProSignup({ member, resumeEmail }: { member: boolean; resumeEmail: string }) {
+/** Ce que l'équipe sait déjà de la personne qui suit son lien d'invitation. */
+export type ProPrefill = { email: string; first: string; last: string; phone: string; job: string; siret: string };
+
+export function ProSignup({ member, resumeEmail, known }: { member: boolean; resumeEmail: string; known?: ProPrefill | null }) {
   const [step, setStep] = React.useState<Step>(resumeEmail ? "siret" : "email");
-  const [email, setEmail] = React.useState(resumeEmail);
+  const [email, setEmail] = React.useState(resumeEmail || known?.email || "");
   const [suggestion, setSuggestion] = React.useState("");
   const [code, setCode] = React.useState("");
-  const [siret, setSiret] = React.useState("");
+  const [siret, setSiret] = React.useState(known?.siret ?? "");
   const [found, setFound] = React.useState<Found | null>(null);
   const [missing, setMissing] = React.useState(false);
   const [manual, setManual] = React.useState({ name: "", address: "" });
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
-  const [who, setWho] = React.useState({ first: "", last: "", phone: "", job: "", other: "" });
+  const [who, setWho] = React.useState({ first: known?.first ?? "", last: known?.last ?? "", phone: known?.phone ?? "", job: known?.job ?? "", other: "" });
   const [terms, setTerms] = React.useState(false);
   const [data, setData] = React.useState<ProData | null>(null);
 

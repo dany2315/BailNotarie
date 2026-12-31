@@ -95,7 +95,7 @@ export async function receiveReply(event: ReceivedEvent): Promise<{ handled: boo
         from: `"Réponses BailNotarie" <${senderEmail}>`,
         to: replyCopy,
         subject: `${name} vous a répondu`,
-        react: ReplyCopyEmail({ name, company: p.societe, text: shown, files: files.map((f) => f.name), href: `${siteUrl()}/interface/affiliation/prospection/reponses?avec=${encodeURIComponent(p.id)}` }),
+        react: ReplyCopyEmail({ name, company: p.societe, text: shown, files: files.map((f) => f.name), href: `${siteUrl()}/interface/affiliation/prospection/messagerie?avec=${encodeURIComponent(p.id)}` }),
         tags: [{ name: "type", value: "copie-reponse" }],
       }, inboundClient() ?? undefined);
     } catch (error) {

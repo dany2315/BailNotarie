@@ -14,6 +14,8 @@ const nextConfig: NextConfig = {
       { source: "/register/:path*", destination: "/client/login", permanent: false },
       // L'ancienne page de suivi par e-mail n'existe plus : l'avancement se suit dans l'espace client.
       { source: "/commencer/suivi", destination: "/client/login", permanent: true },
+      // « Réponses » est devenu « Messagerie » : des alertes et des e-mails déjà envoyés mènent à l'ancienne adresse.
+      { source: "/interface/affiliation/prospection/reponses", destination: "/interface/affiliation/prospection/messagerie", permanent: false },
     ];
   },
 

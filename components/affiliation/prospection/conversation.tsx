@@ -1,21 +1,30 @@
 "use client";
 
 import * as React from "react";
-import { ArrowUp, Bot, FileText, TriangleAlert } from "lucide-react";
+import { ArrowUp, Bot, ChevronDown, FileText, MessageCircle, Phone, PhoneCall, StickyNote, Tag, TriangleAlert, UserCheck, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { readQuoted } from "@/lib/actions/prospection";
-import { canSend, contactName, daysBetween, editProspect, isBlocked, loadTexts, sendEmail, setStatus, useProspection, weekDate, type Prospect, type ProspectEvent } from "@/lib/prospection/store";
+import { autoNext, canSend, daysBetween, displayName, editProspect, fill, isBlocked, isMobile, loadTexts, sendEmail, setStatus, useProspection, weekDate, type EventKind, type Prospect, type ProspectEvent } from "@/lib/prospection/store";
 import { cn } from "@/lib/utils";
+import { ContactForm } from "./contact-form";
 import { HOME, SendingOff } from "./ui";
+import { WhatsAppSheet } from "./whatsapp";
+import { MeetingSheet } from "./meeting";
+import { RecapSheet } from "./recap";
 import { useKept } from "./sheet";
 import { RichText, Signature } from "./rich-text";
 
 /* La conversation avec une personne, dans l'ordre où elle a eu lieu : nos messages à droite, les siens à gauche. */
 
-const TALK = new Set(["email", "whatsapp", "reponse", "absence"]);
+/** Les vrais échanges : ils font exister une conversation. */
+const TALK = new Set<EventKind>(["email", "whatsapp", "reponse", "absence", "appel", "ligne"]);
+/** Au milieu du fil, en petit : ce qui s'est passé entre deux messages. */
+const BETWEEN: Partial<Record<EventKind, LucideIcon>> = { appel: Phone, ligne: PhoneCall, note: StickyNote, statut: Tag, inscrit: UserCheck };
 export const talkOf = (p: Prospect) => p.history.filter((e) => TALK.has(e.kind));
-export const hasReply = (p: Prospect) => p.history.some((e) => e.kind === "reponse" || e.kind === "absence");
+export const hasTalk = (p: Prospect) => p.history.some((e) => TALK.has(e.kind));
+const threadOf = (p: Prospect) => p.history.filter((e) => TALK.has(e.kind) || (!!BETWEEN[e.kind] && (e.kind !== "note" || !!e.text)));
 export const lastTime = (p: Prospect) => { const e = talkOf(p)[0]; return e?.time ?? `${e?.at ?? "2000-01-01"}T12:00:00.000Z`; };
 
 export const hour = (iso: string) => new Date(iso).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" });
@@ -28,10 +37,10 @@ type Outgoing = { subject: string; body: string; failed?: string };
 
 export function Conversation({ p, className, autoFocus }: { p: Prospect; className?: string; autoFocus?: boolean }) {
   const s = useProspection();
-  const more = talkOf(p).some((e) => e.more);
+  const more = threadOf(p).some((e) => e.more);
   React.useEffect(() => { if (more) loadTexts([p.id]).catch(() => toast.error("Les messages complets ne se chargent pas")); }, [p.id, more]);
   const [outgoing, setOutgoing] = React.useState<Outgoing | null>(null);
-  const events = [...talkOf(p)].reverse();
+  const events = [...threadOf(p)].reverse();
   const box = React.useRef<HTMLDivElement>(null);
   const count = events.length + (outgoing ? 1 : 0);
   const seen = React.useRef({ id: "", count: 0 });
@@ -58,7 +67,8 @@ export function Conversation({ p, className, autoFocus }: { p: Prospect; classNa
   let subject = "";
   return (
     <div className={cn("flex min-h-0 flex-col", className)}>
-      <div ref={box} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6" tabIndex={0} role="log" aria-label={`Conversation avec ${contactName(p) || p.societe}`}>
+      <div ref={box} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6" tabIndex={0} role="log" aria-label={`Conversation avec ${displayName(p)}`}>
+        {!events.length && !outgoing && <p className="px-6 py-10 text-center text-sm text-muted-foreground">Vous ne vous êtes pas encore parlé.</p>}
         <ol className="flex flex-col gap-2">
           {events.map((e) => {
             const title = subjectOf(e);
@@ -70,7 +80,7 @@ export function Conversation({ p, className, autoFocus }: { p: Prospect; classNa
               <React.Fragment key={e.id}>
                 {newDay && <li className="mt-3 text-center text-xs font-semibold text-slate-600 first:mt-0 dark:text-muted-foreground">{dayTitle(e.at, s.day)}</li>}
                 {newSubject && <li className="px-6 pb-1 text-center text-[13px] text-muted-foreground"><span className="sr-only">Objet : </span>{title.replace(/^((re|tr)\s*:\s*)+/i, "")}</li>}
-                {e.kind === "absence" ? <Absence e={e} /> : <Bubble e={e} p={p} />}
+                {BETWEEN[e.kind] ? <Between e={e} /> : e.kind === "absence" ? <Absence e={e} /> : <Bubble e={e} p={p} />}
               </React.Fragment>
             );
           })}
@@ -99,7 +109,7 @@ function Bubble({ e, p }: { e: ProspectEvent; p: Prospect }) {
   return (
     <li className={cn("flex flex-col", mine ? "items-end" : "items-start motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200")}>
       <div className={cn("max-w-[88%] rounded-[20px] px-4 py-2.5 text-[15px] leading-relaxed sm:max-w-[75%]", mine ? "rounded-br-md bg-primary text-primary-foreground" : "rounded-bl-md bg-slate-100 text-slate-950 dark:bg-muted dark:text-foreground")}>
-        <span className="sr-only">{mine ? "Vous : " : `${contactName(p) || p.societe} : `}</span>
+        <span className="sr-only">{mine ? "Vous : " : `${displayName(p)} : `}</span>
         {e.more ? <span className="opacity-80">Chargement…</span> : text && <p className={cn("whitespace-pre-line break-words [overflow-wrap:anywhere]", long && !open && "line-clamp-[9]")}><RichText text={text} plain={e.mail?.unsure} /></p>}
         {long && !e.more && <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={link}>{open ? "Réduire" : "Voir tout le message"}</button>}
         {!mine && e.mail && <Signature mail={e.mail} />}
@@ -115,6 +125,18 @@ function Bubble({ e, p }: { e: ProspectEvent; p: Prospect }) {
   );
 }
 
+/** Un appel, une note ou un changement, à sa place dans le fil. */
+function Between({ e }: { e: ProspectEvent }) {
+  const Icon = BETWEEN[e.kind]!;
+  const note = e.kind === "note";
+  return (
+    <li className={cn("mx-auto max-w-[88%] rounded-2xl px-3.5 py-2 text-center text-[13px] leading-snug", note ? "bg-amber-50 text-amber-950" : "text-muted-foreground")}>
+      <Icon aria-hidden className="mr-1.5 inline size-3.5 align-[-2px]" />{!note && <span className={e.text ? "font-medium" : ""}>{e.title.replace(/^Statut : /, "")}</span>}{note && <span className="sr-only">Note : </span>}
+      {e.text && <span className={cn("whitespace-pre-line break-words", !note && "mt-0.5 block rounded-xl bg-amber-50 px-3 py-1.5 text-amber-950")}>{e.text}</span>}{e.time && <time dateTime={e.time} className="ml-1.5 whitespace-nowrap opacity-80">{hour(e.time)}</time>}
+    </li>
+  );
+}
+
 /** Message d'absence : visible, mais discret. Les relances continuent. */
 function Absence({ e }: { e: ProspectEvent }) {
   return (
@@ -126,36 +148,58 @@ function Absence({ e }: { e: ProspectEvent }) {
 
 function Composer({ p, subject, busy, onSend, autoFocus }: { p: Prospect; subject: string; busy: boolean; onSend: (subject: string, body: string) => Promise<boolean>; autoFocus?: boolean }) {
   const s = useProspection();
-  const [body, setBody, forget] = useKept(`fil/${p.id}`, () => "");
+  // `object` : seulement pour un premier e-mail, ou quand un modèle apporte le sien.
+  const [{ body, object }, keep, forget] = useKept(`fil/${p.id}`, () => ({ body: "", object: "" }));
+  const setBody = (next: string) => keep({ body: next, object });
   const area = React.useRef<HTMLTextAreaElement>(null);
   // Le champ grandit avec le texte, jusqu'à une dizaine de lignes.
   React.useLayoutEffect(() => { const el = area.current; if (!el) return; el.style.height = "0px"; el.style.height = `${Math.min(el.scrollHeight, 240)}px`; }, [body]);
   React.useEffect(() => { if (autoFocus && window.matchMedia("(hover: hover)").matches) area.current?.focus({ preventScroll: true }); }, [autoFocus]);
+  const thread = subject.replace(/^((re|tr)\s*:\s*)+/i, "").trim();
+  const asks = !thread || !!object;
   const ready = !!body.trim() && !busy;
   const send = async () => {
     if (!ready) return;
-    const text = body.trim();
-    setBody("");
-    const clean = subject.replace(/^((re|tr)\s*:\s*)+/i, "").trim() || "Bail notarié";
-    if (await onSend(`Re: ${clean}`, text)) forget();
-    else setBody(text);
+    const before = { body: body.trim(), object };
+    keep({ body: "", object: "" });
+    if (await onSend(asks ? object.trim() || "Bail notarié" : `Re: ${thread}`, before.body)) forget();
+    else keep(before);
   };
-  const quick = "inline-flex min-h-11 shrink-0 items-center rounded-full border bg-background px-3.5 text-[13px] font-semibold hover:bg-muted md:min-h-9";
+  const [panel, setPanel] = React.useState<"rappel" | "recap" | "whatsapp" | "mail" | null>(null);
+  const close = () => setPanel(null);
+  const quick = "inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border bg-background px-3.5 text-[13px] font-semibold hover:bg-muted md:min-h-9";
   if (p.optedOut || isBlocked(p, s)) return <p className="border-t bg-red-50 px-4 py-4 text-center text-sm text-red-900">{p.optedOut ? "Cette personne ne veut plus être contactée." : "Cette personne est dans « Ne plus contacter »."} Vous ne pouvez plus lui écrire.</p>;
+  const emails = s.templates.filter((t) => t.kind === "email" && t.body.trim());
+  const auto = p.waiting ? null : autoNext(p.id, s);
+  const signed = p.status === "inscrit";
   return (
     <div className="border-t bg-background/80 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 backdrop-blur-xl [@media(prefers-reduced-transparency:reduce)]:bg-background sm:px-4">
-      {p.waiting && (
-        <div className="-mx-1 mb-2.5 flex gap-2 overflow-x-auto px-1 [scrollbar-width:none]" role="group" aria-label="Classer cette réponse">
-          {p.status !== "interesse" && p.status !== "inscrit" && <button type="button" className={quick} onClick={() => { setStatus([p.id], "interesse"); toast.success("Marqué intéressé"); }}>Intéressé</button>}
-          {p.status !== "pas_interesse" && p.status !== "inscrit" && <button type="button" className={quick} onClick={() => { setStatus([p.id], "pas_interesse"); toast.success("Marqué pas intéressé"); }}>Pas intéressé</button>}
-          <button type="button" className={quick} onClick={() => { editProspect(p.id, { waiting: false }); toast.success("Classé, sans réponse à faire"); }}>Rien à répondre</button>
-        </div>
-      )}
-      {!canSend(s) ? <SendingOff /> : !p.email ? <p className="py-2 text-center text-sm text-muted-foreground">Pas d&apos;adresse e-mail sur sa fiche.</p> : (
-        <form className="flex items-end gap-2 rounded-[24px] border border-slate-300 bg-background p-1.5 pl-4 transition-[border-color,box-shadow] focus-within:border-primary focus-within:ring-[3px] focus-within:ring-primary/15 dark:border-input" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-          <label htmlFor={`fil-${p.id}`} className="sr-only">Votre réponse</label>
-          <textarea ref={area} id={`fil-${p.id}`} rows={1} maxLength={20000} value={body} onChange={(e) => setBody(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send(); } }} placeholder={`Répondre à ${p.prenom || p.societe}`} className="max-h-60 min-w-0 flex-1 resize-none bg-transparent py-1.5 text-base leading-6 outline-none placeholder:text-muted-foreground md:text-[15px]" />
-          <Button type="submit" size="icon" aria-label="Envoyer" title="Envoyer (Ctrl + Entrée)" disabled={!ready} className="!size-9 rounded-full disabled:bg-slate-200 disabled:text-slate-500 disabled:opacity-100 max-md:!size-10 dark:disabled:bg-muted"><ArrowUp className="size-5" strokeWidth={2.5} /></Button>
+      <div className="-mx-1 mb-2.5 flex gap-2 overflow-x-auto px-1 [scrollbar-width:none]" role="group" aria-label={p.waiting ? "Classer cette réponse" : "Aide à l'écriture"}>
+        {p.waiting && <>
+          {!signed && p.status !== "interesse" && <button type="button" className={quick} onClick={() => setPanel("recap")}>Intéressé</button>}
+          <button type="button" className={quick} onClick={() => setPanel("rappel")}>À rappeler</button>
+          {!signed && p.status !== "pas_interesse" && <button type="button" className={quick} onClick={() => { setStatus([p.id], "pas_interesse"); toast.success("Pas intéressé", { description: "Plus rien ne part. On réessaie dans 6 mois." }); }}>Pas intéressé</button>}
+          <button type="button" className={quick} onClick={() => { editProspect(p.id, { waiting: false }, { kind: "statut", title: "Rien à répondre" }); toast.success("Classé, sans réponse à faire"); }}>Rien à répondre</button>
+        </>}
+        {!!p.email && canSend(s) && emails.length > 0 && <DropdownMenu>
+          <DropdownMenuTrigger className={quick}>Modèles<ChevronDown className="size-3.5" /></DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="max-h-72 max-w-[85vw] overflow-y-auto">{emails.map((t) => <DropdownMenuItem key={t.id} className="min-h-11 md:min-h-9" onSelect={() => { keep({ body: fill(t.body, p, s), object: fill(t.subject, p, s) }); }}>{t.name}</DropdownMenuItem>)}</DropdownMenuContent>
+        </DropdownMenu>}
+        {isMobile(p.telephone) && <button type="button" className={quick} onClick={() => setPanel("whatsapp")}><MessageCircle className="size-3.5" />WhatsApp</button>}
+      </div>
+      <RecapSheet p={p} open={panel === "recap"} onClose={close} />
+      <MeetingSheet p={p} open={panel === "rappel"} onClose={close} />
+      <WhatsAppSheet p={p} open={panel === "whatsapp"} onClose={close} />
+      <ContactForm open={panel === "mail"} onOpenChange={(v) => { if (!v) close(); }} prospect={p} />
+      {auto && <p className="mb-2 px-1 text-[13px] text-muted-foreground">Si vous écrivez, la campagne s&apos;arrête pour cette personne.</p>}
+      {!canSend(s) ? <SendingOff /> : !p.email ? <div className="flex items-center justify-between gap-3 py-1 text-sm text-muted-foreground"><span>Pas d&apos;adresse e-mail sur sa fiche.</span><Button type="button" variant="outline" className="h-11 md:h-10" onClick={() => setPanel("mail")}>Ajouter</Button></div> : (
+        <form className="rounded-[24px] border border-slate-300 bg-background transition-[border-color,box-shadow] focus-within:border-primary focus-within:ring-[3px] focus-within:ring-primary/15 dark:border-input" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+          {asks && <div className="flex items-center gap-2 border-b pl-4 pr-2"><label htmlFor={`objet-${p.id}`} className="text-sm text-muted-foreground">Objet</label><input id={`objet-${p.id}`} maxLength={300} value={object} onChange={(e) => keep({ body, object: e.target.value })} placeholder="Bail notarié" className="h-11 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground md:text-[15px]" /></div>}
+          <div className="flex items-end gap-2 p-1.5 pl-4">
+            <label htmlFor={`fil-${p.id}`} className="sr-only">Votre message</label>
+            <textarea ref={area} id={`fil-${p.id}`} rows={1} maxLength={20000} value={body} onChange={(e) => setBody(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send(); } }} placeholder={`${p.waiting ? "Répondre à" : "Écrire à"} ${p.prenom || displayName(p)}`} className="max-h-60 min-w-0 flex-1 resize-none bg-transparent py-1.5 text-base leading-6 outline-none placeholder:text-muted-foreground md:text-[15px]" />
+            <Button type="submit" size="icon" aria-label="Envoyer" title="Envoyer (Ctrl + Entrée)" disabled={!ready} className="!size-9 rounded-full disabled:bg-slate-200 disabled:text-slate-500 disabled:opacity-100 max-md:!size-10 dark:disabled:bg-muted"><ArrowUp className="size-5" strokeWidth={2.5} /></Button>
+          </div>
         </form>
       )}
     </div>

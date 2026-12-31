@@ -86,7 +86,7 @@ export const MONEY_LABELS: Record<MoneyStatus, string> = {
   annule: "Annulé",
 };
 
-export const JOBS = ["Agence immobilière", "Gestionnaire", "Mandataire", "Courtier en prêt", "Courtier en assurance", "Marchand de biens"];
+export const JOBS = ["Agence immobilière", "Gestionnaire", "Mandataire", "Diagnostiqueur", "Chasseur / clé en main", "Courtier en prêt", "Courtier en assurance", "Marchand de biens"];
 export const MIN_WITHDRAWAL = 30;
 /** Pourquoi un retrait n'est pas possible maintenant, dit au professionnel ; null s'il peut le demander. */
 export function withdrawalBlock(d: Pick<ProData, "balance" | "requested" | "suspended" | "companyPending">): string | null {

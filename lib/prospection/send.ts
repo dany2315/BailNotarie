@@ -7,7 +7,7 @@ import { isProductionEmailEnvironment } from "@/lib/email-test-marker";
 import { resendSendEmail } from "@/lib/resend-rate-limited";
 import { ProspectEmail } from "./email";
 import { inboundClient, receptionState, replyAddress } from "./reception";
-import { addDays, canSend, fill, isOff, knownPro, matchesBlocked, originSentence, sendingHours, workday, type Campaign, type Prospect } from "./rules";
+import { addDays, advance, afterCall, AFTER_CALL_MINUTES, canSend, fill, isCall, isOff, knownPro, matchesBlocked, originSentence, sendingHours, stepName, workday, type Campaign, type Prospect } from "./rules";
 import { loadBlocked, prospectionSettings, settingsState, stopFollowUps, toProspect } from "./server";
 
 type Settings = ReturnType<typeof settingsState>;
@@ -62,9 +62,30 @@ async function refusal(p: Prospect | null, others: { blocked: Awaited<ReturnType
   if (p.status === "inscrit" || knownPro(p, others)) return "Inscrit";
   if (p.status === "pas_interesse") return "Refus";
   if (p.status === "interesse") return "Intéressé";
+  if (p.status === "a_rappeler") return "À rappeler";
   if (p.waiting) return "A répondu";
   if (!p.email) return "Sans e-mail";
   return null;
+}
+
+type Due = { campaignId: string; prospectId: string; sent: string[]; next: string | null };
+/** Sans téléphone, l'appel ne peut pas avoir lieu : la suite continue sans lui. */
+async function skipCalls(calls: Due[], stepsOf: Map<string, Campaign["messages"]>) {
+  if (!calls.length) return false;
+  const silent = new Set((await prisma.prospect.findMany({ where: { id: { in: calls.map((r) => r.prospectId) }, telephone: "" }, select: { id: true } })).map((p) => p.id));
+  let moved = false;
+  for (const r of calls.filter((x) => silent.has(x.prospectId))) {
+    const { count } = await prisma.prospectRecipient.updateMany({ where: { campaignId: r.campaignId, prospectId: r.prospectId, state: "en_cours", sent: { equals: r.sent } }, data: advance(stepsOf.get(r.campaignId)!, r.sent, false) });
+    moved ||= count > 0;
+  }
+  return moved;
+}
+
+/** Les personnes appelées il y a moins d'une demi-heure : l'e-mail qui suit l'appel attend encore. */
+export async function justCalled(ids: string[]) {
+  if (!ids.length) return new Set<string>();
+  const rows = await prisma.prospectEvent.findMany({ where: { prospectId: { in: ids }, kind: "appel", createdAt: { gt: new Date(Date.now() - AFTER_CALL_MINUTES * 60_000) } }, select: { prospectId: true } });
+  return new Set(rows.map((r) => r.prospectId));
 }
 
 /** Fait partir une petite série : les relances d'abord, puis les premiers contacts, dans la limite du jour. */
@@ -81,16 +102,28 @@ export async function sendDueBatch(size = 20): Promise<{ sent: number; more: boo
     orderBy: [{ campaign: { createdAt: "asc" } }, { position: "asc" }],
     select: { campaignId: true, prospectId: true, sent: true, next: true },
   });
-  const batch = due.sort((a, b) => b.sent.length - a.sent.length).slice(0, Math.min(size, room));
-  if (!batch.length) return { sent: 0, more: false, why: "rien à envoyer" };
-  const [campaigns, blocked, pros] = await Promise.all([
-    prisma.prospectCampaign.findMany({ where: { id: { in: Array.from(new Set(batch.map((r) => r.campaignId))) } } }),
+  if (!due.length) return { sent: 0, more: false, why: "rien à envoyer" };
+  const campaigns = await prisma.prospectCampaign.findMany({ where: { id: { in: Array.from(new Set(due.map((r) => r.campaignId))) } } });
+  const stepsOf = new Map(campaigns.map((c) => [c.id, c.messages as Campaign["messages"]]));
+  const calls = due.filter((r) => isCall(stepsOf.get(r.campaignId)![r.sent.length]));
+  if (await skipCalls(calls, stepsOf)) return { sent: 0, more: true };
+  const early = await justCalled(due.filter((r) => afterCall(stepsOf.get(r.campaignId)!, r.sent.length)).map((r) => r.prospectId));
+  const waiting = due.filter((r) => early.has(r.prospectId) && afterCall(stepsOf.get(r.campaignId)!, r.sent.length));
+  const mails = due.filter((r) => !calls.includes(r) && !waiting.includes(r)).sort((a, b) => b.sent.length - a.sent.length);
+  // L'e-mail qui suit un appel part le même jour : sa place est gardée avant d'écrire à de nouvelles personnes.
+  // Un appel oublié depuis plusieurs jours ne bloque plus rien.
+  const kept = calls.filter((r) => r.next! >= addDays(day, -3) && stepsOf.get(r.campaignId)![r.sent.length + 1]?.delay === 0).length + waiting.length;
+  const following = mails.filter((r) => r.sent.length).slice(0, room);
+  const allowed = [...following, ...mails.filter((r) => !r.sent.length).slice(0, Math.max(0, room - following.length - kept))];
+  const batch = allowed.slice(0, size);
+  if (!batch.length) return { sent: 0, more: false, why: mails.length ? "places gardées pour les e-mails d'après appel" : "rien à envoyer" };
+  const [blocked, pros] = await Promise.all([
     loadBlocked(),
     prisma.affiliate.findMany({ select: { id: true, company: true, email: true } }),
   ]);
   let sent = 0;
   for (const r of batch) {
-    const messages = campaigns.find((c) => c.id === r.campaignId)!.messages as Campaign["messages"];
+    const messages = stepsOf.get(r.campaignId)!;
     const row = await prisma.prospect.findUnique({ where: { id: r.prospectId } });
     const p = row && toProspect(row);
     const why = await refusal(p, { blocked, pros });
@@ -98,7 +131,7 @@ export async function sendDueBatch(size = 20): Promise<{ sent: number; more: boo
     const step = r.sent.length;
     const message = messages[step];
     if (!message) { await stopFollowUps(r.prospectId, "Message introuvable"); continue; }
-    const following = messages[step + 1];
+    const then = advance(messages, [...r.sent, day], !!p.telephone);
     const mail = { subject: fill(message.subject, p, settings), body: fill(message.body, p, settings) };
     const key = { campaignId: r.campaignId, prospectId: r.prospectId };
     const eventId = `${r.campaignId}:${step}:${r.prospectId}`;
@@ -107,10 +140,10 @@ export async function sendDueBatch(size = 20): Promise<{ sent: number; more: boo
     const reserved = await prisma.$transaction(async (db) => {
       const { count } = await db.prospectRecipient.updateMany({
         where: { ...key, state: "en_cours", next: r.next, sent: { equals: r.sent }, campaign: { status: "en_cours" } },
-        data: { sent: [...r.sent, day], next: following ? workday(addDays(day, following.delay)) : null, state: following ? "en_cours" : "fini" },
+        data: then,
       });
       if (!count) return false;
-      await db.prospectEvent.create({ data: { id: eventId, prospectId: p.id, day, kind: "email", title: step ? `Relance ${step} envoyée : ${mail.subject}` : `E-mail envoyé : ${mail.subject}`, text: mail.body } });
+      await db.prospectEvent.create({ data: { id: eventId, prospectId: p.id, day, kind: "email", title: step ? `${stepName(messages, step)} envoyée : ${mail.subject}` : `E-mail envoyé : ${mail.subject}`, text: mail.body } });
       return true;
     });
     if (!reserved) continue;
@@ -141,17 +174,17 @@ export async function sendDueBatch(size = 20): Promise<{ sent: number; more: boo
     }
     sent++;
     await prisma.prospectEvent.updateMany({ where: { id: eventId }, data: { messageId: result.id } });
-    // Suite terminée sans réponse : la personne revient dans « Aujourd'hui » une semaine plus tard.
-    await prisma.prospect.updateMany({ where: { id: p.id, optedOut: false, affiliateId: null }, data: { relance: following ? null : workday(addDays(day, 7)) } });
+    // Suite terminée sans réponse : on ne dérange plus la personne.
+    await prisma.prospect.updateMany({ where: { id: p.id, optedOut: false, affiliateId: null }, data: { relance: null } });
     await prisma.prospect.updateMany({ where: { id: p.id, status: "a_contacter" }, data: { status: "contacte" } });
   }
-  return { sent, more: due.length > batch.length && room > batch.length };
+  return { sent, more: allowed.length > batch.length };
 }
 
-/** Demande un départ tout de suite. Sans réponse d'Inngest, le prochain passage automatique s'en charge. */
-export async function requestSending() {
+/** Demande un départ, tout de suite ou dans quelques minutes. Sans réponse d'Inngest, le prochain passage automatique s'en charge. */
+export async function requestSending(minutes = 0) {
   try {
-    await inngest.send({ name: "prospection/send.requested", data: {} });
+    await inngest.send({ name: "prospection/send.requested", data: {}, ...(minutes ? { ts: Date.now() + minutes * 60_000 + 5_000 } : {}) });
   } catch (error) {
     console.error("[prospection] départ non demandé", error);
   }

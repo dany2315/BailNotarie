@@ -2,137 +2,106 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { ArrowRight, Bot, Eye, FileInput, Mail, MessageCircle, MessageSquareReply, Pencil, Phone, StickyNote, Tag, UserCheck, UserX, type LucideIcon } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { ArrowRight, ChevronDown, MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { addDays, addNote, autoNext, contactName, editProspect, isBlocked, isMobile, loadTexts, longDate, prospectReplies, relativeDay, removeProspects, setStatus, STATUS_LABELS, STATUSES, useProspection, workday, type EventKind, type ProspectStatus, getProspection, restoreProspection } from "@/lib/prospection/store";
-import { ContactForm, selectClass } from "./contact-form";
-import { hasReply } from "./conversation";
-import { ProspectActions } from "./prospect-actions";
-import { Confirm, Sheet, SheetFooter, useKept } from "./sheet";
-import { BackLink, HOME, StatusPill, talkHref } from "./ui";
-import { RichText, Signature } from "./rich-text";
+import { contactName, displayName, eventAgo, getProspection, isBlocked, lastNote, loadRest, loadTexts, longDate, removeProspects, restoreProspection, setStatus, situation, underName, useProspection, useWholeList, type Do } from "@/lib/prospection/store";
+import { ContactForm } from "./contact-form";
+import { hasTalk } from "./conversation";
+import { History } from "./history";
+import { ACTIONS, ProspectActions, type Action } from "./prospect-actions";
+import { RichText } from "./rich-text";
+import { Waiting } from "./shell";
+import { Confirm, Sheet } from "./sheet";
+import { ActionBar, BackLink, HOME, keepPicked, StatusPill, talkHref, WITH_ACTIONS } from "./ui";
 
-const ICONS: Record<EventKind, LucideIcon> = { import: FileInput, email: Mail, whatsapp: MessageCircle, appel: Phone, note: StickyNote, statut: Tag, reponse: MessageSquareReply, ouvert: Eye, stop: UserX, inscrit: UserCheck, absence: Bot };
-type Doing = "email" | "whatsapp" | "appel" | "modifier" | "supprimer" | "reponse" | null;
+/* La fiche dit d'abord quoi faire, puis ce qu'il faut savoir. Le reste vient dessous. */
+
+type Doing = Action | "modifier" | "supprimer" | "bloquer" | null;
 
 export function ProspectFiche({ id }: { id: string }) {
   const s = useProspection();
+  const whole = useWholeList();
   const router = useRouter();
   const p = s.prospects.find((x) => x.id === id);
   const [doing, setDoing] = React.useState<Doing>(null);
-  const [note, setNote] = React.useState("");
   const more = !!p?.history.some((e) => e.more);
   React.useEffect(() => { if (more) loadTexts([id]).catch(() => toast.error("Les messages complets ne se chargent pas")); }, [id, more]);
-  // Ouvert depuis « Aujourd'hui » : l'action demandée s'affiche tout de suite.
+  // Ouvert depuis l'écran d'appel, parfois alors que la fiche est déjà affichée : il reste à écrire ce qui s'est dit.
+  const toNote = useSearchParams().get("faire") === "appel";
   React.useEffect(() => {
-    const asked = new URLSearchParams(window.location.search).get("faire");
-    if (asked !== "email" && asked !== "whatsapp" && asked !== "appel") return;
-    setDoing(asked);
+    if (!toNote) return;
+    setDoing("noter");
     window.history.replaceState(null, "", window.location.pathname);
-  }, []);
-  if (!p) return <div className="space-y-3"><BackLink href={`${HOME}/contacts`}>Contacts</BackLink><p>Ce contact n&apos;est plus dans la liste.</p></div>;
+  }, [toNote]);
+  if (!p && whole === "charge") return <Waiting />;
+  if (!p && whole === "erreur") return <div role="alert" className="space-y-3"><BackLink href={`${HOME}/contacts`}>Prospects</BackLink><p>Cette fiche ne se charge pas. Vérifiez votre connexion, puis réessayez.</p><Button className="h-11 md:h-10" onClick={() => void loadRest()}>Réessayer</Button></div>;
+  if (!p) return <div className="space-y-3"><BackLink href={`${HOME}/contacts`}>Prospects</BackLink><p>Ce prospect n&apos;est plus dans la liste.</p></div>;
 
-  const blocked = isBlocked(p, s);
-  const registered = p.status === "inscrit";
-  const auto = autoNext(p.id, s);
+  const blocked = isBlocked(p, s) || !!p.optedOut;
+  const partner = p.status === "inscrit";
+  const now = situation(p, s);
+  const known = lastNote(p);
   const reply = p.waiting ? p.history.find((e) => e.kind === "reponse") : null;
-  const change = (status: ProspectStatus) => { setStatus([p.id], status); toast.success(`Statut : ${STATUS_LABELS[status]}`); };
   const close = (v: boolean) => { if (!v) setDoing(null); };
-
+  const act = (a: Do) => {
+    if (a === "numero") return setDoing("modifier");
+    if (a === "campagne") { keepPicked([p.id]); return router.push(`${HOME}/campagnes/nouvelle`); }
+    if (a === "reprendre") { setStatus([p.id], "contacte"); return void toast.success("Prospect repris", { description: "Choisissez la suite." }); }
+    setDoing(a);
+  };
+  const details = ([["Contact", contactName(p)], ["Métier", p.metier], ["E-mail", p.email], ["Téléphone", p.telephone], ["Ville", [p.code_postal, p.ville].filter(Boolean).join(" ")], ["Site", p.site], ["SIRET", p.siret], ["Trouvé via", [p.source, /^\d{4}-\d\d-\d\d$/.test(p.collecte_le) ? `le ${longDate(p.collecte_le)}` : p.collecte_le].filter(Boolean).join(", ")]] as const).filter(([, v]) => v);
   return (
-    <div className="space-y-6 pb-16">
+    <div className={cn(WITH_ACTIONS, "md:mb-0 md:min-h-0 md:pb-16")}>
       <div className="space-y-2">
-        <BackLink href={`${HOME}/contacts`}>Contacts</BackLink>
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div className="min-w-0"><div className="flex flex-wrap items-center gap-2.5"><h1 className="break-words text-2xl font-bold sm:text-3xl">{p.societe}</h1><StatusPill status={p.status} /></div><p className="mt-1 text-sm text-muted-foreground sm:text-base">{[contactName(p), p.metier, p.ville].filter(Boolean).join(", ")}</p></div>
-          {registered ? (p.proId && <Button asChild className="h-11"><Link href={`/interface/affiliation/${p.proId}`}>Ouvrir sa fiche pro<ArrowRight className="ml-2 size-4" /></Link></Button>) : (
-            <div className="grid grid-cols-3 gap-2 lg:flex">
-              <Button className="h-11 gap-2 px-3" disabled={blocked || !p.email} onClick={() => setDoing("email")}><Mail className="size-4" />E-mail</Button>
-              <Button variant="outline" className="h-11 gap-2 px-3" disabled={blocked || !isMobile(p.telephone)} onClick={() => setDoing("whatsapp")}><MessageCircle className="size-4" />WhatsApp</Button>
-              <Button variant="outline" className="h-11 gap-2 px-3" disabled={blocked || !p.telephone} onClick={() => setDoing("appel")}><Phone className="size-4" />Appeler</Button>
-            </div>
-          )}
+        <div className="flex items-center justify-between gap-2">
+          <BackLink href={`${HOME}/contacts`}>Prospects</BackLink>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="size-11" aria-label="Autres actions"><MoreHorizontal className="size-5" /></Button></DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="[&_[role=menuitem]]:min-h-11 md:[&_[role=menuitem]]:min-h-9">
+              <DropdownMenuItem onSelect={() => setDoing("modifier")}>Modifier les coordonnées</DropdownMenuItem>
+              {!blocked && !partner && p.status !== "interesse" && <DropdownMenuItem onSelect={() => setDoing("interesse")}>Il est intéressé</DropdownMenuItem>}
+              {!blocked && !now.actions.some((a) => a === "rappel" || a === "deplacer") && <DropdownMenuItem onSelect={() => setDoing("rappel")}>Fixer un rappel</DropdownMenuItem>}
+              <DropdownMenuSeparator />
+              {!blocked && !partner && <DropdownMenuItem onSelect={() => setDoing("bloquer")}>Ne plus contacter</DropdownMenuItem>}
+              {p.status === "stop" && !p.optedOut && <DropdownMenuItem onSelect={() => act("reprendre")}>Autoriser à nouveau</DropdownMenuItem>}
+              <DropdownMenuItem className="text-red-700 focus:text-red-800" onSelect={() => setDoing("supprimer")}>Supprimer la fiche</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
-        {!registered && !blocked && <p className="text-sm text-muted-foreground">{[!p.email && "Pas d'e-mail.", !p.telephone ? "Pas de téléphone." : !isMobile(p.telephone) && "WhatsApp demande un mobile (06 ou 07)."].filter(Boolean).join(" ")}</p>}
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5"><h1 className="min-w-0 break-words text-2xl font-bold leading-tight sm:text-3xl">{displayName(p)}</h1><StatusPill status={p.status} /></div>
+        {underName(p) && <p className="text-sm text-muted-foreground sm:text-base">{underName(p)}</p>}
+        {partner && p.proId && <Link href={`/interface/affiliation/${p.proId}`} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-primary hover:underline md:min-h-9">Voir son compte partenaire<ArrowRight className="size-4" /></Link>}
       </div>
 
-      {blocked && <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900"><p className="font-semibold">Ne plus contacter</p><p className="mt-0.5">{p.optedOut ? "Cette personne s'est désinscrite. Personne ne peut annuler ce choix à sa place." : "Aucun message ne peut partir. Un import ne la remettra pas dans la liste."}</p></div>}
-      {reply && (
-        <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-5">
-          <p className="font-semibold text-amber-950">{contactName(p) || p.societe} a répondu {relativeDay(reply.at, s.day)}</p>
-          <p className="whitespace-pre-line break-words text-[15px] leading-relaxed text-slate-900"><RichText text={reply.text ?? ""} plain={reply.mail?.unsure} /></p>
-          {reply.mail && <Signature mail={reply.mail} />}
-          <div className="flex flex-wrap gap-2"><Button asChild className="h-11 md:h-10"><Link href={talkHref(p.id)}>Répondre</Link></Button><Button variant="outline" className="h-11 md:h-10" onClick={() => change("interesse")}>Marquer intéressé</Button><Button variant="outline" className="h-11 md:h-10" onClick={() => change("pas_interesse")}>Marquer pas intéressé</Button></div>
-        </div>
-      )}
-
-      <div className="grid gap-4 lg:grid-cols-2">
-        <div className="space-y-4 rounded-xl border bg-card p-5">
-          <h2 className="font-semibold">Suivi</h2>
-          <div className="space-y-1.5"><Label htmlFor="f-statut">Statut</Label>
-            {registered || p.optedOut ? <p className="text-sm">{registered ? "Inscrit. Ce statut se met tout seul." : "Ne plus contacter, à sa demande."}</p> : <select id="f-statut" className={selectClass} value={p.status} onChange={(e) => change(e.target.value as ProspectStatus)}>{STATUSES.filter((x) => x !== "inscrit").map((x) => <option key={x} value={x}>{STATUS_LABELS[x]}</option>)}</select>}
-          </div>
-          {!registered && !blocked && <div className="space-y-1.5"><Label htmlFor="f-relance">Prochaine relance</Label>
-            <div className="flex gap-2"><Input id="f-relance" type="date" min={s.day} value={p.relance ?? ""} onChange={(e) => editProspect(p.id, { relance: e.target.value || null })} className="h-11 md:h-10 min-w-0 flex-1" />{p.relance && <Button variant="ghost" className="h-11 md:h-10" onClick={() => editProspect(p.id, { relance: null })}>Retirer</Button>}</div>
-            <div className="flex flex-wrap gap-2 pt-1">{([["Demain", 1], ["Dans 3 jours", 3], ["Dans une semaine", 7]] as const).map(([l, n]) => <button key={l} type="button" onClick={() => editProspect(p.id, { relance: workday(addDays(s.day, n)) })} className="min-h-11 md:min-h-9 rounded-full border px-3 text-[13px] font-medium hover:bg-muted">{l}</button>)}</div>
-          </div>}
-          {auto && <p className="rounded-lg bg-muted p-3 text-sm">{auto.step ? `La relance ${auto.step}` : "Le premier e-mail"} part {auto.campaign.status === "pause" ? "à la reprise de la campagne" : `automatiquement le ${longDate(auto.date)}`}. Une réponse, une inscription ou un refus l&apos;annule.</p>}
-        </div>
-        <div className="rounded-xl border bg-card p-5 text-sm">
-          <div className="flex items-center justify-between"><h2 className="text-base font-semibold">Coordonnées</h2><Button variant="ghost" size="sm" className="gap-1.5" onClick={() => setDoing("modifier")}><Pencil className="size-3.5" />Modifier</Button></div>
-          <dl className="mt-2 grid grid-cols-[6.5rem_minmax(0,1fr)] gap-y-2.5">
-            {([["Contact", contactName(p)], ["E-mail", p.email], ["Téléphone", p.telephone], ["Ville", [p.code_postal, p.ville].filter(Boolean).join(" ")], ["Site", p.site], ["SIRET", p.siret], ["Trouvé via", [p.source, /^\d{4}-\d\d-\d\d$/.test(p.collecte_le) ? `le ${longDate(p.collecte_le)}` : p.collecte_le].filter(Boolean).join(", ")]] as const).map(([l, v]) => <React.Fragment key={l}><dt className="text-muted-foreground">{l}</dt><dd className={cn("break-words", !v && "text-muted-foreground")}>{v || "Manquant"}</dd></React.Fragment>)}
-          </dl>
-        </div>
-      </div>
-
-      <section className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Notes et historique</h2><div className="flex flex-wrap gap-2">{hasReply(p) && <Button asChild variant="outline" className="h-11 md:h-10"><Link href={talkHref(p.id)}><MessageCircle className="mr-2 size-4" />Voir la conversation</Link></Button>}{!registered && !p.optedOut && <Button variant="outline" className="h-11 gap-2 md:h-10" onClick={() => setDoing("reponse")}><MessageSquareReply className="size-4" />Il a répondu ailleurs</Button>}</div></div>
-        <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); if (!note.trim()) return; addNote(p.id, note.trim()); setNote(""); toast.success("Note ajoutée"); }}>
-          <Label htmlFor="f-note" className="sr-only">Nouvelle note</Label>
-          <Textarea id="f-note" rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Écrire une note" />
-          <Button type="submit" variant="outline" className="h-11 md:h-10" disabled={!note.trim()}>Ajouter la note</Button>
-        </form>
-        <ol className="divide-y rounded-xl border bg-card">
-          {p.history.map((e) => {
-            const Icon = ICONS[e.kind];
-            const long = (e.kind === "email" || e.kind === "whatsapp") && !!e.text;
-            return (
-              <li key={e.id} className="flex gap-3 p-4">
-                <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                <div className="min-w-0 flex-1 text-sm">
-                  <div className="flex flex-col sm:flex-row sm:justify-between sm:gap-4"><p className="break-words font-medium">{e.title}</p><time dateTime={e.at} className="shrink-0 text-muted-foreground">{longDate(e.at)}</time></div>
-                  {long ? <details className="mt-1"><summary className="inline-flex min-h-8 cursor-pointer items-center font-medium text-primary">Lire le message</summary><p className="mt-1 whitespace-pre-line break-words text-muted-foreground">{e.text}</p></details> : e.more ? <p className="mt-1 text-muted-foreground">Chargement du message…</p> : e.text && <p className="mt-0.5 whitespace-pre-line break-words text-muted-foreground">{e.text}</p>}
-                </div>
-              </li>
-            );
-          })}
-        </ol>
+      <section aria-label="Maintenant" className={cn("rounded-2xl border p-4 sm:p-5", blocked ? "border-red-200 bg-red-50 text-red-950" : now.lead ? "border-primary/25 bg-primary/[0.05]" : "bg-card")}>
+        <p className={cn("text-[13px] font-semibold", blocked ? "text-red-800" : now.lead ? "text-primary" : "text-muted-foreground")}>Maintenant</p>
+        <h2 className="mt-0.5 break-words text-xl font-semibold leading-snug">{now.title}</h2>
+        {now.why && <p className="mt-1 break-words text-[15px] leading-relaxed">{now.why}</p>}
+        {reply && <div className="mt-3 rounded-xl bg-card p-3.5"><p className="text-[13px] text-muted-foreground">Reçu {eventAgo(reply, s.day)}</p><div className="mt-1 max-h-64 overflow-y-auto whitespace-pre-line break-words text-[15px] leading-relaxed"><RichText text={reply.text ?? "Il a envoyé une pièce jointe."} plain={reply.mail?.unsure} /></div></div>}
+        <div className="mt-4 flex flex-wrap gap-2 max-md:hidden">{now.actions.map((a, i) => { const [label, Icon] = ACTIONS[a]; return <Button key={a} variant={i === 0 && now.lead ? "default" : "outline"} className="h-11 gap-2 px-4" onClick={() => act(a)}><Icon className="size-4" />{label}</Button>; })}</div>
       </section>
 
-      <Button variant="ghost" className="-ml-3 h-11 text-red-700 hover:text-red-800" onClick={() => setDoing("supprimer")}>Supprimer cette fiche</Button>
+      {known?.text && <section aria-label="À savoir" className="rounded-2xl bg-amber-50 p-4 text-amber-950 sm:p-5"><p className="text-[13px] font-semibold">À savoir avant d&apos;appeler</p><p className="mt-0.5 whitespace-pre-line break-words text-[15px] leading-relaxed">{known.text}</p><p className="mt-1 text-[13px] text-amber-900">Noté {eventAgo(known, s.day)}</p></section>}
 
-      <ProspectActions p={p} action={doing === "email" || doing === "whatsapp" || doing === "appel" ? doing : null} onClose={() => setDoing(null)} />
-      <Sheet open={doing === "reponse"} onOpenChange={close} title="Il a répondu ailleurs" description="Par WhatsApp, SMS ou une autre messagerie. Collez sa réponse : les relances automatiques s'arrêtent."><ReplyForm id={p.id} close={() => { setDoing(null); window.scrollTo({ top: 0 }); }} /></Sheet>
+      <details className="group rounded-2xl border bg-card"><summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 px-4 [&::-webkit-details-marker]:hidden sm:px-5"><span className="font-semibold">Coordonnées</span><span className="min-w-0 flex-1 truncate text-right text-sm text-muted-foreground group-open:invisible">{p.telephone || p.email}</span><ChevronDown aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-open:rotate-180 motion-reduce:transition-none" /></summary>
+        <div className="border-t px-4 py-3 text-sm sm:px-5"><dl className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-y-2.5">{details.map(([l, v]) => <React.Fragment key={l}><dt className="text-muted-foreground">{l}</dt><dd className="break-words">{v}</dd></React.Fragment>)}</dl><Button variant="outline" className="mt-4 h-11 md:h-10" onClick={() => setDoing("modifier")}>Modifier</Button></div>
+      </details>
+
+      <section className="space-y-3 pb-4">
+        <div className="flex min-h-11 items-center justify-between gap-3"><h2 className="text-lg font-semibold">Historique</h2>{hasTalk(p) && !now.actions.includes("repondre") && <Link href={talkHref(p.id)} className="inline-flex min-h-11 items-center text-sm font-semibold text-primary hover:underline">Voir la conversation</Link>}</div>
+        <History p={p} />
+      </section>
+
+      <ActionBar className="md:hidden">{now.actions.map((a, i) => { const [label, Icon] = ACTIONS[a]; const lead = i === 0 && now.lead; return <Button key={a} variant={lead ? "default" : "outline"} className={cn("h-16 min-w-0 flex-col gap-1 whitespace-normal px-1 text-center text-[13px] leading-[1.1]", lead ? "flex-[1.4]" : "flex-1")} onClick={() => act(a)}><Icon className="size-[18px]" />{label}</Button>; })}</ActionBar>
+
+      <ProspectActions p={p} action={doing === "modifier" || doing === "supprimer" || doing === "bloquer" ? null : doing} onClose={() => setDoing(null)} />
       <ContactForm open={doing === "modifier"} onOpenChange={close} prospect={p} />
-      <Sheet open={doing === "supprimer"} onOpenChange={close} title={`Supprimer ${p.societe} ?`} description={`Ses notes et son historique sont effacés.${blocked ? " Cette personne reste dans « Ne plus contacter »." : ""}`}><Confirm><Button variant="outline" onClick={() => setDoing(null)}>Annuler</Button><Button variant="destructive" onClick={() => { const before = getProspection(); removeProspects([p.id]); router.push(`${HOME}/contacts`); toast.success("Fiche supprimée", { duration: 10_000, action: { label: "Annuler", onClick: () => restoreProspection(before) } }); }}>Supprimer</Button></Confirm></Sheet>
+      <Sheet open={doing === "bloquer"} onOpenChange={close} title={`Ne plus contacter ${displayName(p)} ?`} description="Plus aucun appel ni e-mail, même si la personne revient dans un import."><Confirm><Button variant="outline" onClick={() => setDoing(null)}>Annuler</Button><Button variant="destructive" onClick={() => { setStatus([p.id], "stop"); setDoing(null); toast.success("Cette personne ne sera plus contactée"); }}>Ne plus contacter</Button></Confirm></Sheet>
+      <Sheet open={doing === "supprimer"} onOpenChange={close} title={`Supprimer ${displayName(p)} ?`} description={`Ses notes et son historique sont effacés.${blocked ? " Cette personne reste dans « Ne plus contacter »." : ""}`}><Confirm><Button variant="outline" onClick={() => setDoing(null)}>Annuler</Button><Button variant="destructive" onClick={() => { const before = getProspection(); removeProspects([p.id]); router.push(`${HOME}/contacts`); toast.success("Fiche supprimée", { duration: 10_000, action: { label: "Annuler", onClick: () => restoreProspection(before) } }); }}>Supprimer</Button></Confirm></Sheet>
     </div>
-  );
-}
-
-/** Les réponses par e-mail arrivent toutes seules. Les autres se recopient ici, pour garder le fil. */
-function ReplyForm({ id, close }: { id: string; close: () => void }) {
-  const [text, setText, forget] = useKept(`reponse/${id}`, () => "");
-  return (
-    <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); prospectReplies(id, text.trim() || "Il a répondu."); forget(); close(); toast.success("Réponse notée", { description: "Plus aucune relance automatique ne part." }); }}>
-      <div className="space-y-1.5"><Label htmlFor="r-texte">Sa réponse</Label><Textarea id="r-texte" rows={6} maxLength={15000} value={text} onChange={(e) => setText(e.target.value)} placeholder="Collez son message ici" /></div>
-      <SheetFooter><Button type="submit" className="h-11 md:h-10">Enregistrer la réponse</Button></SheetFooter>
-    </form>
   );
 }

@@ -1,15 +1,17 @@
 "use server";
 
+import { NotificationType } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireStaff } from "@/lib/auth-helpers";
 import { parisDay } from "@/lib/affiliation/format";
 import { resend } from "@/lib/resend";
 import type { Patch } from "@/lib/prospection/patch";
-import { addDays, cleanEmail, fill, isBlocked, JOBS, SAMPLE, STATUSES, unknownVariables, workday } from "@/lib/prospection/rules";
+import { NUDGE_DAYS, addDays, AFTER_CALL_MINUTES, cleanEmail, fill, isBlocked, JOBS, SAMPLE, STATUSES, unknownVariables, workday } from "@/lib/prospection/rules";
 import { cleanQuoted } from "@/lib/prospection/reply-text";
 import type { StoredMeta } from "@/lib/prospection/inbound";
 import { inboundClient, receptionState, replyDomain, type ReceptionState } from "@/lib/prospection/reception";
+import { planReminders } from "@/lib/prospection/meetings";
 import { resolveTeamNotificationsSafely } from "@/lib/notifications/notify";
 import { deliverProspectMail, requestSending, sentToday } from "@/lib/prospection/send";
 import { applyPatch, loadBlocked, optOut, PatchError, prospectionSettings, settingsState, stopFollowUps, toProspect } from "@/lib/prospection/server";
@@ -26,8 +28,8 @@ const contact = {
   societe: text(300), metier: z.enum(JOBS), prenom: text(120), nom: text(120), email: text(254), telephone: text(40), site: text(500), ville: text(120),
   code_postal: text(20), siret: text(20), source: text(300), source_url: text(1000), collecte_le: text(40),
 };
-const follow = { status: z.enum(STATUSES as [string, ...string[]]), relance: day.nullable(), waiting: z.boolean() };
-const message = z.object({ subject: text(300), body: text(20_000), delay: z.number().int().min(0).max(90) });
+const follow = { status: z.enum(STATUSES as [string, ...string[]]), relance: day.nullable(), heure: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().optional(), waiting: z.boolean() };
+const message = z.object({ subject: text(300), body: text(20_000), delay: z.number().int().min(0).max(90), kind: z.literal("appel").optional() });
 const ids = z.array(id).max(20_000);
 const patchSchema = z.object({
   settings: z.object({
@@ -36,7 +38,7 @@ const patchSchema = z.object({
     fallbacks: z.record(z.string().max(30), text(200)).optional(),
     replyCopy: text(254).refine((v) => !v || cleanEmail(v) === v).optional(),
   }).optional(),
-  templates: z.array(z.object({ id, kind: z.enum(["email", "whatsapp"]), name: text(120), subject: text(300), body: text(20_000) })).max(500).optional(),
+  templates: z.array(z.object({ id, kind: z.enum(["email", "whatsapp", "appel"]), name: text(120), subject: text(300), body: text(20_000) })).max(500).optional(),
   templatesRemoved: ids.optional(),
   drafts: z.array(z.object({ id, name: text(200), ids: ids.nullable(), messages: z.array(message.extend({ templateId: text(200) })).max(10).nullable(), step: z.number().int().min(0).max(2), at: text(10) })).max(200).optional(),
   draftsRemoved: ids.optional(),
@@ -45,9 +47,11 @@ const patchSchema = z.object({
   prospectsAdded: z.array(z.object({ id, ...contact, ...follow, optedOut: z.boolean().optional(), proId: id.optional() })).max(2000).optional(),
   prospectsChanged: z.array(z.object({ id, fields: z.object({ ...contact, ...follow }).partial() })).max(2000).optional(),
   prospectsRemoved: ids.optional(),
-  events: z.array(z.object({ id, at: day, kind: z.enum(["import", "email", "whatsapp", "appel", "note", "statut", "reponse", "ouvert", "stop", "inscrit", "absence"]), title: text(500), text: text(20_000).optional(), prospectId: id })).max(20_000).optional(),
+  events: z.array(z.object({ id, at: day, kind: z.enum(["import", "email", "whatsapp", "appel", "note", "statut", "reponse", "ouvert", "stop", "inscrit", "absence", "ligne"]), title: text(500), text: text(20_000).optional(), prospectId: id })).max(20_000).optional(),
   recipients: z.array(z.object({ campaignId: id, id, fields: z.object({ state: z.enum(["en_cours", "fini", "arrete"]), next: day.nullable(), reason: text(200).nullable(), opened: z.boolean(), replied: z.boolean(), registered: z.boolean() }).partial() })).max(5000).optional(),
+  calls: z.array(z.object({ campaignId: id, id, step: z.number().int().min(0).max(9), made: z.boolean() })).max(500).optional(),
   campaignsChanged: z.array(z.object({ id, status: z.enum(["en_cours", "pause", "arrete"]).optional(), messages: z.array(message).min(1).max(10).optional() })).max(200).optional(),
+  campaignsRemoved: ids.optional(),
   campaignsCreated: z.array(z.object({ id, name: text(200), created: day, messages: z.array(message).min(1).max(10), ids: ids.min(1) })).max(5).optional(),
 });
 
@@ -59,7 +63,16 @@ export async function saveProspection(input: Patch): Promise<Result> {
     return fail("Une information est trop longue ou mal écrite. Corrigez-la, puis recommencez.");
   }
   try {
-    if (await applyPatch(parsed.data as Patch, user.name || user.email)) await requestSending();
+    const { launch, called: followed } = await applyPatch(parsed.data as Patch, user.name || user.email);
+    if (launch) await requestSending();
+    // L'e-mail qui suit un appel sans réponse attend une demi-heure.
+    if (followed) await requestSending(AFTER_CALL_MINUTES);
+    const { prospectsChanged = [], events = [] } = parsed.data;
+    const dated = prospectsChanged.filter((p) => p.fields.heure || p.fields.relance || p.fields.status === "a_rappeler").map((p) => p.id);
+    // Le rendez-vous est enregistré : une alerte impossible à préparer ne doit pas dire le contraire.
+    if (dated.length) await planReminders(dated).catch((error) => console.error("[prospection] alerte de rendez-vous non préparée", error));
+    const called = Array.from(new Set(events.filter((e) => e.kind === "appel").map((e) => e.prospectId))).slice(0, 50);
+    for (const targetId of called) await resolveTeamNotificationsSafely({ targetType: "PROSPECT", targetId, types: [NotificationType.PROSPECT_CALL_MISSED, NotificationType.PROSPECT_CALL_DUE] });
     return { success: true };
   } catch (error) {
     if (error instanceof PatchError) return fail(error.message);
@@ -83,7 +96,8 @@ export async function sendProspectEmail(input: { id: string; subject: string; bo
   const settings = settingsState(await prospectionSettings());
   if (p.optedOut || isBlocked(p, { blocked: await loadBlocked() })) return fail("Cette personne ne veut plus être contactée.");
   if (!p.email) return fail("Cette fiche n'a pas d'adresse e-mail.");
-  if (settings.limit && (await sentToday()) >= settings.limit) return fail(`Le maximum de ${settings.limit} e-mails par jour est atteint.`);
+  // Le récap demandé par une personne intéressée part même quand le maximum du jour est atteint.
+  if (p.status !== "interesse" && settings.limit && (await sentToday()) >= settings.limit) return fail(`Le maximum de ${settings.limit} e-mails par jour est atteint.`);
   const mail = { subject: fill(parsed.data.subject, p, settings), body: fill(parsed.data.body, p, settings) };
   let sent: Awaited<ReturnType<typeof deliverProspectMail>>;
   try {
@@ -98,7 +112,7 @@ export async function sendProspectEmail(input: { id: string; subject: string; bo
   const today = parisDay();
   await prisma.$transaction(async (db) => {
     await db.prospectEvent.create({ data: { id: `e-${sent.id}`, prospectId: p.id, day: today, kind: "email", title: `E-mail envoyé : ${mail.subject}`, text: mail.body, messageId: sent.id, authorName: user.name } });
-    await db.prospect.update({ where: { id: p.id }, data: { waiting: false, relance: workday(addDays(today, 4)), ...(p.status === "a_contacter" ? { status: "contacte" } : {}) } });
+    await db.prospect.update({ where: { id: p.id }, data: { waiting: false, ...(p.status === "a_rappeler" || p.heure ? {} : { relance: workday(addDays(today, p.status === "interesse" ? NUDGE_DAYS : 4)) }), ...(p.status === "a_contacter" ? { status: "contacte" } : {}) } });
     await stopFollowUps(p.id, "Vous avez pris le relais", {}, db);
   });
   await resolveTeamNotificationsSafely({ targetType: "PROSPECT", targetId: p.id });

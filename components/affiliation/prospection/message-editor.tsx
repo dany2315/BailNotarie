@@ -16,7 +16,7 @@ export type Draft = { subject: string; body: string };
 /** Ce qui empêche l'envoi, écrit pour être corrigé tout de suite. */
 export function draftError(d: Draft, kind: Template["kind"] = "email") {
   if (kind === "email" && !d.subject.trim()) return "Écrivez un objet.";
-  if (!d.body.trim()) return "Écrivez un message.";
+  if (!d.body.trim()) return "Écrivez un texte.";
   const wrong = unknownVariables(`${d.subject}\n${d.body}`);
   return wrong.length ? `À corriger : ${wrong.join(", ")}. Effacez, puis utilisez les boutons « Insérer ».` : "";
 }
@@ -71,6 +71,19 @@ function EmailPreview({ draft, p }: { draft: Draft; p: Prospect }) {
   );
 }
 
+/** Le script d'un appel : un titre court au début de chaque partie. */
+export function Script({ text }: { text: string }) {
+  return (
+    <div className="space-y-4">
+      {text.trim().split(/\n\s*\n/).map((part, i) => {
+        const [first, ...rest] = part.split("\n");
+        const titled = rest.length > 0 && first.length < 40 && !/[.,?!:]$/.test(first.trim());
+        return <div key={i}>{titled && <p className="text-[13px] font-semibold text-muted-foreground">{first}</p>}<p className="whitespace-pre-line text-[15px] leading-relaxed [overflow-wrap:anywhere]">{titled ? rest.join("\n") : part}</p></div>;
+      })}
+    </div>
+  );
+}
+
 /** Ce que reçoit une personne, avec les flèches pour passer à la suivante. */
 export function PreviewCard({ draft, kind = "email", people: list }: { draft: Draft; kind?: Template["kind"]; people: Prospect[] }) {
   const s = useProspection();
@@ -93,7 +106,7 @@ export function PreviewCard({ draft, kind = "email", people: list }: { draft: Dr
           <Button type="button" variant="outline" size="icon" className="size-11 md:size-9" aria-label="Destinataire suivant" disabled={at === list.length - 1} onClick={() => setIndex(at + 1)}><ChevronRight className="size-4" /></Button>
         </div>}
       </div>
-      {kind === "email" ? <EmailPreview draft={draft} p={p} /> : <div className="bg-[#e7f5e9] p-4"><p className="ml-auto max-w-[92%] whitespace-pre-line rounded-2xl rounded-tr-md bg-white p-3.5 text-[14.5px] leading-relaxed text-slate-800 shadow-sm [overflow-wrap:anywhere]">{fill(draft.body, p, s)}</p></div>}
+      {kind === "appel" ? <div className="p-4"><Script text={fill(draft.body, p, s)} /></div> : kind === "email" ? <EmailPreview draft={draft} p={p} /> : <div className="bg-[#e7f5e9] p-4"><p className="ml-auto max-w-[92%] whitespace-pre-line rounded-2xl rounded-tr-md bg-white p-3.5 text-[14.5px] leading-relaxed text-slate-800 shadow-sm [overflow-wrap:anywhere]">{fill(draft.body, p, s)}</p></div>}
     </div>
   );
 }
@@ -129,7 +142,7 @@ export function MessageEditor({ draft, onChange, kind = "email", people }: { dra
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2">
         <div className={cn("space-y-4", side !== "ecrire" && "hidden lg:block")}>
           {kind === "email" && <div className="space-y-1.5"><Label htmlFor={`${id}s`}>Objet</Label><Input id={`${id}s`} ref={subject} value={draft.subject} onFocus={() => (last.current = "subject")} onChange={(e) => onChange({ ...draft, subject: e.target.value })} /></div>}
-          <div className="space-y-1.5"><Label htmlFor={`${id}b`}>Message</Label><Textarea id={`${id}b`} ref={body} value={draft.body} onFocus={() => (last.current = "body")} onChange={(e) => onChange({ ...draft, body: e.target.value })} className={cn("leading-relaxed", kind === "email" ? "min-h-72" : "min-h-44")} /></div>
+          <div className="space-y-1.5"><Label htmlFor={`${id}b`}>{kind === "appel" ? "Script" : "Message"}</Label><Textarea id={`${id}b`} ref={body} value={draft.body} onFocus={() => (last.current = "body")} onChange={(e) => onChange({ ...draft, body: e.target.value })} className={cn("leading-relaxed", kind !== "whatsapp" ? "min-h-72" : "min-h-44")} /></div>
           <div className="space-y-2">
             <p className="text-sm font-medium">Insérer</p>
             <div className="flex flex-wrap gap-2">{VARIABLES.map(([key, label]) => <button key={key} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => insert(key)} title={`{{${key}}}`} className="inline-flex min-h-11 md:min-h-9 items-center rounded-full border px-3 text-[13px] font-medium transition-colors hover:bg-muted active:bg-muted">{label}</button>)}</div>
@@ -165,7 +178,7 @@ export function TestButton({ draft, p }: { draft: Draft; p?: Prospect }) {
     try {
       await flush();
       const result = await sendTestEmail({ subject: draft.subject, body: draft.body, prospectId: p?.id });
-      if (result.success) toast.success("Test envoyé", { description: `${result.message} Répondre à ce test vous écrit à vous : seules les réponses des contacts arrivent dans Réponses.` });
+      if (result.success) toast.success("Test envoyé", { description: `${result.message} Répondre à ce test vous écrit à vous : seules les réponses des prospects arrivent dans la Messagerie.` });
       else toast.error("Le test n'est pas parti", { description: result.error });
     } catch { toast.error("Le test n'est pas parti", { description: "Vérifiez votre connexion, puis réessayez." }); }
     setBusy(false);

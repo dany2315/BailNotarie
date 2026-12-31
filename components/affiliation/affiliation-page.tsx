@@ -53,7 +53,7 @@ export function AffiliationPage({ pros, withdrawals, checks, manage, year }: { p
   const pages = Math.max(1, Math.ceil(rows.length / size));
   const at = Math.min(page, pages);
   const sum = (key: "owners" | "signed" | "due" | "paid") => pros.reduce((n, p) => n + p[key], 0);
-  const tabs = [["pros", "Professionnels", pros.length], ["retraits", "Retraits à traiter", withdrawals.length], ["verifier", "À vérifier", checks.length]] as const;
+  const tabs = [["pros", "Partenaires", pros.length], ["retraits", "Retraits à traiter", withdrawals.length], ["verifier", "À vérifier", checks.length]] as const;
   const stats = [["Propriétaires amenés", sum("owners")], ["Baux signés", sum("signed")], ["À verser", money(sum("due"))], ["Déjà versé", money(sum("paid"))]] as const;
   const save = async (y: number) => {
     try {
@@ -67,7 +67,7 @@ export function AffiliationPage({ pros, withdrawals, checks, manage, year }: { p
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div><h1 className="text-2xl font-bold sm:text-3xl">Affiliation</h1><p className="mt-1 text-sm text-muted-foreground sm:text-base">Les professionnels qui nous amènent des propriétaires, et ce que nous leur devons.</p></div>
+        <div><h1 className="text-2xl font-bold sm:text-3xl">Partenaires</h1><p className="mt-1 text-sm text-muted-foreground sm:text-base">Les professionnels qui nous amènent des propriétaires, et ce que nous leur devons.</p></div>
         {manage && sum("paid") > 0 && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild><Button variant="outline" className="h-10 gap-2"><Download className="size-4" />Exporter les versements</Button></DropdownMenuTrigger>
@@ -80,7 +80,7 @@ export function AffiliationPage({ pros, withdrawals, checks, manage, year }: { p
           <div key={label} className="flex flex-col-reverse gap-0.5 p-4"><dt className="text-sm text-muted-foreground">{label}</dt><dd className="text-2xl font-semibold tabular-nums">{value}</dd></div>
         ))}
       </dl>
-      {manage && <Tabs label="Affiliation" value={tab} onChange={setTab} items={tabs.map(([key, label, n]) => [key, label, n, key !== "pros"] as const)} />}
+      {manage && <Tabs label="Partenaires" value={tab} onChange={setTab} items={tabs.map(([key, label, n]) => [key, label, n, key !== "pros"] as const)} />}
 
       {tab === "pros" && (pros.length === 0 ? (
         <div className="rounded-xl border bg-card p-8 text-center"><p className="font-semibold">Aucun professionnel inscrit pour l&apos;instant</p><p className="mt-1 text-sm text-muted-foreground">Ils apparaissent ici dès qu&apos;ils créent leur compte sur la page « Devenir partenaire ».</p></div>
