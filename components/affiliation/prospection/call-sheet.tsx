@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { addDays, afterCallMail, CALL_RESULTS, callStep, canSend, contactName, displayName, fill, isCall, lastNote, logCall, longDate, underName, useProspection, workday, type CallResult, type Prospect } from "@/lib/prospection/store";
+import { addDays, afterCallMail, asksWhenBack, backDays, CALL_RESULTS, callStep, canSend, contactName, displayName, fill, isCall, lastNote, logCall, longDate, underName, useProspection, workday, type CallResult, type Prospect } from "@/lib/prospection/store";
 import { cn } from "@/lib/utils";
 import { Script } from "./message-editor";
 import { MeetingFields, type When } from "./meeting";
@@ -34,6 +34,8 @@ export function CallSheet({ p, open, dial = true, onClose, queue }: { p: Prospec
   );
 }
 
+const CHOICE = "flex min-h-12 cursor-pointer items-center justify-center rounded-xl border px-2 py-2 text-center text-[15px] font-semibold leading-tight transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] motion-reduce:active:scale-100 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring";
+const CHOSEN = "border-primary bg-primary/[0.09] text-primary";
 const GREEN = "h-12 w-full gap-2 bg-green-700 text-base text-white hover:bg-green-800";
 const startCall = async (id: string): Promise<{ success: true } | { success: false; error: string }> => (await fetch(`${HOME}/appeler`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, post: myPost() }) })).json();
 /** Lance l'appel et montre la bannière. Rend l'erreur, s'il y en a une. */
@@ -91,19 +93,22 @@ function CallBody({ p, dial, close, queue }: { p: Prospect; dial: boolean; close
   const [named] = React.useState(() => !!contactName(p));
   const [when, setWhen] = React.useState<When>({ day: workday(addDays(s.day, 1)), heure: "" });
   const [email, setEmail] = React.useState("");
+  // Vide : pas de rappel. Rien n'est choisi d'avance.
+  const [back, setBack] = React.useState<string | null>(null);
+  const asks = result === "absent" && asksWhenBack(p, s);
   const [other, setOther] = React.useState(false);
   const address = recapAddress(p, email);
   const recap = result === "interesse" && !!address && canSend(s);
   const extra = React.useRef<HTMLDivElement>(null);
   const label = (k: CallResult, l: string) => (partner && k === "refus" ? "Personne pour l'instant" : l);
   const hint = !result ? "" : result === "absent"
-    ? (partner ? "Il revient dans la liste dans 2 jours." : after ? (!isCall(after) && after.delay === 0 ? afterCallMail() : "La campagne continue toute seule.") : at ? "C'était la dernière étape : on s'arrête là." : p.status === "a_rappeler" ? "Il reste à rappeler le prochain jour ouvré." : p.status === "interesse" ? "Il revient dans la liste dans une semaine." : "Il revient dans la liste dans 2 jours.")
+    ? (asks ? "" : after ? (!isCall(after) && after.delay === 0 ? afterCallMail() : "La campagne continue toute seule.") : at ? "C'était la dernière étape : on s'arrête là." : p.status === "interesse" ? "Il revient dans la liste dans une semaine." : "La campagne continue toute seule.")
     : partner && result === "refus" ? "Il revient dans la liste dans un mois." : result === "interesse" || result === "rappeler" ? "" : `${CALL_RESULTS.find(([k]) => k === result)![2]}.`;
   const main = (partner ? ["absent", "envoi", "rappeler", "refus"] : ["absent", "interesse", "rappeler", "refus"]) as CallResult[];
   const choose = (k: CallResult) => { setResult(k); requestAnimationFrame(() => extra.current?.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })); };
   const choice = (k: CallResult) => {
     const l = label(k, CALL_RESULTS.find(([x]) => x === k)![1]);
-    return <label key={k} className={cn("flex min-h-12 cursor-pointer items-center justify-center rounded-xl border px-2 py-2 text-center text-[15px] font-semibold leading-tight transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] motion-reduce:active:scale-100 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring", result === k ? "border-primary bg-primary/[0.09] text-primary" : "bg-card hover:bg-muted")}><input type="radio" name="resultat" className="sr-only" checked={result === k} onChange={() => choose(k)} />{l}</label>;
+    return <label key={k} className={cn(CHOICE, result === k ? CHOSEN : "bg-card hover:bg-muted")}><input type="radio" name="resultat" className="sr-only" checked={result === k} onChange={() => choose(k)} />{l}</label>;
   };
   // La bannière de l'appel devient une petite barre dès qu'on écrit ici.
   React.useEffect(() => {
@@ -114,8 +119,8 @@ function CallBody({ p, dial, close, queue }: { p: Prospect; dial: boolean; close
   const shrink = () => { if (calls().big) setCalls({ big: false }); };
   const save = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!result) return;
-    const { mail } = logCall(p.id, result, note, when, who);
+    if (!result || (asks && back === null)) return;
+    const { mail } = logCall(p.id, result, note, result === "absent" ? { day: back ?? "", heure: "" } : when, who);
     callNoted(p.id);
     forget();
     forgetWho();
@@ -142,9 +147,12 @@ function CallBody({ p, dial, close, queue }: { p: Prospect; dial: boolean; close
       <div ref={extra} className="scroll-mb-28 space-y-3">
         {result === "interesse" && <RecapFields p={p} email={email} onEmail={setEmail} />}
         {result === "rappeler" && <MeetingFields value={when} onChange={setWhen} />}
+        {asks && <fieldset><legend className="mb-2 font-semibold">Quand le rappeler ?</legend>
+          <div className="grid grid-cols-3 gap-2">{backDays(s.day, partner).map((d) => <label key={d.day} className={cn(CHOICE, back === d.day ? CHOSEN : "bg-card hover:bg-muted")}><input type="radio" name="rappel" className="sr-only" checked={back === d.day} onChange={() => setBack(d.day)} />{d.label}</label>)}</div>
+        </fieldset>}
         <p aria-live="polite" className={cn("text-sm text-muted-foreground", !hint && "sr-only")}>{hint}</p>
       </div>
-      <SheetFooter className="md:items-center"><Button type="submit" className="h-12 text-base md:flex-1" disabled={!result}>{recap ? "Envoyer le récap" : result === "interesse" ? "Enregistrer sans e-mail" : "Enregistrer"}{queue?.left ? ", puis le suivant" : ""}</Button>{!!queue?.left && <Button type="button" variant="ghost" className="h-11" onClick={queue.next}>Passer, encore {queue.left} après</Button>}</SheetFooter>
+      <SheetFooter className="md:items-center"><Button type="submit" className="h-12 text-base md:flex-1" disabled={!result || (asks && back === null)}>{recap ? "Envoyer le récap" : result === "interesse" ? "Enregistrer sans e-mail" : "Enregistrer"}{queue?.left ? ", puis le suivant" : ""}</Button>{!!queue?.left && <Button type="button" variant="ghost" className="h-11" onClick={queue.next}>Passer, encore {queue.left} après</Button>}</SheetFooter>
     </form>
   );
 }
