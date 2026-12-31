@@ -11,7 +11,9 @@ export async function notifyChatRecipients(
   bailId: string,
   sender: { id: string; name: string | null; email: string; role: Role },
   messageContent: string,
-  recipientPartyId: string | null
+  recipientPartyId: string | null,
+  /** Noms des fichiers joints au message. */
+  fileNames: string[] = []
 ) {
   try {
     const presenceChannel = `presence-bail-${bailId}`;
@@ -95,6 +97,7 @@ export async function notifyChatRecipients(
           senderName: sender.name || sender.email,
           senderRole: sender.role === Role.NOTAIRE ? "notaire" : "client",
           messagePreview: messageContent,
+          fileNames,
           bailAddress,
           chatUrl,
         });

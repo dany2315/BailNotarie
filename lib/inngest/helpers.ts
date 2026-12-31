@@ -213,6 +213,8 @@ export async function triggerChatMessageNotificationEmail(data: {
   senderName: string;
   senderRole: "notaire" | "client";
   messagePreview: string;
+  /** Fichiers joints au message */
+  fileNames?: string[];
   bailAddress?: string | null;
   chatUrl: string;
 }) {

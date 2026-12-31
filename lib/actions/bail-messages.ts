@@ -659,6 +659,11 @@ export async function sendBailMessageWithS3Urls(
   revalidatePath(`/client/locataire/baux/${bailId}`);
   revalidatePath(`/notaire/dossiers`);
 
+  // Fichier du notaire : le client est prévenu par e-mail s'il n'a pas la discussion ouverte.
+  if (user.role === Role.NOTAIRE) {
+    await notifyChatRecipients(bailId, user, content.trim(), finalRecipientPartyId, files.map((file) => file.fileName));
+  }
+
   return message;
 }
 
@@ -804,6 +809,11 @@ export async function sendBailMessageWithFile(bailId: string, formData: FormData
   revalidatePath(`/client/proprietaire/baux/${bailId}`);
   revalidatePath(`/client/locataire/baux/${bailId}`);
   revalidatePath(`/notaire/dossiers`);
+
+  // Fichier du notaire : le client est prévenu par e-mail s'il n'a pas la discussion ouverte.
+  if (user.role === Role.NOTAIRE) {
+    await notifyChatRecipients(bailId, user, content.trim(), finalRecipientPartyId, files.map((file) => file.name));
+  }
 
   return message;
 }
