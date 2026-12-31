@@ -229,7 +229,7 @@ function getFaqForSlug(slug: string) {
       {
         question: "Combien coûte un bail authentique ?",
         answer:
-          "Le coût dépend du loyer et du nombre de personnes au bail. En estimation : environ la moitié du loyer hors charges + 200 € de frais notariés, plus 40 € de procuration par personne qui signe à distance.",
+          "Le prix dépend du loyer : la moitié du loyer hors charges + 300 € de frais de formalités et de vérification notariale, procurations comprises. Il est le même quel que soit le nombre de personnes, pour un bail sans garant.",
       },
       {
         question: "Qui paie les frais ?",
@@ -254,7 +254,7 @@ function getFaqForSlug(slug: string) {
       {
         question: "Quel est le prix d'un bail notarié ?",
         answer:
-          "En estimation, comptez environ la moitié du loyer hors charges + 200 € de frais notariés, plus 40 € de procuration par personne qui signe à distance. Pour un loyer de 500 € avec 2 personnes, environ 530 €.",
+          "Pour un bail d'habitation sans garant : la moitié du loyer hors charges + 300 € de frais de formalités et de vérification notariale, procurations comprises. Le prix est le même quel que soit le nombre de personnes. Pour un loyer de 500 €, le bail coûte 550 €.",
       },
       {
         question: "Qui paie les frais du bail notarié ?",
@@ -269,7 +269,7 @@ function getFaqForSlug(slug: string) {
       {
         question: "Quels frais s'ajoutent au tarif du bail notarié ?",
         answer:
-          "Comptez environ 40 € de procuration par personne qui signe à distance. Selon le dossier, des débours (pièces demandées à des tiers) peuvent aussi s'ajouter.",
+          "Aucun pour un bail d'habitation sans garant : les formalités, la vérification notariale et les procurations sont comprises dans le prix. Seuls les frais de dossier BailNotarie (39,90 € TTC) sont réglés à part.",
       },
       {
         question: "Le bail notarié est-il obligatoire ?",

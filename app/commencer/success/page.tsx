@@ -143,7 +143,7 @@ export default async function IntakeSuccessPage({
               Ces frais couvrent la constitution, vérification et transmission de votre dossier.{" "}
               {(intakeLink as any).bail?.bailFamily === "COMMERCIAL"
                 ? "Les honoraires du notaire, les débours et la TVA seront facturés séparément par l'étude notariale."
-                : "Les émoluments du notaire seront facturés séparément."}
+                : "Le prix du bail notarié se règle ensuite, directement au notaire."}
             </p>
           </Surface>
         )}

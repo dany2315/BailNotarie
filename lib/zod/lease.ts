@@ -88,6 +88,8 @@ const createLeaseBaseSchema = z.object({
     .transform((val) => (val ? Number(val) : null)),
   propertyId: z.string().cuid("ID bien invalide").min(1, "Le bien est requis"),
   tenantId: z.string().cuid("ID locataire invalide").optional().or(z.literal("")),
+  // Frais de notaire partagés avec le locataire (exigé par l'écran de création).
+  notaryFeesShared: z.enum(["yes", "no"]).optional(),
   // Contrôle du loyer (espace client) : réponses sur la relocation et le complément de loyer,
   // et classe DPE saisie quand le bien n'en avait pas.
   rentRules: z.record(z.string(), z.any()).optional(),

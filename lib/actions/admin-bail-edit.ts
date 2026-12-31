@@ -17,6 +17,7 @@ import {
   ReminderReason,
   ReminderTarget,
   Role,
+  TenantRemovalStatus,
 } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { computeBailEndDate } from "@/lib/utils/bail-duration";
@@ -28,6 +29,7 @@ import MailRelance from "@/emails/mail-relance";
 import { deleteBlobFiles } from "@/lib/document-storage";
 import { RELANCE_BODY_MAX, RELANCE_SUBJECTS } from "@/lib/utils/relance-content";
 import { createNotificationForAllUsers } from "@/lib/utils/notifications";
+import { resolveTeamNotificationsSafely } from "@/lib/notifications/notify";
 import { triggerTenantFormEmail } from "@/lib/inngest/helpers";
 import { getStageKey } from "@/lib/utils/bail-stage";
 import { EXEMPTION_LABELS } from "@/lib/utils/rent-cap";
@@ -93,6 +95,7 @@ const termsSchema = z.object({
         .regex(/^\d{1,2}$/, PAYMENT_DAY_INVALID)
         .transform(Number)
         .refine((day) => day >= 1 && day <= 31, PAYMENT_DAY_INVALID),
+      notaryFeesShared: z.enum(["yes", "no"]),
     })
     .partial(),
   revalidate: revalidateField,
@@ -178,6 +181,7 @@ export async function updateBailTermsAdmin(data: unknown): Promise<Result> {
         ...(values.monthlyCharges !== undefined && { monthlyCharges: values.monthlyCharges }),
         ...(values.securityDeposit !== undefined && { securityDeposit: values.securityDeposit }),
         ...(values.paymentDay !== undefined && { paymentDay: values.paymentDay }),
+        ...(values.notaryFeesShared !== undefined && !isCommercial && { notaryFeesShared: values.notaryFeesShared === "yes" }),
         updatedById: user.id,
       },
     });
@@ -466,6 +470,11 @@ export async function changeBailTenantAdmin(data: unknown): Promise<Result<{ ten
     });
     // L'accord donné par l'ancien locataire ne vaut pas pour le nouveau : archivé, à redemander.
     await settleTenantAgreement(tx, bailId, agreement, { id: user.id, name: actorName });
+    // Le propriétaire l'avait demandé : sa demande est acceptée.
+    await tx.tenantRemovalRequest.updateMany({
+      where: { bailId, status: TenantRemovalStatus.PENDING },
+      data: { status: TenantRemovalStatus.ACCEPTED, decidedAt: new Date(), decidedByName: actorName },
+    });
     // Les formulaires encore ouverts de l'ancien locataire pour ce dossier ne servent plus.
     if (previous) {
       await tx.intakeLink.updateMany({
@@ -494,7 +503,7 @@ export async function changeBailTenantAdmin(data: unknown): Promise<Result<{ ten
         data: { target: "TENANT", clientId: tenant!.id, propertyId: bail.propertyId, bailId, createdById: user.id },
       })
     );
-  });
+  }, { timeout: 30_000 });
 
   if (created) {
     await createNotificationForAllUsers(NotificationType.CLIENT_CREATED, "BAIL", bailId, user.id, {
@@ -606,6 +615,11 @@ export async function removeBailTenantAdmin(data: unknown): Promise<Result<Remov
     });
     // L'accord donné par ce locataire ne vaut plus : archivé, à redemander au prochain.
     await settleTenantAgreement(tx, bailId, agreement, { id: user.id, name: actorName });
+    // Le propriétaire l'avait demandé : sa demande est acceptée.
+    await tx.tenantRemovalRequest.updateMany({
+      where: { bailId, status: TenantRemovalStatus.PENDING },
+      data: { status: TenantRemovalStatus.ACCEPTED, decidedAt: new Date(), decidedByName: actorName },
+    });
     await tx.intakeLink.updateMany({
       where: { bailId, clientId: previous.id, target: "TENANT", status: IntakeStatus.PENDING },
       data: { status: IntakeStatus.REVOKED },
@@ -646,8 +660,9 @@ export async function removeBailTenantAdmin(data: unknown): Promise<Result<Remov
     await tx.intakeLink.deleteMany({ where: { clientId: previous.id } });
     await tx.client.delete({ where: { id: previous.id } });
     return documents.map((d) => d.fileKey).filter(Boolean);
-  });
+  }, { timeout: 30_000 });
 
+  await resolveTeamNotificationsSafely({ bailId, types: [NotificationType.TENANT_REMOVAL_REQUESTED] });
   // Fichiers effacés une fois la base à jour : un échec ici laisse des fichiers orphelins, jamais un dossier incohérent.
   if (fileKeys.length > 0) {
     await deleteBlobFiles(fileKeys).catch((error) => console.error("[removeBailTenantAdmin] fichiers", error));

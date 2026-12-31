@@ -3,6 +3,7 @@ import { ProfilType } from "@prisma/client";
 
 import { getClientFromUser, getCurrentUser } from "@/lib/auth-helpers";
 import { getClientBailDetails } from "@/lib/actions/client-space";
+import { prisma } from "@/lib/prisma";
 import { BailPage } from "@/components/client-v2/bail-page";
 import { missingRentProofs } from "@/lib/rent-proofs";
 import { getMyOpenComplementRequests } from "@/lib/actions/complement-requests";
@@ -31,10 +32,16 @@ export default async function ProprietaireBailDetailPage({
 
   const { chat } = await searchParams;
   // Justificatifs du loyer attendus, seulement pour le propriétaire du bien.
-  const [rentProofs, complementRequests] = await Promise.all([
+  const [rentProofs, complementRequests, removal] = await Promise.all([
     bail.property?.ownerId === client.id ? missingRentProofs(client.id, bail.id) : Promise.resolve([]),
     // Demandes de l'équipe ou du notaire sur ce bail : visibles ici, pas seulement à l'accueil.
     getMyOpenComplementRequests(bail.id),
+    // Dernière demande de retrait du locataire : en attente, ou refusée avec la réponse de l'équipe.
+    prisma.tenantRemovalRequest.findFirst({
+      where: { bailId: bail.id },
+      orderBy: { createdAt: "desc" },
+      select: { status: true, answer: true, tenantId: true },
+    }),
   ]);
 
   // Le locataire, nommé comme le tiroir le faisait.
@@ -61,6 +68,7 @@ export default async function ProprietaireBailDetailPage({
         securityDeposit: bail.securityDeposit,
         effectiveDate: bail.effectiveDate,
         paymentDay: bail.paymentDay,
+        notaryFeesShared: bail.notaryFeesShared,
         commercialTerms: bail.commercialTerms ?? null,
         property: bail.property
           ? {
@@ -79,6 +87,12 @@ export default async function ProprietaireBailDetailPage({
       openChat={chat === "1"}
       missingRentProofs={rentProofs[0]?.kinds ?? []}
       complementRequests={complementRequests}
+      canRemoveTenant={!!locataire && bail.property?.ownerId === client.id && !["SIGNED", "TERMINATED", "DESISTE", "CLASSE_SANS_SUITE"].includes(bail.status)}
+      tenantRemoval={
+        removal && removal.tenantId === locataire?.id && (removal.status === "PENDING" || removal.status === "DECLINED")
+          ? { status: removal.status, answer: removal.answer }
+          : null
+      }
     />
   );
 }

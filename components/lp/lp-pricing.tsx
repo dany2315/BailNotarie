@@ -3,7 +3,7 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 import { LpFamilySwitch } from "./lp-bail-types";
-import { PROCURATION_FEE, computeBailNotaryCost } from "@/components/leases/bail-cost-estimate";
+import { NOTARY_FIXED_FEES, computeBailNotaryCost } from "@/lib/utils/notary-cost";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -32,8 +32,6 @@ import { WithDossierCta } from "./lp-user-menu";
    ========================================================================= */
 
 const BASE_DOSSIER_FEE = 39.9;
-/** Un bail compte au moins un bailleur et un locataire. */
-const MIN_PEOPLE = 2;
 
 const INCLUDED = [
   "Constitution du dossier 100% en ligne",
@@ -53,7 +51,7 @@ const REASSURANCE = [
   {
     icon: Users,
     title: "Partageables avec le locataire",
-    text: "Le partage des frais notariés entre bailleur et locataire est possible ; il se convient au moment de la signature.",
+    text: "Vous pouvez partager les frais notariés par moitié avec votre locataire. Vous le choisissez dans le formulaire.",
   },
   {
     icon: RefreshCw,
@@ -78,13 +76,11 @@ export function LpPricing({ familyToggle = false }: { familyToggle?: boolean } =
   const [family, setFamily] = React.useState<"HABITATION" | "COMMERCIAL">("HABITATION");
   const DOSSIER_FEE = familyToggle && family === "COMMERCIAL" ? 59.9 : BASE_DOSSIER_FEE;
   const feeLabel = DOSSIER_FEE === 59.9 ? "59,90 €" : "39,90 €";
-  // Bail commercial : honoraires libres, donc pas de montant estimé ; le notaire assigné les communique.
+  // Bail commercial : honoraires libres, donc pas de montant affiché ; le notaire assigné les communique.
   const commercialMode = familyToggle && family === "COMMERCIAL";
 
-  // Estimation commune à tout le site (moitié du loyer + frais notariés + procurations),
-  // ici pour le minimum de 2 personnes au bail : un bailleur et un locataire.
-  // Arrondi à la dizaine pour ne pas donner un faux air de devis.
-  const notaryFee = Math.round(computeBailNotaryCost(rent, MIN_PEOPLE) / 10) * 10;
+  // Prix commun à tout le site (moitié du loyer + frais fixes), quel que soit le nombre de personnes.
+  const notaryFee = computeBailNotaryCost(rent);
   const total = notaryFee + DOSSIER_FEE;
   const fill = ((rent - 400) / (2500 - 400)) * 100;
 
@@ -194,8 +190,8 @@ export function LpPricing({ familyToggle = false }: { familyToggle?: boolean } =
                         </div>
                       ) : (
                         <div className="shrink-0 text-right">
-                          <div className="whitespace-nowrap text-[17px] font-bold">≈ {euro(notaryFee)} €</div>
-                          <div className="text-[11px] text-blue-100/50">estimation</div>
+                          <div className="whitespace-nowrap text-[17px] font-bold">{euro(notaryFee)} €</div>
+                          <div className="text-[11px] text-blue-100/50">tout compris</div>
                         </div>
                       )}
                     </div>
@@ -214,9 +210,9 @@ export function LpPricing({ familyToggle = false }: { familyToggle?: boolean } =
                       </div>
                       <div className="mt-3 flex items-baseline gap-2 sm:mt-0 sm:block sm:shrink-0 sm:text-right">
                         <div className="whitespace-nowrap text-[30px] font-bold leading-none">
-                          ≈ {euro(total, 2).replace(",00", "")} €
+                          {euro(total, 2).replace(",00", "")} €
                         </div>
-                        <div className="text-[11px] text-blue-100/60 sm:mt-1">estimation</div>
+                        <div className="text-[11px] text-blue-100/60 sm:mt-1">tout compris</div>
                       </div>
                     </div>
                       </>
@@ -228,7 +224,7 @@ export function LpPricing({ familyToggle = false }: { familyToggle?: boolean } =
                     <p>
                       {commercialMode
                         ? "Les honoraires d'un bail commercial ne sont pas soumis au tarif réglementé : le notaire les fixe librement, dans une convention d'honoraires conclue avec vous, et vous les communique avant la signature. S'y ajoutent les débours et la TVA."
-                        : `Estimation indicative. Les frais notariés sont fixés par décret et calculés par l'étude selon votre situation ; procurations comprises pour 2 personnes ; ${PROCURATION_FEE} € par personne en plus.`}
+                        : `Frais notariés : la moitié du loyer hors charges + ${NOTARY_FIXED_FEES} € de frais de formalités et de vérification notariale, procurations comprises. Même prix quel que soit le nombre de personnes, pour un bail sans garant.`}
                     </p>
                   </div>
 

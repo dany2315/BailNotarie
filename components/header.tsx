@@ -48,7 +48,7 @@ export function Header() {
   
   const bailNotarieSubItems = [
     { href: "/commencer", title: "Démarrer un bail", description: "Créer votre bail en quelques minutes" },
-    { href: "/simulateur-prix-bail-notarie", title: "Simuler le prix", description: "Estimer le coût de votre bail notarié" },
+    { href: "/simulateur-prix-bail-notarie", title: "Simuler le prix", description: "Connaître le prix de votre bail notarié" },
   ];
 
   const handleMenuClick = () => {

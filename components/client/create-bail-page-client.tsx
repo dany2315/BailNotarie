@@ -50,6 +50,8 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
+import { FeesSharedQuestion } from "@/components/leases/fees-shared-question";
+import { FEES_SHARED_ERROR } from "@/lib/utils/notary-cost";
 import { EFFECTIVE_DATE_MIN_YEAR, PAYMENT_DAY_INVALID, effectiveDateInPast, paymentDayInvalid } from "@/lib/bail/dates";
 import { EffectiveDateNotice } from "@/components/shared/effective-date-notice";
 import { EmailCheckHint } from "@/components/shared/email-check-hint";
@@ -67,6 +69,7 @@ const schema = z.object({
   effectiveDate: z.string().optional(),
   endDate: z.string().optional(),
   paymentDay: z.string().optional(),
+  notaryFeesShared: z.enum(["yes", "no"]).optional(),
 });
 
 /** Avec un locataire, les deux valeurs sont exigées (le serveur refait ce contrôle). */
@@ -102,6 +105,7 @@ interface DraftBailData {
   effectiveDate: string | null;
   endDate: string | null;
   paymentDay: number | null;
+  notaryFeesShared?: boolean | null;
   propertyId: string;
   tenantId: string | null;
   /** Réponses du contrôle du loyer (relocation en zone tendue, complément de loyer). */
@@ -126,7 +130,6 @@ interface CreateBailPageClientProps {
     entreprise: { legalName: string; name: string } | null;
   }>;
   ownerId: string;
-  ownerPeopleCount: number;
   initialPropertyId?: string;
   draftBail?: DraftBailData | null;
 }
@@ -137,7 +140,6 @@ export function CreateBailPageClient({
   biens,
   locataires,
   ownerId,
-  ownerPeopleCount,
   initialPropertyId,
   draftBail,
 }: CreateBailPageClientProps) {
@@ -198,6 +200,7 @@ export function CreateBailPageClient({
     watch,
     trigger,
     setError,
+    clearErrors,
     formState: { errors },
   } = useForm<FormData>({
     resolver: zodResolver(schema),
@@ -214,6 +217,7 @@ export function CreateBailPageClient({
       effectiveDate: draftBail?.effectiveDate || "",
       endDate: draftBail?.endDate || "",
       paymentDay: draftBail?.paymentDay ? String(draftBail.paymentDay) : "",
+      notaryFeesShared: draftBail?.notaryFeesShared == null ? undefined : draftBail.notaryFeesShared ? "yes" : "no",
     },
   });
 
@@ -368,6 +372,10 @@ export function CreateBailPageClient({
       );
       return;
     }
+    if (step === 2 && bailPart === "charges" && !watch("notaryFeesShared")) {
+      setError("notaryFeesShared", { type: "manual", message: FEES_SHARED_ERROR });
+      return;
+    }
     // Sans locataire, l'étape « Dates » n'est pas demandée : on passe au paiement, sans date ni jour de paiement.
     if (step === 2 && bailPart === "charges" && !watch("tenantId")) {
       setValue("effectiveDate", "");
@@ -436,6 +444,7 @@ export function CreateBailPageClient({
         effectiveDate: watch("effectiveDate") || undefined,
         endDate: watch("endDate") || undefined,
         paymentDay: watch("paymentDay") || undefined,
+        notaryFeesShared: watch("notaryFeesShared") || undefined,
         rentRules,
         dpeClass: selectedProperty?.dpeClass ? undefined : dpeInput || undefined,
       });
@@ -822,6 +831,16 @@ export function CreateBailPageClient({
                 </>
               )}
             </div>
+
+            <FeesSharedQuestion
+              value={watch("notaryFeesShared")}
+              rentAmount={rentAmountNum}
+              error={errors.notaryFeesShared?.message}
+              onChange={(value) => {
+                setValue("notaryFeesShared", value, { shouldDirty: true });
+                clearErrors("notaryFeesShared");
+              }}
+            />
           </div>
           ) : (
           <div className="space-y-5">
@@ -933,19 +952,11 @@ export function CreateBailPageClient({
         );
 
       case 4: {
-        const selectedTenant = locataires.find((l) => l.id === tenantId);
-        const tenantPeopleCount = selectedTenant
-          ? selectedTenant.entreprise
-            ? 1
-            : Math.max(1, selectedTenant.persons.length)
-          : 1;
-        const totalPeopleCount = Math.max(2, ownerPeopleCount + tenantPeopleCount);
         return (
           <BailPaymentStep
             onPaymentSuccess={handlePaymentSuccess}
             isSubmitting={isSubmitting}
             rentAmount={parseFloat(rentAmount || "0") || 0}
-            peopleCount={totalPeopleCount}
           />
         );
       }

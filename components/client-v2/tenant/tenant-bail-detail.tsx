@@ -36,6 +36,7 @@ import {
 } from "../owner-ui";
 import { SubPageBar } from "../owner-tabs";
 import { TenantStepBar } from "./tenant-bail-line";
+import { TenantFeesNotice } from "@/components/leases/tenant-fees-notice";
 import { TenantReconfirmCard } from "./tenant-reconfirm-card";
 import { agreementTerms } from "@/lib/bail/agreement-terms";
 import { BAIL_TYPE_LABELS, RECONFIRM_VIEW, STATUS_VIEW, STEP_INDEX, TERMINAL_STATUSES, needsTenantReconfirmation } from "./model";
@@ -63,6 +64,8 @@ export type TenantBailDetailData = {
   effectiveDate: Date | string | null;
   endDate: Date | string | null;
   paymentDay: number | null;
+  /** Le propriétaire partage les frais de notaire avec le locataire (habitation). */
+  notaryFeesShared?: boolean | null;
   /** Accord du locataire sur les conditions : date de l'accord en cours, ou date à laquelle il a été redemandé. */
   tenantConfirmedTermsAt?: Date | string | null;
   tenantReconfirmationRequestedAt?: Date | string | null;
@@ -300,6 +303,7 @@ export function TenantBailDetail({
                     <ReadField label="Jour de paiement" value={`Le ${bail.paymentDay} de chaque mois`} />
                   )}
             </FieldGrid>
+            {!isCommercial && bail.notaryFeesShared && <TenantFeesNotice rentAmount={Number(bail.rentAmount) || 0} className="mt-4" />}
           </Surface>
 
           {/* ── Conditions du bail commercial ───────────────────────────── */}

@@ -5,8 +5,7 @@
  * doit fournir (règles dans lib/utils/installations.ts). Utilisé par le formulaire du propriétaire, la
  * création d'un bien dans l'espace client et la fiche admin.
  */
-import { CheckCircle2 } from "lucide-react";
-import { Label } from "@/components/ui/label";
+import { ChoicePair } from "@/components/shared/choice-pair";
 import { cn } from "@/lib/utils";
 import {
   INSTALLATION_FORM_FIELDS,
@@ -65,32 +64,14 @@ function YesNoQuestion({
   error?: string;
   onChange: (value: "yes" | "no") => void;
 }) {
-  const id = INSTALLATION_FORM_FIELDS[question];
   return (
-    <div className="space-y-2" data-field={id}>
-      <Label id={`${id}-label`}>{INSTALLATION_QUESTIONS[question]} *</Label>
-      <div role="radiogroup" aria-labelledby={`${id}-label`} className="grid grid-cols-2 gap-2">
-        {YES_NO_OPTIONS.map((option) => {
-          const selected = value === option.value;
-          return (
-            <button
-              key={option.value}
-              type="button"
-              role="radio"
-              aria-checked={selected}
-              onClick={() => onChange(option.value)}
-              className={cn(
-                "flex h-11 items-center justify-between gap-2 rounded-xl border-2 px-3 text-left text-sm transition-all",
-                selected ? "border-primary bg-primary/5" : "border-border hover:border-primary/30 hover:bg-muted/40",
-              )}
-            >
-              {option.label}
-              {selected && <CheckCircle2 className="h-4 w-4 shrink-0 text-primary" />}
-            </button>
-          );
-        })}
-      </div>
-      {error && <p className="text-sm text-destructive">{error}</p>}
-    </div>
+    <ChoicePair
+      id={INSTALLATION_FORM_FIELDS[question]}
+      label={INSTALLATION_QUESTIONS[question]}
+      options={YES_NO_OPTIONS}
+      value={value}
+      error={error}
+      onChange={onChange}
+    />
   );
 }

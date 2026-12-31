@@ -1,5 +1,7 @@
 "use client";
 
+import { BirthCertificateUpload } from "@/components/intakes/birth-certificate-upload";
+import { TenantFeesNotice } from "@/components/leases/tenant-fees-notice";
 import { useStepBackGesture } from "@/hooks/use-step-back-gesture";
 import { unwrapAction } from "@/lib/utils/action-error";
 import React from "react";
@@ -1742,6 +1744,8 @@ export function TenantIntakeForm({ intakeLink: initialIntakeLink }: { intakeLink
     // Construire la liste des valeurs ouvertes par défaut
     const defaultOpenValues: string[] = [];
     if (property) defaultOpenValues.push("property");
+    // Frais de notaire partagés : le bloc du bail est ouvert d'office, le locataire voit sa part.
+    if (bail?.notaryFeesShared) defaultOpenValues.push("bail");
 
     return (
       <Accordion type="multiple" defaultValue={defaultOpenValues} className="space-y-6">
@@ -1887,6 +1891,9 @@ export function TenantIntakeForm({ intakeLink: initialIntakeLink }: { intakeLink
                   </div>
                 )}
               </div>
+
+              {/* Frais de notaire partagés : le locataire le sait avant d'envoyer son formulaire. */}
+              {!commercial && bail.notaryFeesShared && <TenantFeesNotice rentAmount={Number(bail.rentAmount) || 0} />}
 
               {/* Informations du contrat */}
               <div className="grid gap-4 grid-cols-2 pt-4 border-t">
@@ -2699,6 +2706,14 @@ export function TenantIntakeForm({ intakeLink: initialIntakeLink }: { intakeLink
                             />
                           </DocumentUploaded>
                         </div>
+                        <BirthCertificateUpload
+                          token={intakeLink.token}
+                          clientId={client?.id}
+                          disabled={isSubmitting}
+                          personIndex={index}
+                          birthPlace={person.birthPlace}
+                          onUploadStateChange={handleUploadStateChange}
+                        />
                       </div>
                     </div>
                   );

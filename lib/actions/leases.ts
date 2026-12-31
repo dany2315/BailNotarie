@@ -215,6 +215,7 @@ async function createLeaseUnguarded(data: unknown, paymentIntentId?: string, dra
           // Date de fin : celle calculée par l'écran, sinon recalculée (type de bail + date de début) ; aucune sans date de début.
           endDate: validated.effectiveDate ? validated.endDate || computeBailEndDate(validated.effectiveDate, validated.bailType) : null,
           paymentDay: validated.paymentDay || null,
+          notaryFeesShared: validated.notaryFeesShared ? validated.notaryFeesShared === "yes" : null,
           ...rentRulesData,
           parties: { set: validated.tenantId ? [{ id: property.ownerId }, { id: validated.tenantId }] : [{ id: property.ownerId }] },
           updatedById: user.id,
@@ -262,6 +263,7 @@ async function createLeaseUnguarded(data: unknown, paymentIntentId?: string, dra
           // Date de fin : celle calculée par l'écran, sinon recalculée (type de bail + date de début) ; aucune sans date de début.
           endDate: validated.effectiveDate ? validated.endDate || computeBailEndDate(validated.effectiveDate, validated.bailType) : null,
           paymentDay: validated.paymentDay || null,
+          notaryFeesShared: validated.notaryFeesShared ? validated.notaryFeesShared === "yes" : null,
           ...rentRulesData,
           propertyId: validated.propertyId,
           parties: { connect: validated.tenantId ? [{ id: property.ownerId }, { id: validated.tenantId }] : [{ id: property.ownerId }] },
@@ -1631,6 +1633,7 @@ export async function saveBailDraft(data: {
   effectiveDate?: string;
   endDate?: string;
   paymentDay?: string;
+  notaryFeesShared?: "yes" | "no";
   rentRules?: Partial<RentRulesFormValues>;
   dpeClass?: string;
 }) {
@@ -1661,6 +1664,7 @@ export async function saveBailDraft(data: {
   assertPaymentDay(data.paymentDay, draft?.paymentDay ?? null);
   const endDate = data.endDate ? new Date(data.endDate) : null;
   const paymentDay = data.paymentDay ? (parseInt(data.paymentDay, 10) || null) : null;
+  const notaryFeesShared = data.notaryFeesShared ? data.notaryFeesShared === "yes" : null;
   const bailType = (data.bailType as BailType) || BailType.BAIL_NU_3_ANS;
   if (data.dpeClass && (Object.values(EnergyClass) as string[]).includes(data.dpeClass)) {
     await fillPropertyDpe(data.propertyId, data.dpeClass);
@@ -1692,6 +1696,7 @@ export async function saveBailDraft(data: {
         effectiveDate,
         endDate,
         paymentDay,
+        notaryFeesShared,
         ...rentRulesData,
         parties: { set: tenantConnects },
       },
@@ -1715,6 +1720,7 @@ export async function saveBailDraft(data: {
       effectiveDate,
       endDate,
       paymentDay,
+      notaryFeesShared,
       ...rentRulesData,
       propertyId: data.propertyId,
       parties: {
@@ -1828,6 +1834,7 @@ export async function getDraftBailForClient(bailId: string, clientId: string) {
     effectiveDate: datesSaved && bail.effectiveDate ? bail.effectiveDate.toISOString().split("T")[0] : null,
     endDate: null,
     paymentDay: bail.paymentDay,
+    notaryFeesShared: bail.notaryFeesShared,
     propertyId: bail.property.id,
     tenantId: tenant?.id ?? null,
     rentRules: rentRulesToForm(bail),

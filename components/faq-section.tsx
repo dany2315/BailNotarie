@@ -45,17 +45,17 @@ export function FAQSection() {
       },
       {
         question: "Faut-il une procuration pour signer un bail notarié à distance ?",
-        answer: "Oui. Lorsque la signature du bail notarié se fait entièrement à distance, une procuration authentique est nécessaire afin de permettre au notaire de signer l’acte au nom de la partie concernée.Cette procuration est établie et sécurisée par le notaire, généralement par visioconférence. Une estimation de 40 € par personne s’applique pour cette formalité, conformément au tarif réglementé des notaires."
+        answer: "Oui. Lorsque la signature du bail notarié se fait entièrement à distance, une procuration authentique est nécessaire afin de permettre au notaire de signer l’acte au nom de la partie concernée.Cette procuration est établie et sécurisée par le notaire, généralement par visioconférence. Les procurations sont comprises dans le prix du bail notarié, quel que soit le nombre de personnes."
       }
     ],
     "couts": [
       {
         question: "Combien coûte un bail notarié avec BailNotarie ?",
-        answer: "Deux types de frais s’appliquent : (1) Les frais de dossier BailNotarie : 39,90€ TTC forfaitaires, pour la constitution, la vérification documentaire et la transmission de votre dossier à l’étude notariale. Ces frais sont remboursés intégralement si le dossier n’aboutit pas pour une raison indépendante de votre volonté. (2) Les frais notariés : fixés par l’État, ils correspondent à environ la moitié d’un loyer mensuel hors charges, et sont facturés directement par le notaire. Ces frais sont indépendants de BailNotarie."
+        answer: "Deux types de frais s’appliquent : (1) Les frais de dossier BailNotarie : 39,90€ TTC forfaitaires, pour la constitution, la vérification documentaire et la transmission de votre dossier à l’étude notariale. Ces frais sont remboursés intégralement si le dossier n’aboutit pas pour une raison indépendante de votre volonté. (2) Les frais notariés : la moitié du loyer mensuel hors charges, plus 300 € de frais de formalités et de vérification notariale, procurations comprises. Le prix est le même quel que soit le nombre de personnes, pour un bail sans garant. Ils sont facturés directement par le notaire. Ces frais sont indépendants de BailNotarie."
       },
       {
         question: "Y a-t-il des frais cachés ?",
-        answer: "Non. Notre tarification est totalement transparente : 39,90€ TTC de frais de dossier pour la constitution, vérification et transmission du dossier par la plateforme BailNotarie. À cela s'ajoutent les frais notariés réglementés par l'État (environ 50% du loyer mensuel hors charges), directement facturés par l'étude notariale. Aucune surprise."
+        answer: "Non. Notre tarification est totalement transparente : 39,90€ TTC de frais de dossier pour la constitution, vérification et transmission du dossier par la plateforme BailNotarie. À cela s'ajoutent les frais notariés (la moitié du loyer mensuel hors charges + 300 €, tout compris, pour un bail sans garant), directement facturés par l'étude notariale. Aucune surprise."
       },
       {
         question: "Le coût est-il déductible fiscalement ?",

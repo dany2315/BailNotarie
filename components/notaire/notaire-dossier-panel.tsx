@@ -50,6 +50,7 @@ import { OPEN_PIECE_EVENT, PiecesSection } from "@/components/admin/fiche/pieces
 import { NotaireStatusActions } from "@/components/notaire/notaire-status-actions";
 import { DossierDownloadMenu } from "@/components/notaire/dossier-download-menu";
 import { ActeStep, ComparutionEndSheet, ComparutionProvider } from "@/components/notaire/comparution-review";
+import { BirthCertificatesCard } from "@/components/leases/birth-certificates-card";
 import { NotaireLegalList, legalDone } from "@/components/notaire/notaire-legal";
 import type { GuidedItem } from "@/components/admin/fiche/guided-review";
 
@@ -238,6 +239,7 @@ export function NotaireDossierPanel({
               }}
             />
           )}
+          <BirthCertificatesCard items={view.birthCertificates} />
           {view.bail.length > 0 && (
             <FactGroup
               title="Le bail"

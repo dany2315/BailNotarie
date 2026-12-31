@@ -79,6 +79,8 @@ export function toMessageView(
     authorName: mine ? "Moi" : message.sender?.name || message.sender?.email || "Utilisateur",
     authorRole: message.sender?.role === Role.NOTAIRE ? "notaire" : "client",
     content: message.content || "",
+    // Dit seulement au notaire : le client lit un message de son notaire.
+    automatic: mine && message.automatic === true,
     createdAt: message.createdAt,
     status: mine ? statusOf(entry) : undefined,
     attachments: message.document

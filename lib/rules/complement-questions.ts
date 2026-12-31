@@ -41,6 +41,7 @@ export const FIELD_QUESTION_IDS = [
   "property.address",
   "property.surface",
   "property.legalStatus",
+  "property.designation",
   "property.category",
   "property.installations",
   "property.shoppingCenter",
@@ -48,6 +49,7 @@ export const FIELD_QUESTION_IDS = [
   "bail.type",
   "bail.rent",
   "bail.charges",
+  "bail.notaryFees",
   "bail.dates",
   "bail.rentRules",
   "commercial.activity",
@@ -106,6 +108,7 @@ const BASE_LABELS: Record<FieldQuestionId, string> = {
   "property.address": "Adresse du bien",
   "property.surface": "Surface et type du bien",
   "property.legalStatus": "Régime juridique du bien",
+  "property.designation": "Désignation du bien dans le titre de propriété",
   "property.category": "Pièces, époque de construction et classe énergétique",
   "property.installations": "Électricité, gaz et date de construction",
   "property.shoppingCenter": "Emplacement du local",
@@ -113,6 +116,7 @@ const BASE_LABELS: Record<FieldQuestionId, string> = {
   "bail.type": "Type de bail (vide ou meublé)",
   "bail.rent": "Montant du loyer",
   "bail.charges": "Charges et dépôt de garantie",
+  "bail.notaryFees": "Partage des frais de notaire",
   "bail.dates": "Date de début et jour de paiement",
   "bail.rentRules": "Location précédente du logement",
   "commercial.activity": "Activité exercée dans le local",
@@ -154,14 +158,14 @@ export function availableQuestions(values: any, ctx: QuestionContext): QuestionR
     if (commercial) refs.push({ id: "company.representative", personIndex: null });
   }
   if (ctx.target === "OWNER") {
-    const ids: FieldQuestionId[] = ["property.address", "property.surface", "property.legalStatus"];
+    const ids: FieldQuestionId[] = ["property.address", "property.surface", "property.legalStatus", "property.designation"];
     if (commercial) {
       ids.push("property.shoppingCenter", "property.installations", "commercial.activity", "commercial.duration", "commercial.rent", "commercial.deposit", "commercial.charges", "commercial.clauses");
     } else {
       ids.push("property.category", "property.installations", "bail.type", "bail.rent");
       // Zone tendue : à la relocation, le loyer dépend du loyer du locataire précédent.
       if (ctx.isTightZone) ids.push("bail.rentRules");
-      ids.push("bail.charges");
+      ids.push("bail.charges", "bail.notaryFees");
       if (isFurnishedBail(v.bailType)) ids.push("property.furniture");
       ids.push("bail.dates");
     }
@@ -218,6 +222,8 @@ export function questionPaths(ref: QuestionRef, values: any, ctx: QuestionContex
       return ["propertySurfaceM2", "propertyType"];
     case "property.legalStatus":
       return ["propertyLegalStatus", "propertySyndicName", "propertySyndicEmail", "propertySyndicPhone", "propertySubdivisionOver10Years"];
+    case "property.designation":
+      return ["propertyDesignationUpToDate", "propertyDesignationChanges"];
     case "property.category":
       return ["propertyMainRooms", "propertyConstructionPeriod", "propertyDpeClass"];
     case "property.installations":
@@ -240,6 +246,8 @@ export function questionPaths(ref: QuestionRef, values: any, ctx: QuestionContex
       return ["bailRentAmount", "bailSecurityDeposit"];
     case "bail.charges":
       return ["bailMonthlyCharges", "bailSecurityDeposit"];
+    case "bail.notaryFees":
+      return ["bailNotaryFeesShared"];
     case "bail.dates":
       return ["bailEffectiveDate", "bailPaymentDay"];
     case "bail.rentRules":
@@ -357,6 +365,9 @@ export function questionForPath(path: string, ctx: QuestionContext): QuestionRef
     propertySyndicEmail: "property.legalStatus",
     propertySyndicPhone: "property.legalStatus",
     propertySubdivisionOver10Years: "property.legalStatus",
+    propertyDesignationUpToDate: "property.designation",
+    propertyDesignationChanges: "property.designation",
+    ...(commercial ? {} : { bailNotaryFeesShared: "bail.notaryFees" as const }),
     propertyMainRooms: "property.category",
     propertyConstructionPeriod: "property.category",
     propertyDpeClass: "property.category",
@@ -421,6 +432,8 @@ export function questionsForDataFields(
       syndicEmail: "property.legalStatus",
       syndicPhone: "property.legalStatus",
       subdivisionOver10Years: "property.legalStatus",
+      designationUpToDate: "property.designation",
+      designationChanges: "property.designation",
       mainRooms: c ? null : "property.category",
       constructionPeriod: c ? null : "property.category",
       dpeClass: c ? null : "property.category",
@@ -437,6 +450,7 @@ export function questionsForDataFields(
       rentAmount: c ? "commercial.rent" : "bail.rent",
       monthlyCharges: c ? "commercial.deposit" : "bail.charges",
       securityDeposit: c ? "commercial.deposit" : "bail.charges",
+      notaryFeesShared: c ? null : "bail.notaryFees",
       effectiveDate: c ? "commercial.duration" : "bail.dates",
       paymentDay: c ? "commercial.duration" : "bail.dates",
       relocationLetBefore: c ? null : "bail.rentRules",
@@ -602,6 +616,8 @@ const FIELD_LABELS: Record<string, string> = {
   propertySyndicEmail: "E-mail du syndic",
   propertySyndicPhone: "Téléphone du syndic",
   propertySubdivisionOver10Years: "Lotissement de plus de 10 ans",
+  propertyDesignationUpToDate: "Désignation du titre de propriété à jour",
+  propertyDesignationChanges: "Ce qui a changé",
   propertyMainRooms: "Pièces principales",
   propertyConstructionPeriod: "Époque de construction",
   propertyDpeClass: "Classe énergétique",
@@ -611,6 +627,7 @@ const FIELD_LABELS: Record<string, string> = {
   bailRentAmount: "Loyer",
   bailMonthlyCharges: "Charges",
   bailSecurityDeposit: "Dépôt de garantie",
+  bailNotaryFeesShared: "Frais de notaire partagés avec le locataire",
   bailEffectiveDate: "Prise d'effet",
   bailPaymentDay: "Jour de paiement",
   activity: "Activité",
@@ -727,6 +744,7 @@ export function formatFieldValue(path: string, value: unknown): string {
       return LEGAL_STATUS_LABELS[text] ?? text;
     case "propertyType":
       return PROPERTY_TYPE_LABELS[text] ?? text;
+    case "propertyDesignationUpToDate":
     case "propertySubdivisionOver10Years":
       return SUBDIVISION_LABELS[text] ?? text;
     case "propertyInShoppingCenter":

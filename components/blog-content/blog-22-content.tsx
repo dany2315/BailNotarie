@@ -199,9 +199,9 @@ export function Blog22Content() {
         eyebrow="Vous avez trouvé votre locataire ?"
         title="Signez un bail qui vous protège en cas d’impayé"
         body="Préparez votre dossier de bail notarié en ligne : BailNotarie collecte les pièces du bailleur et du locataire, vérifie le dossier et le transmet à un notaire partenaire."
-        points={['Titre exécutoire dès la signature', 'Pièces du locataire collectées en ligne', 'Notaires partenaires partout en France', 'Coût estimé à l’avance']}
+        points={['Titre exécutoire dès la signature', 'Pièces du locataire collectées en ligne', 'Notaires partenaires partout en France', 'Prix connu à l’avance']}
         primary={{ href: '/commencer', label: 'Préparer mon bail notarié' }}
-        secondary={{ href: '/simulateur-prix-bail-notarie', label: 'Estimer le coût' }}
+        secondary={{ href: '/simulateur-prix-bail-notarie', label: 'Calculer le prix' }}
       />
 
       <Sources

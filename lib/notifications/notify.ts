@@ -68,6 +68,27 @@ const clientNameSelect = {
   entreprise: { select: { legalName: true, name: true, email: true } },
 };
 
+/** « commune raccordée » ou « Léa Martin : commune non raccordée, acte pas fourni ». */
+async function birthCertificateDigest(clientId: string): Promise<string | null> {
+  const client = await prisma.client.findUnique({
+    where: { id: clientId },
+    select: {
+      type: true,
+      persons: {
+        orderBy: { isPrimary: "desc" },
+        select: { id: true, firstName: true, lastName: true, birthPlace: true, documents: { where: { archivedAt: null }, select: { kind: true } } },
+      },
+    },
+  });
+  if (client?.type !== "PERSONNE_PHYSIQUE") return null;
+  const { birthCertificates } = await import("@/lib/comedec");
+  const items = await birthCertificates(client.persons);
+  const words = { CONNECTED: "commune raccordée", NOT_CONNECTED: "commune non raccordée", ABROAD: "né(e) à l'étranger", UNKNOWN: "commune à vérifier" };
+  return items
+    .map((item) => `${items.length > 1 ? `${item.personName}, ` : ""}${words[item.state]}${item.state === "CONNECTED" ? "" : item.provided ? ", acte fourni" : ", acte pas fourni"}`)
+    .join(" ; ") || null;
+}
+
 /**
  * Complète les données d'une notification avec ce que la phrase doit citer : le nom du client et l'adresse du
  * logement. Les appels n'ont ainsi pas à tout fournir ; ce qu'ils donnent déjà n'est jamais remplacé.
@@ -98,6 +119,11 @@ async function enrichMetadata(input: TeamNotificationInput, metadata: Record<str
           if (owner) metadata.ownerName = owner;
         }
       }
+    }
+    // Formulaire reçu : acte de naissance à prévoir ou non, selon la commune de naissance.
+    if (input.type === NotificationType.INTAKE_SUBMITTED && clientId && !metadata.birthCertificates) {
+      const digest = await birthCertificateDigest(clientId);
+      if (digest) metadata.birthCertificates = digest;
     }
     // « Dossier complet » remplace le dernier « Formulaire reçu » : il en reprend le résultat des diagnostics.
     if (input.type === NotificationType.BAIL_STATUS_CHANGED && metadata.newStatus === "PENDING_VALIDATION" && !metadata.diagnostics && bailId) {

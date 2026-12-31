@@ -225,7 +225,7 @@ export function Blog23Content() {
         body="BailNotarie accompagne la constitution de votre dossier de bail et sa transmission à un notaire partenaire, jusqu’à la signature."
         points={['Clauses relues par le notaire', 'Acte daté et conservé', 'Titre exécutoire en cas d’impayé', 'Dossier guidé, 100 % en ligne']}
         primary={{ href: '/commencer', label: 'Préparer mon bail notarié' }}
-        secondary={{ href: '/simulateur-prix-bail-notarie', label: 'Estimer le coût' }}
+        secondary={{ href: '/simulateur-prix-bail-notarie', label: 'Calculer le prix' }}
       />
 
       <Sources

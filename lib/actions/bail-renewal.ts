@@ -56,6 +56,7 @@ export async function renewBail(
       effectiveDate: newEffectiveDate,
       endDate: newEndDate || null,
       paymentDay: originalBail.paymentDay,
+      notaryFeesShared: originalBail.notaryFeesShared,
       propertyId: originalBail.propertyId,
       parties: {
         connect: originalBail.parties.map(party => ({ id: party.id })),

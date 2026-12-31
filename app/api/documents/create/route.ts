@@ -157,8 +157,8 @@ export async function POST(request: NextRequest) {
 
     const documentKind = kind as DocumentKind;
 
-    // Documents par personne (ID_IDENTITY)
-    if (documentKind === "ID_IDENTITY") {
+    // Documents par personne (pièce d'identité, acte de naissance)
+    if (documentKind === "ID_IDENTITY" || documentKind === "BIRTH_CERTIFICATE") {
       const pIndex = personIndex !== undefined ? personIndex : 0;
       if (client && client.persons && client.persons.length > pIndex) {
         targetPersonId = client.persons[pIndex].id;

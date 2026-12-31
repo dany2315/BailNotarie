@@ -53,6 +53,11 @@ import {
 import { cn } from "@/lib/utils";
 import { formatPhone } from "@/lib/utils/phone-format";
 import { format } from "date-fns";
+import { BirthCertificatesCard } from "@/components/leases/birth-certificates-card";
+import { TenantRemovalBanner } from "@/components/admin/tenant-removal-banner";
+import { birthCertificates } from "@/lib/comedec";
+import { DESIGNATION_LABELS } from "@/lib/utils/designation";
+import { notaryFeesText } from "@/lib/utils/notary-cost";
 import type { BailTermInput } from "@/components/admin/bail-terms-editor";
 import { assessDpe } from "@/lib/utils/dpe";
 import { rentRulePointKeys } from "@/lib/utils/legal-points";
@@ -347,6 +352,12 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   const commonDocs = (docs: any[]) => docs.filter((doc: any) => !doc.personId && !doc.entrepriseId && !doc.bailId && !doc.propertyId);
 
   const stage = getStage(lease.status);
+  const [removalRequest, birthCertificateItems, provisionMessage] = await Promise.all([
+    prisma.tenantRemovalRequest.findFirst({ where: { bailId: lease.id, status: "PENDING" }, orderBy: { createdAt: "desc" } }),
+    // Actes de naissance : commune raccordée à COMEDEC ou non, acte fourni ou pas.
+    birthCertificates([owner, tenant].filter((party: any) => party?.type === "PERSONNE_PHYSIQUE").flatMap((party: any) => party.persons ?? [])),
+    prisma.dossierNotaireAssignment.findFirst({ where: { bailId: lease.id }, select: { provisionMessageSentAt: true } }),
+  ]);
   const lastActivity = getLastActivity(lease.updatedAt, followUp.lastActivityAt);
   const waitingDays = daysSince(lastActivity);
   const nextAction = getNextAction({
@@ -498,6 +509,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
           missing: bailMissing.has("securityDeposit"),
           edit: "securityDeposit",
         },
+        ...(isCommercial ? [] : [{ label: "Frais de notaire", value: notaryFeesText(lease.notaryFeesShared, lease.rentAmount) ?? "Pas encore indiqué", edit: "notaryFeesShared" }]),
       ] as DataLine[],
       fields: [
         {
@@ -507,6 +519,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
           missing: bailMissing.has("securityDeposit"),
           help: lease.rentAmount > 0 && !isCommercial ? `Maximum ${formatCurrency(maxDeposit)} (${isMeuble ? "2 mois de loyer, meublé" : "1 mois de loyer, bail nu"})` : undefined,
         },
+        { field: "notaryFeesShared", label: "Frais de notaire", value: lease.notaryFeesShared === true ? "yes" : lease.notaryFeesShared === false ? "no" : "", optional: false },
       ] as BailTermInput[],
       text: [`${formatCurrency(lease.securityDeposit)}${months !== null ? ` · ${String(months).replace(".", ",")} mois de loyer hors charges` : ""}`],
     },
@@ -1772,7 +1785,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   const propertyRows: DataLine[] = property
     ? [
         { label: "Adresse", value: property.fullAddress, missing: propertyMissing.has("fullAddress"), prop: { field: "address", value: property.fullAddress } },
-        { label: "Désignation", value: property.label, prop: { field: "label", value: property.label } },
+        { label: "Nom du bien", value: property.label, prop: { field: "label", value: property.label } },
         {
           label: "Type",
           value: property.type && (PROPERTY_TYPE_LABELS[property.type] || property.type),
@@ -1791,6 +1804,15 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
           missing: propertyMissing.has("legalStatus"),
           prop: { field: "legalStatus", value: property.legalStatus },
         },
+        // Désignation du titre de propriété, déclarée par le propriétaire.
+        {
+          label: "Désignation (titre de propriété)",
+          value: property.designationUpToDate ? DESIGNATION_LABELS[property.designationUpToDate] : "Pas encore indiqué",
+          prop: { field: "designationUpToDate", value: property.designationUpToDate },
+        },
+        ...(property.designationUpToDate === "NO"
+          ? ([{ label: "Ce qui a changé", value: property.designationChanges, prop: { field: "designationChanges", value: property.designationChanges } }] as DataLine[])
+          : []),
         { label: "Occupation", value: property.status === "LOUER" ? "Loué" : "Non loué" },
         // Copropriété : le syndic, une ligne par coordonnée.
         ...(property.legalStatus === "CO_PROPRIETE"
@@ -1942,7 +1964,14 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
                 <span className="text-[14px] text-muted-foreground">Pas encore choisi</span>
               )}
             </div>
-            {followUp.notaire && <span className="text-[12px] text-muted-foreground">depuis le {formatDate(followUp.notaire.assignedAt).slice(0, 5)}</span>}
+            {followUp.notaire && (
+              <span className="text-right text-[12px] text-muted-foreground">
+                depuis le {formatDate(followUp.notaire.assignedAt).slice(0, 5)}
+                {provisionMessage?.provisionMessageSentAt && (
+                  <span className="block">provision demandée le {formatDate(provisionMessage.provisionMessageSentAt).slice(0, 5)}</span>
+                )}
+              </span>
+            )}
           </div>
         </div>
         {/* Étapes */}
@@ -1977,6 +2006,16 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
 
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-4">
+          <TenantRemovalBanner
+            bailId={lease.id}
+            request={
+              removalRequest && tenant && !teamFrozen
+                ? { tenantName: removalRequest.tenantName, reason: removalRequest.reason, date: formatDate(removalRequest.createdAt) }
+                : null
+            }
+            tenant={tenant && tenantName ? { id: tenant.id, name: tenantName } : null}
+            notaireName={followUp.notaire?.name ?? null}
+          />
           {/* À faire avant l'envoi : la seule liste à lire pour savoir quoi faire */}
           <section className="flex flex-col gap-3 rounded-xl border bg-card p-[18px]">
             {/* Téléphone : titre et avancement sur une ligne, le bouton en dessous sur toute la largeur. */}
@@ -2123,6 +2162,8 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
               ) : undefined
             }
           />
+
+          <BirthCertificatesCard items={birthCertificateItems} />
 
           {!paid && (
           <CheckSection

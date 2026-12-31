@@ -10,7 +10,7 @@ import { Footer } from "@/components/footer";
 import { AuroraBackdrop, NoiseOverlay, Reveal } from "@/components/lp/ui/lp-primitives";
 import { BlueSlab } from "./balance-card";
 import { AnimatedEuro } from "./pro-ui";
-import { computeBailNotaryCost } from "@/components/leases/bail-cost-estimate";
+import { computeBailNotaryCost } from "@/lib/utils/notary-cost";
 import { cn } from "@/lib/utils";
 import { keepSignupEmail } from "@/lib/affiliation/signup-email";
 
@@ -116,8 +116,8 @@ const FAQ = [
 ];
 
 const euros = (value: number) => value.toLocaleString("fr-FR", { minimumFractionDigits: 2 });
-/** Même calcul que la section Tarif de l'accueil : 900 € de loyer, un propriétaire et un locataire. */
-const NOTARY = Math.round(computeBailNotaryCost(900, 2) / 10) * 10;
+/** Même calcul que la section Tarif de l'accueil : 900 € de loyer. */
+const NOTARY = computeBailNotaryCost(900);
 
 const WHO = [
   { icon: Send, who: "Vous", text: "Vous envoyez votre lien au propriétaire. C'est tout." },
@@ -156,7 +156,7 @@ function ClientPrice() {
           <p className="mt-5 max-w-xl text-lg leading-relaxed text-slate-600">Le même prix qu&apos;en venant seul. C&apos;est BailNotarie qui vous rémunère.</p></Reveal>
         <div className="mt-10 grid gap-4 md:grid-cols-2">
           {[
-            { title: "Bail d'habitation", fee: 39.9, notary: "Tarif réglementé", example: `Environ ${NOTARY}\u00a0€ pour un loyer de 900\u00a0€` },
+            { title: "Bail d'habitation", fee: 39.9, notary: "Tarif réglementé", example: `${NOTARY}\u00a0€ tout compris pour un loyer de 900\u00a0€, sans garant` },
             { title: "Bail commercial", fee: 59.9, notary: "Honoraires libres", example: "Communiqués par le notaire avant la signature" },
           ].map((p) => (
             <div key={p.title} className="rounded-[28px] border border-slate-200 p-6 sm:p-8">

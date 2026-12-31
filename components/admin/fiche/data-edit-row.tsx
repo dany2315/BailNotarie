@@ -20,6 +20,8 @@ import { updatePropertyDetailsAdmin } from "@/lib/actions/admin-property";
 import { EFFECTIVE_DATE_MIN_YEAR } from "@/lib/bail/dates";
 import { EffectiveDateNotice } from "@/components/shared/effective-date-notice";
 import { cn } from "@/lib/utils";
+import { Textarea } from "@/components/ui/textarea";
+import { DESIGNATION_LABELS, DESIGNATION_MAX } from "@/lib/utils/designation";
 
 /*
  * Une donnée de la fiche dossier, modifiable sur place : libellé, valeur, et un crayon. Le crayon ouvre la
@@ -300,6 +302,8 @@ export type PropertyDataField =
   | "syndicEmail"
   | "syndicPhone"
   | "subdivisionOver10Years"
+  | "designationUpToDate"
+  | "designationChanges"
   | "complexType"
   | "outbuildings";
 
@@ -307,10 +311,11 @@ const PROPERTY_OPTIONS: Partial<Record<PropertyDataField, Record<string, string>
   type: TYPE_OPTIONS,
   legalStatus: LEGAL_OPTIONS,
   subdivisionOver10Years: SUBDIVISION_OPTIONS,
+  designationUpToDate: DESIGNATION_LABELS,
   complexType: COMPLEX_OPTIONS,
 };
 /** Champs qui peuvent être vidés. */
-const PROPERTY_OPTIONAL: PropertyDataField[] = ["label", "syndicName", "syndicEmail", "syndicPhone", "outbuildings"];
+const PROPERTY_OPTIONAL: PropertyDataField[] = ["label", "syndicName", "syndicEmail", "syndicPhone", "outbuildings", "designationChanges"];
 
 /** Donnée du bien (adresse, type, surface, régime…). */
 export function PropertyDataRow({
@@ -379,6 +384,8 @@ export function PropertyDataRow({
       />
     ) : options ? (
       <Choice id={inputId} value={e.draft} onChange={e.setDraft} options={options} />
+    ) : field === "designationChanges" ? (
+      <Textarea id={inputId} autoFocus rows={3} maxLength={DESIGNATION_MAX} value={e.draft} onChange={(event) => e.setDraft(event.target.value)} />
     ) : field === "syndicPhone" ? (
       // Même champ que le téléphone du propriétaire et du locataire : choix du pays, numéro complet au format international.
       <div

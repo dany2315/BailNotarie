@@ -1,5 +1,6 @@
 "use client";
 
+import { notaryFeesText } from "@/lib/utils/notary-cost";
 import * as React from "react";
 import Link from "next/link";
 import {
@@ -26,6 +27,7 @@ import { PROOF_LABELS } from "@/lib/utils/rent-relocation";
 import { useRouter } from "next/navigation";
 import { PrimaryAction, QuietAction } from "./owner-ui";
 import { SubPageBar } from "./owner-tabs";
+import { TenantRemoval, type TenantRemovalView } from "./tenant-removal";
 import { AddTenantDialog } from "./add-tenant-dialog";
 import type { DetailModel } from "./detail-model";
 import { DetailVariant } from "./detail-variants";
@@ -59,6 +61,7 @@ export type BailPageData = {
   securityDeposit: number;
   effectiveDate: Date | string | null;
   paymentDay: number | null;
+  notaryFeesShared?: boolean | null;
   /** Conditions du bail commercial (réponses du formulaire). */
   commercialTerms?: unknown;
   property: { id: string; label: string | null; fullAddress: string | null } | null;
@@ -128,7 +131,12 @@ export function BailPage({
   openChat,
   missingRentProofs = [],
   complementRequests = [],
+  canRemoveTenant = false,
+  tenantRemoval = null,
 }: {
+  /** Le propriétaire peut demander le retrait du locataire (jusqu'à la signature). */
+  canRemoveTenant?: boolean;
+  tenantRemoval?: TenantRemovalView;
   bail: BailPageData;
   /** Demandes de pièces ou d'informations (équipe ou notaire) qui attendent le propriétaire sur ce bail. */
   complementRequests?: ClientComplementRequest[];
@@ -273,6 +281,9 @@ export function BailPage({
             label: "Dépôt de garantie",
             value: bail.securityDeposit > 0 ? formatCurrency(bail.securityDeposit) : null,
           },
+          ...(isCommercial || bail.notaryFeesShared == null
+            ? []
+            : [{ label: "Frais de notaire", value: notaryFeesText(bail.notaryFeesShared, bail.rentAmount ?? 0) }]),
           {
             label: `Total mensuel${ht}`,
             value: bail.monthlyCharges > 0 ? formatCurrency(totalMonthly) : null,
@@ -302,15 +313,20 @@ export function BailPage({
                 { label: "Nom", value: tenantName ?? "Non renseigné" },
                 { label: "Email", value: tenantEmail },
               ],
-              node: tenantEmail ? (
-                <a
-                  href={`mailto:${tenantEmail}`}
-                  className="mt-3 inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#3563e9] transition-colors hover:text-[#2451c7]"
-                >
-                  <Mail className="h-3.5 w-3.5" />
-                  Écrire au locataire
-                </a>
-              ) : undefined,
+              node: (
+                <>
+                  {tenantEmail && (
+                    <a
+                      href={`mailto:${tenantEmail}`}
+                      className="mt-3 inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#3563e9] transition-colors hover:text-[#2451c7]"
+                    >
+                      <Mail className="h-3.5 w-3.5" />
+                      Écrire au locataire
+                    </a>
+                  )}
+                  {canRemoveTenant && <TenantRemoval bailId={bail.id} tenantName={tenantName || "votre locataire"} request={tenantRemoval} />}
+                </>
+              ),
             },
           ]
         : []),

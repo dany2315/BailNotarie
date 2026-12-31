@@ -18,6 +18,7 @@ import { sendTenantReconfirmation } from "@/lib/inngest/functions/tenant-reconfi
 import { teamMorningDigest, teamQuietCatchup } from "@/lib/inngest/functions/team-notifications";
 import { affiliationDaily, affiliationMonthly, sendAffiliateMail } from "@/lib/inngest/functions/affiliation";
 import { planProspectMeetings, remindProspectMeeting, sendProspectionMails } from "@/lib/inngest/functions/prospection";
+import { sendNotaryProvisionMessage } from "@/lib/inngest/functions/provision-message";
 import { NextRequest } from "next/server";
 
 const handler = serve({
@@ -48,6 +49,7 @@ const handler = serve({
     sendProspectionMails,
     planProspectMeetings,
     remindProspectMeeting,
+    sendNotaryProvisionMessage,
   ],
 });
 

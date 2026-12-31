@@ -12,6 +12,7 @@ import { createNotificationForAllUsers } from "@/lib/utils/notifications";
 import { DeletionBlockedError, createDeletionError } from "@/lib/types/deletion-errors";
 import { updatePropertyZoneStatus } from "@/lib/services/zone-tendue";
 import { ensurePropertyGeocoded } from "@/lib/geocode";
+import { designationColumns } from "@/lib/utils/designation";
 import { INSTALLATION_PATHS, installationsFromForm } from "@/lib/utils/installations";
 import { SENT_DOCUMENTS } from "@/lib/complements/sent";
 import { changeBailStatus } from "@/lib/bail/change-status";
@@ -122,6 +123,7 @@ export async function createProperty(data: unknown) {
       surfaceM2: validated.surfaceM2 ? new Decimal(validated.surfaceM2) : null,
       latitude: validated.latitude ? new Decimal(validated.latitude) : null,
       longitude: validated.longitude ? new Decimal(validated.longitude) : null,
+      ...designationColumns(validated.designationUpToDate, validated.designationChanges),
       createdById: user.id,
       status: PropertyStatus.NON_LOUER,
       ...(installations

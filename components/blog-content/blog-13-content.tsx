@@ -186,7 +186,7 @@ export function Blog13Content() {
           triennale</strong> est frequemment evoque, mais il ne s'agit pas d'une regle absolue.
         </p>
         <p className="text-gray-700 mb-6">
-          Pour les baux d'habitation, vous pouvez obtenir une estimation immédiate avec notre{" "}
+          Pour les baux d'habitation, vous pouvez connaître le prix tout de suite avec notre{" "}
           <Link href="/simulateur-prix-bail-notarie" className="text-blue-700 hover:underline">
             simulateur de prix du bail notarié
           </Link>.

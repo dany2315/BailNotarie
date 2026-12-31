@@ -22,7 +22,8 @@ export type BailTermField =
   | "rentAmount"
   | "monthlyCharges"
   | "securityDeposit"
-  | "paymentDay";
+  | "paymentDay"
+  | "notaryFeesShared";
 
 export interface BailTermInput {
   field: BailTermField;
@@ -45,6 +46,7 @@ export const BAIL_TERM_OPTIONS: Partial<Record<BailTermField, Record<string, str
     COMMERCIAL_DEROGATOIRE: "Bail commercial dérogatoire",
   },
   bailFamily: { HABITATION: "Habitation", COMMERCIAL: "Commercial" },
+  notaryFeesShared: { yes: "Partagés par moitié avec le locataire", no: "À la charge du propriétaire" },
 };
 const MONEY: BailTermField[] = ["rentAmount", "monthlyCharges", "securityDeposit"];
 

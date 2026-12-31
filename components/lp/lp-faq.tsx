@@ -56,19 +56,19 @@ const FAQ: Record<CategoryId, { question: string; answer: string }[]> = {
     {
       question: "Faut-il une procuration pour signer un bail notarié à distance ?",
       answer:
-        "Oui. Lorsque la signature du bail notarié se fait entièrement à distance, une procuration authentique est nécessaire afin de permettre au notaire de signer l'acte au nom de la partie concernée. Cette procuration est établie et sécurisée par le notaire, généralement par visioconférence. Une estimation de 40 € par personne s'applique pour cette formalité, conformément au tarif réglementé des notaires.",
+        "Oui. Lorsque la signature du bail notarié se fait entièrement à distance, une procuration authentique est nécessaire afin de permettre au notaire de signer l'acte au nom de la partie concernée. Cette procuration est établie et sécurisée par le notaire, généralement par visioconférence. Les procurations sont comprises dans le prix du bail notarié d'habitation, quel que soit le nombre de personnes.",
     },
   ],
   couts: [
     {
       question: "Combien coûte un bail notarié avec BailNotarie ?",
       answer:
-        "Deux types de frais s'appliquent : (1) Les frais de dossier BailNotarie : 39,90€ TTC forfaitaires pour un bail d'habitation, 59,90€ TTC pour un bail commercial, pour la constitution, la vérification documentaire et la transmission de votre dossier à l'étude notariale. Ces frais sont remboursés intégralement si le dossier n'aboutit pas pour une raison indépendante de votre volonté. (2) Les frais du notaire : pour un bail d'habitation, ils suivent le tarif réglementé et correspondent à environ la moitié d'un loyer mensuel hors charges ; pour un bail commercial, les honoraires sont libres et le notaire vous les communique avant la signature. Ils sont facturés directement par le notaire. Ces frais sont indépendants de BailNotarie.",
+        "Deux types de frais s'appliquent : (1) Les frais de dossier BailNotarie : 39,90€ TTC forfaitaires pour un bail d'habitation, 59,90€ TTC pour un bail commercial, pour la constitution, la vérification documentaire et la transmission de votre dossier à l'étude notariale. Ces frais sont remboursés intégralement si le dossier n'aboutit pas pour une raison indépendante de votre volonté. (2) Les frais du notaire : pour un bail d'habitation, la moitié du loyer mensuel hors charges, plus 300 € de frais de formalités et de vérification notariale, procurations comprises. Le prix est le même quel que soit le nombre de personnes, pour un bail sans garant ; pour un bail commercial, les honoraires sont libres et le notaire vous les communique avant la signature. Ils sont facturés directement par le notaire. Ces frais sont indépendants de BailNotarie.",
     },
     {
       question: "Y a-t-il des frais cachés ?",
       answer:
-        "Non. Notre tarification est totalement transparente : 39,90€ TTC de frais de dossier (59,90€ TTC pour un bail commercial) pour la constitution, vérification et transmission du dossier par la plateforme BailNotarie. À cela s'ajoutent les frais du notaire, directement facturés par l'étude notariale : tarif réglementé pour un bail d'habitation (environ 50% du loyer mensuel hors charges), honoraires libres pour un bail commercial, communiqués avant la signature. Aucune surprise.",
+        "Non. Notre tarification est totalement transparente : 39,90€ TTC de frais de dossier (59,90€ TTC pour un bail commercial) pour la constitution, vérification et transmission du dossier par la plateforme BailNotarie. À cela s'ajoutent les frais du notaire, directement facturés par l'étude notariale : la moitié du loyer mensuel hors charges + 300 € pour un bail d'habitation sans garant, tout compris ; honoraires libres pour un bail commercial, communiqués avant la signature. Aucune surprise.",
     },
     {
       question: "Le coût est-il déductible fiscalement ?",

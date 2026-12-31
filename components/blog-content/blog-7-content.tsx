@@ -99,11 +99,11 @@ export function Blog7Content() {
           Combien ça coûte ?
         </h2>
         <p className="text-gray-700 mb-4">
-          Le prix est <strong>réglementé</strong> et reste très accessible. Il faut compter environ
-          <strong> 40 € par personne</strong> pour l'établissement de la procuration.
+          Avec BailNotarie, les procurations sont <strong>comprises dans le prix</strong> du bail notarié
+          d'habitation, quel que soit le nombre de personnes, pour un bail sans garant.
         </p>
         <p className="text-gray-700 mb-4">
-          Pour estimer le budget global (bail + options), testez notre{" "}
+          Pour connaître le prix total de votre bail, utilisez notre{" "}
           <Link href="/simulateur-prix-bail-notarie" className="text-blue-700 hover:underline">
             simulateur de prix du bail notarié
           </Link>.
@@ -176,7 +176,7 @@ export function Blog7Content() {
               <CheckCircle className="h-5 w-5 text-blue-600 mr-3 mt-0.5 shrink-0" aria-hidden="true" />
               <div>
                 <strong className="text-gray-900">Coût faible :</strong>
-                <span className="text-gray-700 ml-2">Environ 40 € supplémentaires.</span>
+                <span className="text-gray-700 ml-2">Aucun supplément : la procuration est comprise dans le prix du bail notarié.</span>
               </div>
             </div>
           </div>

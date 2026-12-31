@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { BailAuditEventType, BailStatus, Prisma, type PrismaClient } from "@prisma/client";
 import { createBailAuditLog, getActorName } from "@/lib/actions/bail-audit-log";
 import { STATUS_LABELS } from "@/lib/utils/bail-stage";
+import { scheduleProvisionMessage } from "@/lib/inngest/helpers";
 import { syncBailCommissionSafely } from "@/lib/affiliation/commissions";
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -14,6 +15,13 @@ export type StatusChange =
   /** Quelqu'un d'autre a changé le statut entre-temps : rien n'est écrit, rien n'est écrasé. */
   | { outcome: "conflict"; current: BailStatus }
   | { outcome: "missing" };
+
+const BEFORE_NOTARY = new Set<BailStatus>([
+  BailStatus.DRAFT,
+  BailStatus.AWAITING_TENANT,
+  BailStatus.AWAITING_TENANT_FORM,
+  BailStatus.PENDING_VALIDATION,
+]);
 
 /**
  * Seule façon de changer le statut d'un bail. Le changement n'a lieu que si le dossier est encore dans le statut
@@ -70,6 +78,11 @@ export async function changeBailStatus(
   );
   // Commission du professionnel qui a amené le propriétaire : gagnée à la signature, annulée si elle est retirée.
   if (from === BailStatus.SIGNED || input.to === BailStatus.SIGNED) await syncBailCommissionSafely(input.bailId, db);
+  // Le dossier (re)part chez le notaire : son message sur le prix et la provision, s'il n'a pas déjà été envoyé.
+  if (input.to === BailStatus.READY_FOR_NOTARY && BEFORE_NOTARY.has(from)) {
+    const assigned = await db.dossierNotaireAssignment.findFirst({ where: { bailId: input.bailId }, select: { notaireId: true } });
+    if (assigned) await scheduleProvisionMessage({ bailId: input.bailId, notaireId: assigned.notaireId });
+  }
   return { outcome: "changed", from, to: input.to };
 }
 

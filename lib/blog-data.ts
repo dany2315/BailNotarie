@@ -177,12 +177,12 @@ export const blogData = [
         title: "Coût d'un bail de location notarié : tarifs, partage des frais et exemples concrets",
         slug: generateSlug("Coût d'un bail de location notarié : tarifs, partage des frais et exemples concrets"),
         description:
-          "Tarifs réglementés, estimation du coût d'un bail de location notarié, partage bailleur/locataire et frais additionnels possibles (procurations à distance, copies, formalités, débours).",
+          "Le prix d'un bail de location notarié, tout compris : ce que paie le propriétaire, le partage avec le locataire et ce que couvrent les frais.",
         content: "",
         readTime: 6,
         metaTitle: "Combien coûte un bail de location notarié en France ?",
         metaDescription:
-          "Prix d'un bail de location notarié en France : barème 2026, qui paie quoi, frais annexes et estimation claire selon le loyer.",
+          "Prix d'un bail de location notarié en France : la moitié du loyer + 300 €, tout compris. Qui paie quoi, et des exemples selon le loyer.",
         metaKeywords:
           "bail notarié prix, coût bail de location notarié, coût bail notarié, frais bail de location notarié, frais bail notarié, tarif notaire bail habitation, emolument bail notarié, moitié loyer hors charges, procuration authentique à distance, copies formalités notaire, débours bail notarié",
         imageUrl: "https://images.unsplash.com/photo-1554224155-6726b3ff858f?crop=entropy&cs=tinysrgb&fit=crop&w=1200&h=630&q=80",

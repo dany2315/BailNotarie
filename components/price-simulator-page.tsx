@@ -1,9 +1,9 @@
 "use client";
 
 import { LpNav } from "@/components/lp/lp-nav";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, Calculator, Euro, FileCheck2, Home, Store, Users } from "lucide-react";
+import { ArrowRight, Calculator, Euro, Home, Store, Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,36 +12,36 @@ import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { formatDossierFee } from "@/lib/utils/dossier-fee";
 import {
-  PROCURATION_FEE,
-  computeNotaryFeesWithoutProcurations,
-  computeProcurationsCost,
-} from "@/components/leases/bail-cost-estimate";
+  NOTARY_FIXED_FEES,
+  computeBailNotaryCost,
+  formatBailCurrency,
+  notaryRentPart,
+} from "@/lib/utils/notary-cost";
 
 const SIMULATOR_HIGHLIGHTS = [
   {
-    title: "Frais notariés",
-    description: "Estimés à partir du loyer mensuel hors charges, frais d'acte compris.",
+    title: "Moitié du loyer",
+    description: "La moitié du loyer mensuel hors charges.",
   },
   {
-    title: "Procurations",
-    description: `${PROCURATION_FEE} € par personne au bail, pour signer à distance.`,
+    title: `${NOTARY_FIXED_FEES} € de frais`,
+    description: "Frais de formalités et de vérification notariale, procurations comprises pour signer à distance.",
   },
   {
-    title: "Estimation",
-    description: "Montant indicatif, confirmé par le notaire au moment du traitement du dossier.",
+    title: "Même prix pour tous",
+    description: "Quel que soit le nombre de personnes au bail, pour un bail sans garant.",
   },
 ];
 
 const SIMULATOR_FAQS = [
   {
     question: "Quel est le prix d'un bail notarié ?",
-    answer:
-      "Le prix dépend surtout du loyer hors charges et du nombre de personnes au bail. Cette page donne une estimation immédiate pour un bail notarié d'habitation.",
+    answer: `Pour un bail d'habitation sans garant : la moitié du loyer mensuel hors charges + ${NOTARY_FIXED_FEES} €, tout compris. Pour un loyer de 1 000 €, le bail coûte ${formatBailCurrency(computeBailNotaryCost(1000))}.`,
   },
   {
-    question: "Combien coûte un bail de location chez un notaire ?",
+    question: "Le prix change-t-il selon le nombre de personnes ?",
     answer:
-      `Pour une location d'habitation, l'estimation part du loyer hors charges, frais d'acte compris, et ajoute ${PROCURATION_FEE} € de procuration par personne au bail.`,
+      "Non. Il est le même pour un ou plusieurs propriétaires et locataires : les procurations pour signer à distance sont comprises. Il vaut pour un bail sans garant.",
   },
   {
     question: "Et pour un bail commercial ?",
@@ -49,9 +49,9 @@ const SIMULATOR_FAQS = [
       "Le tarif réglementé des notaires ne couvre que le bail d'habitation. Pour un bail commercial, les honoraires sont libres : le notaire les fixe selon le dossier et les communique avant la signature. Les frais de dossier BailNotarie sont de 59,90 € TTC.",
   },
   {
-    question: "Comment est calculé le tarif du bail notarié ?",
+    question: "Peut-on partager les frais avec le locataire ?",
     answer:
-      `Le simulateur affiche les frais notariés estimés, les procurations (${PROCURATION_FEE} € par personne au bail) et le total. Il ne rajoute pas de frais de dossier BailNotarie dans ce calcul.`,
+      "Oui, par moitié. Vous le choisissez dans le formulaire du propriétaire, et le notaire en est informé. Les frais de dossier BailNotarie (39,90 € TTC) sont à part.",
   },
 ];
 
@@ -92,7 +92,7 @@ function UsageToggle({ usage, onChange }: { usage: Usage; onChange: (usage: Usag
   );
 }
 
-/** Bail commercial : honoraires libres, donc pas de montant estimé. */
+/** Bail commercial : honoraires libres, donc pas de montant. */
 function CommercialNotice() {
   return (
     <div className="space-y-3">
@@ -113,47 +113,16 @@ function CommercialNotice() {
   );
 }
 
-const MAX_PEOPLE = 20;
 const RENT_INVALID = "Indiquez un loyer supérieur à 0 €.";
-
-/** Nombre saisi ramené entre deux bornes (vide ou illisible : la borne basse). */
-function clampInput(value: string, min: number, max: number) {
-  const n = Math.trunc(Number(value));
-  if (!Number.isFinite(n)) return min;
-  return Math.min(max, Math.max(min, n));
-}
-
-const formatCurrency = (value: number) =>
-  new Intl.NumberFormat("fr-FR", {
-    style: "currency",
-    currency: "EUR",
-    maximumFractionDigits: 2,
-  }).format(value);
 
 export function PriceSimulatorPage() {
   const [rent, setRent] = useState(950);
-  const [peopleOnLease, setPeopleOnLease] = useState(2);
-  const [showMobileResult, setShowMobileResult] = useState(false);
   const [usage, setUsage] = useState<Usage>("HABITATION");
   const isCommercial = usage === "COMMERCIAL";
-  // Un loyer nul ou négatif ne donne pas de prix : on l'indique au lieu d'afficher un montant négatif.
+  // Un loyer nul ou négatif ne donne pas de prix : on l'indique au lieu d'afficher un montant faux.
   const rentInvalid = !(rent > 0);
-  const money = (value: number) => (rentInvalid ? "—" : formatCurrency(value));
-
-  const simulation = useMemo(() => {
-    // Une procuration par personne au bail : même calcul que le formulaire propriétaire.
-    const notaryFees = computeNotaryFeesWithoutProcurations(rent);
-    const procurationCost = computeProcurationsCost(peopleOnLease);
-    const total = notaryFees + procurationCost;
-    const splitPerPerson = peopleOnLease > 0 ? total / peopleOnLease : total;
-
-    return {
-      notaryFees,
-      procurationCost,
-      total,
-      splitPerPerson,
-    };
-  }, [rent, peopleOnLease]);
+  const money = (value: number) => (rentInvalid ? "—" : formatBailCurrency(value));
+  const total = computeBailNotaryCost(rent);
 
   return (
     <main className="min-h-screen bg-gradient-to-b from-blue-50/70 via-white to-white">
@@ -171,233 +140,78 @@ export function PriceSimulatorPage() {
           </nav>
 
           <div className="mb-8 text-center md:mb-10">
-            <Badge className="border-blue-200 bg-blue-100 text-blue-700">Estimation en ligne</Badge>
+            <Badge className="border-blue-200 bg-blue-100 text-blue-700">Prix tout compris</Badge>
             <h1 className="mt-4 text-3xl font-bold text-slate-900 sm:text-4xl md:text-5xl">
               Simulateur de prix du bail notarié d&apos;habitation
             </h1>
             <p className="mx-auto mt-4 max-w-3xl text-sm text-slate-600 sm:text-base md:text-lg">
-              Estimez le coût d&apos;un bail notarié selon le <strong>loyer hors charges</strong> et le
-              <strong> nombre de personnes au bail</strong>, procurations comprises ({PROCURATION_FEE} € par personne).
-              Vous obtenez immédiatement une estimation du prix et du coût moyen par signataire.
+              La <strong>moitié du loyer hors charges</strong> + <strong>{NOTARY_FIXED_FEES} €</strong>, tout compris.
+              Le même prix quel que soit le nombre de personnes, pour un bail sans garant.
             </p>
           </div>
 
           <div className="grid gap-4 md:gap-6 lg:grid-cols-2">
-            <Card className="border-blue-100 shadow-sm lg:hidden">
-              <CardHeader className="pb-0">
-                <CardTitle className="flex items-center gap-2 text-lg text-slate-900 sm:text-xl">
-                  {showMobileResult ? (
-                    <>
-                      <Euro className="h-5 w-5 text-blue-600" /> Résultat estimé
-                    </>
-                  ) : (
-                    <>
-                      <Calculator className="h-5 w-5 text-blue-600" /> Paramètres
-                    </>
-                  )}
-                </CardTitle>
-              </CardHeader>
-
-              <CardContent className="pt-0">
-                {isCommercial ? (
-                  <div className="space-y-4">
-                    <UsageToggle usage={usage} onChange={setUsage} />
-                    <CommercialNotice />
-                    <Button asChild className="h-11 w-full">
-                      <Link href="/commencer">
-                        Constituer mon dossier
-                        <ArrowRight className="ml-2 h-4 w-4" />
-                      </Link>
-                    </Button>
-                  </div>
-                ) : !showMobileResult ? (
-                  <div className="space-y-4 sm:space-y-5">
-                    <UsageToggle usage={usage} onChange={setUsage} />
-                    <div className="space-y-2">
-                      <Label htmlFor="rent-mobile">Montant du loyer mensuel hors charges (€)</Label>
-                      <Input
-                        id="rent-mobile"
-                        type="number"
-                        min={0}
-                        inputMode="decimal"
-                        value={rent}
-                        onChange={(e) => setRent(Number(e.target.value) || 0)}
-                        aria-invalid={rentInvalid}
-                        className="h-11 text-base"
-                      />
-                      {rentInvalid && <p className="text-sm text-destructive">{RENT_INVALID}</p>}
-                      <p className="text-xs text-slate-500">De 1 à {MAX_PEOPLE} personnes au bail, une procuration de {PROCURATION_FEE} € par personne.</p>
-                    </div>
-
-                    <div className="grid gap-4">
-                      <div className="space-y-2">
-                        <Label htmlFor="people-mobile">Nombre de personnes au bail</Label>
-                        <Input
-                          id="people-mobile"
-                          type="number"
-                          min={1}
-                          max={MAX_PEOPLE}
-                          value={peopleOnLease}
-                          onChange={(e) => setPeopleOnLease(clampInput(e.target.value, 1, MAX_PEOPLE))}
-                          className="h-11 text-base"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
-                      Cette estimation repose sur le loyer et le nombre de personnes au bail. Le montant final reste confirmé au moment du traitement notarial.
-                    </div>
-
-                    <Button className="h-11 w-full" disabled={rentInvalid} onClick={() => setShowMobileResult(true)}>
-                      Voir mon estimation
-                      <ArrowRight className="ml-2 h-4 w-4" />
-                    </Button>
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="-ml-2 h-8 w-8"
-                      onClick={() => setShowMobileResult(false)}
-                      aria-label="Retour aux paramètres"
-                    >
-                      <ArrowLeft className="h-4 w-4" />
-                    </Button>
-
-                    <div className="rounded-2xl bg-slate-900 p-4 text-white">
-                      <p className="text-xs uppercase tracking-wide text-blue-100">Prix estimé</p>
-                      <p className="mt-1 text-3xl font-bold">{money(simulation.total)}</p>
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <div className="rounded-xl border p-3">
-                        <p className="text-xs text-slate-500">Frais notariés estimés</p>
-                        <p className="font-semibold text-slate-900">{money(simulation.notaryFees)}</p>
-                      </div>
-                      <div className="rounded-xl border p-3">
-                        <p className="text-xs text-slate-500">
-                          Procurations ({peopleOnLease} × {PROCURATION_FEE} €)
-                        </p>
-                        <p className="font-semibold text-slate-900">{money(simulation.procurationCost)}</p>
-                      </div>
-                    </div>
-
-                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                      <p className="flex items-center gap-2 text-sm font-medium text-slate-800">
-                        <Users className="h-4 w-4 text-blue-600" />
-                        Coût moyen par personne au bail
-                      </p>
-                      <p className="mt-2 text-xl font-bold text-slate-900">{money(simulation.splitPerPerson)}</p>
-                    </div>
-
-                    <Button asChild className="h-11 w-full">
-                      <Link href="/commencer">
-                        Constituer mon dossier
-                        <ArrowRight className="ml-2 h-4 w-4" />
-                      </Link>
-                    </Button>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-
-            <Card className="hidden border-blue-100 shadow-sm lg:block">
+            <Card className="border-blue-100 shadow-sm">
               <CardHeader className="pb-3">
                 <CardTitle className="flex items-center gap-2 text-lg text-slate-900 sm:text-xl">
-                  <Calculator className="h-5 w-5 text-blue-600" /> Paramètres
+                  <Calculator className="h-5 w-5 text-blue-600" /> Votre bail
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4 sm:space-y-5">
                 <UsageToggle usage={usage} onChange={setUsage} />
-                {!isCommercial && (
-                <>
-                <div className="space-y-2">
-                  <Label htmlFor="rent">Montant du loyer mensuel hors charges (€)</Label>
-                  <Input
-                    id="rent"
-                    type="number"
-                    min={0}
-                    inputMode="decimal"
-                    value={rent}
-                    onChange={(e) => setRent(Number(e.target.value) || 0)}
-                        aria-invalid={rentInvalid}
-                    className="h-11 text-base"
-                  />
-                  {rentInvalid && <p className="text-sm text-destructive">{RENT_INVALID}</p>}
-                  <p className="text-xs text-slate-500">De 1 à {MAX_PEOPLE} personnes au bail, une procuration de {PROCURATION_FEE} € par personne.</p>
-                </div>
-
-                <div className="grid gap-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="people">Nombre de personnes au bail</Label>
-                    <Input
-                      id="people"
-                      type="number"
-                      min={1}
-                      max={MAX_PEOPLE}
-                      value={peopleOnLease}
-                      onChange={(e) => setPeopleOnLease(clampInput(e.target.value, 1, MAX_PEOPLE))}
-                      className="h-11 text-base"
-                    />
-                  </div>
-                </div>
-
-                <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
-                  Cette estimation repose sur le loyer et le nombre de personnes au bail. Le montant final reste confirmé au moment du traitement notarial.
-                </div>
-                </>
-                )}
-                {isCommercial && (
+                {isCommercial ? (
                   <p className="text-sm text-slate-600">
                     Pas de calcul pour un local commercial : les honoraires du notaire ne suivent pas de barème.
                   </p>
+                ) : (
+                  <div className="space-y-2">
+                    <Label htmlFor="rent">Loyer mensuel hors charges (€)</Label>
+                    <Input
+                      id="rent"
+                      type="number"
+                      min={0}
+                      inputMode="decimal"
+                      value={rent || ""}
+                      onChange={(e) => setRent(Number(e.target.value) || 0)}
+                      aria-invalid={rentInvalid}
+                      className="h-11 text-base"
+                    />
+                    {rentInvalid && <p className="text-sm text-destructive">{RENT_INVALID}</p>}
+                  </div>
                 )}
               </CardContent>
             </Card>
 
-            <Card className="hidden border-blue-100 bg-white shadow-sm lg:block">
+            <Card className="border-blue-100 bg-white shadow-sm">
               <CardHeader className="pb-3">
                 <CardTitle className="flex items-center gap-2 text-lg text-slate-900 sm:text-xl">
-                  <Euro className="h-5 w-5 text-blue-600" /> Résultat estimé
+                  <Euro className="h-5 w-5 text-blue-600" /> Prix du notaire
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
                 {isCommercial ? (
                   <CommercialNotice />
                 ) : (
-                <>
-                <div className="rounded-2xl bg-slate-900 p-4 text-white sm:p-5">
-                  <p className="text-xs uppercase tracking-wide text-blue-100">Prix estimé</p>
-                  <p className="mt-1 text-3xl font-bold sm:text-4xl">{money(simulation.total)}</p>
-                </div>
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="rounded-xl border p-3">
-                    <p className="text-xs text-slate-500">Frais notariés estimés</p>
-                    <p className="font-semibold text-slate-900">{money(simulation.notaryFees)}</p>
-                  </div>
-                  <div className="rounded-xl border p-3">
-                    <p className="text-xs text-slate-500">
-                      Procurations ({peopleOnLease} × {PROCURATION_FEE} €)
+                  <>
+                    <div className="rounded-2xl bg-slate-900 p-4 text-white sm:p-5">
+                      <p className="text-xs uppercase tracking-wide text-blue-100">Tout compris, sans garant</p>
+                      <p className="mt-1 text-3xl font-bold tabular-nums sm:text-4xl">{money(total)}</p>
+                    </div>
+                    <dl className="divide-y divide-slate-200 text-sm">
+                      <div className="flex justify-between gap-4 pb-3">
+                        <dt className="text-slate-600">Moitié du loyer hors charges</dt>
+                        <dd className="font-semibold tabular-nums text-slate-900">{money(notaryRentPart(rent))}</dd>
+                      </div>
+                      <div className="flex justify-between gap-4 pt-3">
+                        <dt className="text-slate-600">Frais de formalités et de vérification notariale, procurations comprises</dt>
+                        <dd className="whitespace-nowrap font-semibold tabular-nums text-slate-900">{money(NOTARY_FIXED_FEES)}</dd>
+                      </div>
+                    </dl>
+                    <p className="flex items-start gap-2 text-sm text-slate-600">
+                      <Users className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
+                      Partagé avec le locataire : {money(total / 2)} chacun.
                     </p>
-                    <p className="font-semibold text-slate-900">{money(simulation.procurationCost)}</p>
-                  </div>
-                </div>
-
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                  <p className="flex items-center gap-2 text-sm font-medium text-slate-800">
-                    <Users className="h-4 w-4 text-blue-600" />
-                    Coût moyen par personne au bail
-                  </p>
-                  <p className="mt-2 text-xl font-bold text-slate-900">{money(simulation.splitPerPerson)}</p>
-                </div>
-
-                <div className="flex gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-                  <FileCheck2 className="mt-0.5 h-5 w-5 shrink-0" />
-                  Estimation indicative calculée automatiquement. Le montant exact est confirmé au moment du traitement notarial.
-                </div>
-                </>
+                  </>
                 )}
 
                 <Button asChild className="h-11 w-full">
@@ -416,11 +230,6 @@ export function PriceSimulatorPage() {
                 <CardTitle className="text-xl text-slate-900">Comment est calculé le prix d&apos;un bail notarié ?</CardTitle>
               </CardHeader>
               <CardContent className="space-y-5 text-sm text-slate-700 sm:text-base">
-                <p>
-                  Le simulateur vise une lecture immédiate du coût d&apos;un bail notarié d&apos;habitation.
-                  Il met en avant les postes que l&apos;utilisateur cherche le plus souvent à comprendre avant de lancer son dossier.
-                </p>
-
                 <div className="grid gap-3 sm:grid-cols-3">
                   {SIMULATOR_HIGHLIGHTS.map((item) => (
                     <div key={item.title} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
@@ -430,15 +239,10 @@ export function PriceSimulatorPage() {
                   ))}
                 </div>
 
-                <div className="rounded-2xl border border-blue-200 bg-blue-50 p-5">
-                  <p className="text-sm font-semibold text-slate-900">Ce que comprend l&apos;estimation</p>
-                  <p className="mt-2 text-sm text-slate-700 sm:text-base">
-                    Les frais notariés, estimés à partir du loyer mensuel hors charges, et une procuration de {PROCURATION_FEE} € par personne au bail.
-                  </p>
-                  <p className="mt-2 text-sm text-slate-700 sm:text-base">
-                    Cette estimation ne rajoute pas de frais de dossier et reste indicative jusqu&apos;à validation finale du dossier notarial.
-                  </p>
-                </div>
+                <p>
+                  Les frais de dossier BailNotarie ({formatDossierFee("HABITATION")} TTC) ne sont pas dans ce calcul : ils se
+                  règlent à la fin du formulaire et sont remboursés si le dossier n&apos;aboutit pas.
+                </p>
               </CardContent>
             </Card>
 

@@ -2,8 +2,6 @@ import { requireProprietaireAuth } from "@/lib/auth-helpers";
 import { getClientProperties } from "@/lib/actions/client-space";
 import { getCommonTenantsForOwner, getDraftBailForClient } from "@/lib/actions/leases";
 import { CreateBailPageClient } from "@/components/client/create-bail-page-client";
-import { prisma } from "@/lib/prisma";
-import { ClientType } from "@prisma/client";
 import { newBailAvailability, newBailBlockedMessage } from "@/lib/utils/bail-availability";
 
 export const dynamic = "force-dynamic";
@@ -17,20 +15,11 @@ export default async function CreateBailPage({
   const { client } = await requireProprietaireAuth();
   const { propertyId, draftId } = await searchParams;
 
-  const [biens, locataires, draftBail, ownerDetails] = await Promise.all([
+  const [biens, locataires, draftBail] = await Promise.all([
     getClientProperties(client.id),
     getCommonTenantsForOwner(client.id),
     draftId ? getDraftBailForClient(draftId, client.id) : Promise.resolve(null),
-    prisma.client.findUnique({
-      where: { id: client.id },
-      select: { type: true, _count: { select: { persons: true } } },
-    }),
   ]);
-
-  const ownerPeopleCount =
-    ownerDetails?.type === ClientType.PERSONNE_MORALE
-      ? 1
-      : Math.max(1, ownerDetails?._count.persons ?? 1);
 
   return (
     <CreateBailPageClient
@@ -43,7 +32,6 @@ export default async function CreateBailPage({
       }))}
       locataires={locataires || []}
       ownerId={client.id}
-      ownerPeopleCount={ownerPeopleCount}
       initialPropertyId={propertyId}
       draftBail={draftBail}
     />

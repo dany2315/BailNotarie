@@ -161,6 +161,9 @@ const detailsSchema = z.object({
         .refine((value) => !value || isValidPhoneNumberSafe(value), "Numéro de téléphone du syndic invalide")
         .nullable(),
       subdivisionOver10Years: z.enum(["YES", "NO", "UNKNOWN"]).nullable(),
+      // Désignation du titre de propriété
+      designationUpToDate: z.enum(["YES", "NO"]),
+      designationChanges: z.string().trim().max(2000).nullable(),
       // Bail commercial : situation du local (NONE = immeuble ou rue) et dépendances
       complexType: z.enum(["NONE", "SHOPPING_CENTER", "ESTATE_COMPLEX"]),
       outbuildings: z.string().trim().max(500).nullable(),
@@ -202,6 +205,11 @@ export async function updatePropertyDetailsAdmin(
   // Numéro enregistré au format international, comme celui du propriétaire et du locataire.
   if (values.syndicPhone !== undefined) update.syndicPhone = normalizePhoneNumber(values.syndicPhone);
   if (values.subdivisionOver10Years !== undefined) update.subdivisionOver10Years = values.subdivisionOver10Years;
+  if (values.designationChanges !== undefined) update.designationChanges = values.designationChanges || null;
+  if (values.designationUpToDate) {
+    update.designationUpToDate = values.designationUpToDate;
+    if (values.designationUpToDate === "YES") update.designationChanges = null;
+  }
   if (values.complexType !== undefined) {
     update.inShoppingCenter = values.complexType !== "NONE";
     update.complexType = values.complexType === "NONE" ? null : values.complexType;

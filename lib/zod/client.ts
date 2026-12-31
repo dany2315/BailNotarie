@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DESIGNATION_MAX } from "@/lib/utils/designation";
 import { isFurnishedBail, maxSecurityDeposit, missingFurniture as missingFurnitureKeys } from "@/lib/rules/dossier-rules";
 import { isValidPhoneNumberSafe } from "@/lib/utils/phone-validation";
 import { OWNER_PERIODS } from "@/lib/utils/rent-cap";
@@ -281,6 +282,12 @@ const propertyFieldsSchema = {
     (val) => (val === "" || val === null || val === undefined ? undefined : val),
     z.enum(["YES", "NO", "UNKNOWN"]).optional()
   ),
+  // Désignation du titre de propriété : à jour ou non, et ce qui a changé (exigé par le formulaire).
+  propertyDesignationUpToDate: z.preprocess(
+    (val) => (val === "" || val === null || val === undefined ? undefined : val),
+    z.enum(["YES", "NO"]).optional()
+  ),
+  propertyDesignationChanges: z.string().max(DESIGNATION_MAX, "Texte trop long").trim().optional(),
   // Installations du logement (ou permis du local) : disent quels diagnostics sont exigés (yes | no).
   // Facultatives ici (anciens dossiers) : le formulaire les exige (lib/utils/installations.ts).
   propertyElectricityOver15Years: z.preprocess(
@@ -513,6 +520,11 @@ const bailFieldsSchema = {
         if (isNaN(date.getTime())) return undefined;
         return date;
       })
+  ),
+  // Frais de notaire partagés avec le locataire (habitation, exigé par le formulaire).
+  bailNotaryFeesShared: z.preprocess(
+    (val) => (val === "" || val === null || val === undefined ? undefined : val),
+    z.enum(["yes", "no"]).optional()
   ),
   bailPaymentDay: z.preprocess(
     (val) => {
@@ -1329,6 +1341,11 @@ export const createFullOwnerPhysicalClientWithPropertySchema = createOwnerPhysic
         return date;
       })
       .optional()
+  ),
+  // Frais de notaire partagés avec le locataire (habitation, exigé par le formulaire).
+  bailNotaryFeesShared: z.preprocess(
+    (val) => (val === "" || val === null || val === undefined ? undefined : val),
+    z.enum(["yes", "no"]).optional()
   ),
   bailPaymentDay: z.preprocess(
     (val) => {

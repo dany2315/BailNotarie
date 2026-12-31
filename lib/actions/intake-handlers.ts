@@ -65,6 +65,8 @@ function legalStatusDetails(payload: any): {
   syndicEmail?: string | null;
   syndicPhone?: string | null;
   subdivisionOver10Years?: string | null;
+  designationUpToDate?: string | null;
+  designationChanges?: string | null;
   inShoppingCenter?: boolean | null;
   complexType?: string | null;
   outbuildings?: string | null;
@@ -83,6 +85,9 @@ function legalStatusDetails(payload: any): {
     out.subdivisionOver10Years = ["YES", "NO", "UNKNOWN"].includes(payload.propertySubdivisionOver10Years)
       ? payload.propertySubdivisionOver10Years
       : null;
+  }
+  if (payload.propertyDesignationUpToDate !== undefined) {
+    Object.assign(out, designationColumns(payload.propertyDesignationUpToDate, payload.propertyDesignationChanges));
   }
   // Bail commercial : centre commercial ou ensemble immobilier, dépendances
   if (payload.propertyInShoppingCenter !== undefined) {
@@ -135,6 +140,7 @@ async function rentRulesUpdate(intakeLink: any, payload: any, rentAmount: number
 }
 import { randomBytes } from "crypto";
 import { birthDateIssue, regimeIfMarried } from "@/lib/utils/person-checks";
+import { designationColumns } from "@/lib/utils/designation";
 import { isValidPhoneNumberSafe, normalizePhoneNumber } from "@/lib/utils/phone-validation";
 import { assertSurface } from "@/lib/utils/surface";
 
@@ -493,6 +499,7 @@ export async function handleOwnerBailStep(
           ? parseInt(payload.bailPaymentDay, 10) || null
           : payload.bailPaymentDay || null;
       }
+      if (payload.bailNotaryFeesShared) updateData.notaryFeesShared = payload.bailNotaryFeesShared === "yes";
       Object.assign(updateData, rentRulesData);
 
       // Le locataire a pu confirmer des conditions que le propriétaire modifie ensuite dans son formulaire :
@@ -531,6 +538,7 @@ export async function handleOwnerBailStep(
           paymentDay: typeof payload.bailPaymentDay === 'string'
             ? parseInt(payload.bailPaymentDay, 10) || null
             : payload.bailPaymentDay || null,
+          notaryFeesShared: payload.bailNotaryFeesShared ? payload.bailNotaryFeesShared === "yes" : null,
           ...rentRulesData,
           propertyId,
           parties: {

@@ -283,3 +283,14 @@ export async function triggerDocumentReceivedEmail(data: {
   });
 }
 
+/**
+ * Programme le message du notaire sur le prix et la provision (envoyé 5 minutes plus tard, si le dossier l'attend toujours).
+ * Ne bloque jamais l'assignation.
+ */
+export async function scheduleProvisionMessage(data: { bailId: string; notaireId: string }) {
+  try {
+    await inngest.send({ name: "notaire/provision-message.schedule", data });
+  } catch (error) {
+    console.error("[provision] programmation impossible", error);
+  }
+}

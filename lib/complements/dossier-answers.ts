@@ -1,6 +1,7 @@
 // Pas de "use server" : fonctions internes, appelées seulement par lib/actions/complement-requests.ts
 // après le contrôle de l'utilisateur (équipe ou client propriétaire de la demande).
 
+import { designationColumns } from "@/lib/utils/designation";
 import { BailFamille, BailType, ClientType, EnergyClass, Prisma, ProfilType } from "@prisma/client";
 import { Decimal } from "@prisma/client/runtime/library";
 import { prisma } from "@/lib/prisma";
@@ -156,6 +157,8 @@ function buildState(bail: AnswerBail, party: AnswerBail["parties"][number], targ
       propertySyndicEmail: str(property.syndicEmail),
       propertySyndicPhone: str(property.syndicPhone),
       propertySubdivisionOver10Years: str(property.subdivisionOver10Years),
+      propertyDesignationUpToDate: str(property.designationUpToDate),
+      propertyDesignationChanges: str(property.designationChanges),
       ...installationsToForm(property),
       propertyInShoppingCenter:
         property.inShoppingCenter === true
@@ -172,6 +175,7 @@ function buildState(bail: AnswerBail, party: AnswerBail["parties"][number], targ
       bailSecurityDeposit: Number(bail.rentAmount) > 0 ? str(bail.securityDeposit) : "",
       bailEffectiveDate: isoDay(bail.effectiveDate),
       bailPaymentDay: str(bail.paymentDay),
+      bailNotaryFeesShared: bail.notaryFeesShared === true ? "yes" : bail.notaryFeesShared === false ? "no" : "",
       commercial: commercialTermsToForm(bail.commercialTerms),
       rentRules: rentRulesToForm(bail as any),
       // Le locataire ne se demande pas par ce biais (la fiche a son propre bouton).
@@ -495,6 +499,9 @@ export async function writeAnswer(tx: Prisma.TransactionClient, state: DossierSt
           });
         }
         break;
+      case "property.designation":
+        Object.assign(propertyData, designationColumns(merged.propertyDesignationUpToDate, merged.propertyDesignationChanges));
+        break;
       case "property.category": {
         const rooms = Number(merged.propertyMainRooms);
         Object.assign(propertyData, {
@@ -532,6 +539,9 @@ export async function writeAnswer(tx: Prisma.TransactionClient, state: DossierSt
         break;
       case "bail.charges":
         Object.assign(bailData, { monthlyCharges: toInt(merged.bailMonthlyCharges) ?? 0, securityDeposit: toInt(merged.bailSecurityDeposit) ?? 0 });
+        break;
+      case "bail.notaryFees":
+        Object.assign(bailData, { notaryFeesShared: merged.bailNotaryFeesShared === "yes" });
         break;
       case "bail.dates":
         Object.assign(bailData, { effectiveDate: toDate(merged.bailEffectiveDate) ?? bail.effectiveDate, paymentDay: toInt(merged.bailPaymentDay), endDate: endDate() });

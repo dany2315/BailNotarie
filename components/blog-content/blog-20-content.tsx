@@ -210,7 +210,7 @@ export function Blog20Content() {
         body="Avec un bail notarié, le recouvrement des impayés s’appuie directement sur l’acte, signé devant notaire. BailNotarie prépare le dossier en ligne et l’accompagne jusqu’à la signature."
         points={['Titre exécutoire dès la signature', 'Montant du dépôt inscrit dans un acte authentique', 'Dossier guidé, 100 % en ligne', 'Notaires partenaires partout en France']}
         primary={{ href: '/commencer', label: 'Préparer mon bail notarié' }}
-        secondary={{ href: '/simulateur-prix-bail-notarie', label: 'Estimer le coût' }}
+        secondary={{ href: '/simulateur-prix-bail-notarie', label: 'Calculer le prix' }}
       />
 
       <Sources

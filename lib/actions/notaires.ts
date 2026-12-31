@@ -10,11 +10,13 @@ import { createNotificationForAllUsers } from "@/lib/utils/notifications";
 import { z } from "zod";
 import { resendSendEmail } from "@/lib/resend-rate-limited";
 import MailNotaireAssignment from "@/emails/mail-notaire-assignment";
-import { triggerNotaireWelcomeEmail, triggerDocumentRequestEmail } from "@/lib/inngest/helpers";
+import { scheduleProvisionMessage, triggerNotaireWelcomeEmail, triggerDocumentRequestEmail } from "@/lib/inngest/helpers";
 import { pusherServer } from "@/lib/pusher";
 import { createBailAuditLog, getActorName, getClientGreetingName } from "@/lib/actions/bail-audit-log";
 import { formatAgreementValue } from "@/lib/bail/agreement-terms";
 import { formatEuros, formatFrenchDate } from "@/lib/utils/email-format";
+import { birthCertificates } from "@/lib/comedec";
+import { birthCertificateText } from "@/lib/utils/birth-commune";
 import { notaireReviewForBail } from "@/lib/notaire/review";
 import { SENT_DOCUMENTS } from "@/lib/complements/sent";
 
@@ -162,7 +164,7 @@ async function assignDossierToNotaireUnguarded(data: unknown) {
       },
       parties: {
         include: {
-          persons: { where: { isPrimary: true }, take: 1 },
+          persons: { orderBy: { isPrimary: "desc" }, include: { documents: { where: SENT_DOCUMENTS, select: { kind: true } } } },
           entreprise: true,
         },
       },
@@ -206,7 +208,8 @@ async function assignDossierToNotaireUnguarded(data: unknown) {
     if (existingAssignments.length > 0) {
       await tx.dossierNotaireAssignment.updateMany({
         where: { bailId: validated.bailId },
-        data: { ...assignmentData, assignedAt: new Date() },
+        // Nouveau notaire : son propre message sur la provision partira.
+        data: { ...assignmentData, assignedAt: new Date(), provisionMessageSentAt: null },
       });
     }
     const include = {
@@ -246,6 +249,9 @@ async function assignDossierToNotaireUnguarded(data: unknown) {
     notaireName: notaire.name || notaire.email,
   });
 
+  // Dans quelques minutes : message du notaire aux clients (prix du bail et provision).
+  await scheduleProvisionMessage({ bailId: validated.bailId, notaireId: notaire.id });
+
   // Envoyer un email de notification au notaire (optionnel)
   try {
     const client = bail.property.owner;
@@ -268,6 +274,10 @@ async function assignDossierToNotaireUnguarded(data: unknown) {
     const ownerName = getClientGreetingName(ownerParty) || clientName;
     const tenantName = getClientGreetingName(tenantParty);
     const effectiveDate = formatFrenchDate(bail.effectiveDate);
+    // Communes de naissance raccordées ou non à COMEDEC, et actes déjà fournis.
+    const certificates = (
+      await birthCertificates(bail.parties.filter((party) => party.type === "PERSONNE_PHYSIQUE").flatMap((party) => party.persons))
+    ).map((item) => ({ name: item.personName, text: birthCertificateText(item) }));
 
     await resendSendEmail({
       from: "BailNotarie – Équipe <contact@bailnotarie.fr>",
@@ -283,6 +293,7 @@ async function assignDossierToNotaireUnguarded(data: unknown) {
         rentText: rent ? `${rent}${charges ? ` + ${charges} de charges` : ""}` : null,
         documentsVerified,
         effectiveDate,
+        birthCertificates: certificates,
         notes: validated.notes || undefined,
         interfaceUrl: `${process.env.NEXT_PUBLIC_URL || "https://www.bailnotarie.fr"}/notaire/dossiers/${assignment.id}`,
       }),

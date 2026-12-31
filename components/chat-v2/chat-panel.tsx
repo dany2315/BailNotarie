@@ -59,6 +59,8 @@ export type ChatMessageView = {
   status?: MessageStatus;
   attachments?: ChatAttachmentView[];
   canDelete?: boolean;
+  /** Message écrit par le site au nom du notaire. */
+  automatic?: boolean;
 };
 
 export type ChatRequestView = {
@@ -350,6 +352,9 @@ export function ChatPanel({
                           time={last ? timeLabel(message.createdAt) : undefined}
                           author={first && !mine ? message.authorName ?? undefined : undefined}
                         >
+                          {message.automatic && (
+                            <span className="mb-1 block text-[11px] font-semibold opacity-75">Envoyé automatiquement en votre nom</span>
+                          )}
                           {message.content && (
                             <span className="whitespace-pre-wrap">{message.content}</span>
                           )}

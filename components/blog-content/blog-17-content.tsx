@@ -255,7 +255,7 @@ export function Blog17Content() {
         body="Constituez votre dossier en quelques minutes : BailNotarie collecte les pièces, vérifie le dossier et le transmet à un notaire partenaire jusqu’à la signature."
         points={['Titre exécutoire en cas d’impayé', 'Dossier 100 % en ligne', 'Notaires partenaires partout en France', 'Coût connu à l’avance']}
         primary={{ href: '/commencer', label: 'Préparer mon bail notarié' }}
-        secondary={{ href: '/simulateur-prix-bail-notarie', label: 'Estimer le coût' }}
+        secondary={{ href: '/simulateur-prix-bail-notarie', label: 'Calculer le prix' }}
       />
 
       <Sources

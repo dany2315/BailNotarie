@@ -1163,6 +1163,10 @@ export async function submitOwnerForm(data: unknown, paymentIntentId?: string) {
       // d'effet, il n'y a pas de date de fin (une ancienne valeur n'est pas conservée).
       endDate: validated.bailEffectiveDate ? validated.bailEndDate ?? computeBailEndDate(validated.bailEffectiveDate, validated.bailType || BailType.BAIL_NU_3_ANS) : null,
       paymentDay: validated.bailPaymentDay ?? null,
+      // Partage des frais de notaire : habitation seulement (le bail commercial a sa propre question).
+      ...(validated.bailNotaryFeesShared && validated.bailFamily !== BailFamille.COMMERCIAL
+        ? { notaryFeesShared: validated.bailNotaryFeesShared === "yes" }
+        : {}),
     };
 
     // Connecter le locataire seulement s'il existe et n'est pas déjà connecté
@@ -1206,6 +1210,8 @@ export async function submitOwnerForm(data: unknown, paymentIntentId?: string) {
           effectiveDate: validated.bailEffectiveDate ?? null,
           endDate: validated.bailEffectiveDate ? validated.bailEndDate ?? computeBailEndDate(validated.bailEffectiveDate, validated.bailType || BailType.BAIL_NU_3_ANS) : null,
           paymentDay: validated.bailPaymentDay ?? null,
+          notaryFeesShared:
+            validated.bailNotaryFeesShared && validated.bailFamily !== BailFamille.COMMERCIAL ? validated.bailNotaryFeesShared === "yes" : null,
           propertyId: property.id,
           parties: {
             connect: bailParties,

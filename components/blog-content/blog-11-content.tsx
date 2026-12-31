@@ -73,9 +73,9 @@ export function Blog11Content() {
           2. Combien coute un bail authentique ?
         </h2>
         <p className="text-gray-700 mb-4">
-          Le coût dépend notamment du loyer, des formalités et des options de signature. En
-          estimation, comptez environ la moitié du loyer hors charges + 200 € de frais notariés,
-          plus 40 € de procuration par personne qui signe à distance.
+          Le prix dépend du loyer : la moitié du loyer hors charges + 300 € de frais de formalités et de
+          vérification notariale, procurations comprises. Il est le même quel que soit le nombre de
+          personnes, pour un bail sans garant.
         </p>
 
         <div className="bg-gray-50 rounded-lg p-6 border border-gray-200 overflow-x-auto my-6">
@@ -84,37 +84,32 @@ export function Blog11Content() {
               <tr className="border-b border-gray-300">
                 <th className="text-left py-3 px-4 font-semibold text-gray-900">Poste</th>
                 <th className="text-left py-3 px-4 font-semibold text-gray-900">Description</th>
-                <th className="text-right py-3 px-4 font-semibold text-gray-900">Exemple indicatif</th>
+                <th className="text-right py-3 px-4 font-semibold text-gray-900">Exemple pour 1 000 € de loyer</th>
               </tr>
             </thead>
             <tbody>
               <tr className="border-b border-gray-200">
                 <td className="py-3 px-4 text-gray-700">Base de redaction</td>
-                <td className="py-3 px-4 text-gray-600">Tarif notarial encadre</td>
-                <td className="py-3 px-4 text-right font-semibold text-gray-900">Variable selon le loyer</td>
+                <td className="py-3 px-4 text-gray-600">La moitié du loyer hors charges</td>
+                <td className="py-3 px-4 text-right font-semibold text-gray-900">500 €</td>
               </tr>
               <tr className="border-b border-gray-200">
-                <td className="py-3 px-4 text-gray-700">Formalites / copies</td>
-                <td className="py-3 px-4 text-gray-600">Gestion administrative du dossier</td>
-                <td className="py-3 px-4 text-right font-semibold text-gray-900">Montant dossier dependant</td>
-              </tr>
-              <tr className="border-b border-gray-200">
-                <td className="py-3 px-4 text-gray-700">TVA</td>
-                <td className="py-3 px-4 text-gray-600">Applicable sur prestations concernees</td>
-                <td className="py-3 px-4 text-right font-semibold text-gray-900">20 %</td>
+                <td className="py-3 px-4 text-gray-700">Formalités et vérification notariale</td>
+                <td className="py-3 px-4 text-gray-600">Procurations comprises</td>
+                <td className="py-3 px-4 text-right font-semibold text-gray-900">300 €</td>
               </tr>
               <tr className="bg-blue-50">
                 <td className="py-4 px-4 font-bold text-gray-900" colSpan={2}>
                   Total
                 </td>
-                <td className="py-4 px-4 text-right font-bold text-blue-700">Estimation sur devis</td>
+                <td className="py-4 px-4 text-right font-bold text-blue-700">800 € tout compris</td>
               </tr>
             </tbody>
           </table>
         </div>
 
         <p className="text-gray-700 mb-4">
-          Vous pouvez aussi obtenir une estimation immédiate avec notre{" "}
+          Vous pouvez aussi connaître le prix pour votre loyer avec notre{" "}
           <Link href="/simulateur-prix-bail-notarie" className="text-blue-700 hover:underline">
             simulateur de prix du bail notarié
           </Link>.
@@ -151,7 +146,7 @@ export function Blog11Content() {
             </li>
             <li className="flex items-start">
               <CheckCircle className="h-5 w-5 text-blue-600 mr-3 mt-0.5 shrink-0" aria-hidden="true" />
-              <span>La procuration, en cas de signature à distance, est estimée à 40 € par personne.</span>
+              <span>Les procurations pour signer à distance sont comprises dans le prix.</span>
             </li>
           </ul>
         </div>

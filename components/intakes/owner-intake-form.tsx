@@ -114,6 +114,9 @@ import { ownerFormSchema } from "@/lib/zod/client";
 import { OWNER_PERIODS, PERIOD_LABELS, ROOMS_LABELS } from "@/lib/utils/rent-cap";
 import { ERP_URL, INSTALLATION_PATHS, installationsToForm, requiredDiagnostics } from "@/lib/utils/installations";
 import { InstallationQuestions } from "@/components/properties/installation-questions";
+import { BirthCertificateUpload } from "@/components/intakes/birth-certificate-upload";
+import { DesignationQuestion } from "@/components/properties/designation-question";
+import { FeesSharedQuestion } from "@/components/leases/fees-shared-question";
 import {
   submitIntake,
   savePartialIntake,
@@ -433,6 +436,8 @@ const buildDefaultValues = (intakeLink: IntakeLink): FormWithPersons => {
   const propertySyndicEmail = property?.syndicEmail ?? "";
   const propertySyndicPhone = property?.syndicPhone ?? "";
   const propertySubdivisionOver10Years = property?.subdivisionOver10Years ?? "";
+  const propertyDesignationUpToDate = property?.designationUpToDate ?? "";
+  const propertyDesignationChanges = property?.designationChanges ?? "";
   // Bail commercial : centre commercial, dépendances et conditions du bail
   const propertyInShoppingCenter =
     property?.inShoppingCenter === true
@@ -478,6 +483,7 @@ const buildDefaultValues = (intakeLink: IntakeLink): FormWithPersons => {
   const bailMonthlyCharges = rentStepSaved ? bail?.monthlyCharges?.toString() ?? "" : "";
   const bailSecurityDeposit = rentStepSaved ? bail?.securityDeposit?.toString() ?? "" : "";
   const bailPaymentDay = bail?.paymentDay?.toString() ?? "";
+  const bailNotaryFeesShared = bail?.notaryFeesShared === true ? "yes" : bail?.notaryFeesShared === false ? "no" : "";
 
   const bailEffectiveDate =
     (datesStepSaved && bail?.effectiveDate
@@ -548,6 +554,8 @@ const buildDefaultValues = (intakeLink: IntakeLink): FormWithPersons => {
       propertySyndicEmail,
       propertySyndicPhone,
       propertySubdivisionOver10Years,
+      propertyDesignationUpToDate,
+      propertyDesignationChanges,
       ...installationsToForm(property),
       propertyInShoppingCenter,
       propertyOutbuildings,
@@ -592,6 +600,7 @@ const buildDefaultValues = (intakeLink: IntakeLink): FormWithPersons => {
       bailMonthlyCharges,
       bailSecurityDeposit,
       bailPaymentDay,
+      bailNotaryFeesShared,
       // Documents
       clientDocuments,
       propertyDocuments,
@@ -631,6 +640,8 @@ const buildDefaultValues = (intakeLink: IntakeLink): FormWithPersons => {
       propertySyndicEmail,
       propertySyndicPhone,
       propertySubdivisionOver10Years,
+      propertyDesignationUpToDate,
+      propertyDesignationChanges,
       ...installationsToForm(property),
       propertyInShoppingCenter,
       propertyOutbuildings,
@@ -675,6 +686,7 @@ const buildDefaultValues = (intakeLink: IntakeLink): FormWithPersons => {
       bailMonthlyCharges,
       bailSecurityDeposit,
       bailPaymentDay,
+      bailNotaryFeesShared,
       // Documents
       clientDocuments,
       propertyDocuments,
@@ -1486,6 +1498,8 @@ useEffect(() => {
           "propertySyndicEmail",
           "propertySyndicPhone",
           "propertySubdivisionOver10Years",
+          "propertyDesignationUpToDate",
+          "propertyDesignationChanges",
           "propertyInShoppingCenter",
           "propertyOutbuildings",
           "propertyStatus",
@@ -1509,7 +1523,7 @@ useEffect(() => {
       case "bailCharges":
         return isCommercialFamily(getValues("bailFamily"))
           ? (["bailMonthlyCharges", "bailSecurityDeposit", "bailFamily", "commercial"] as (keyof FormWithPersons)[])
-          : ["bailMonthlyCharges", "bailSecurityDeposit"];
+          : (["bailMonthlyCharges", "bailSecurityDeposit", "bailNotaryFeesShared"] as (keyof FormWithPersons)[]);
       case "bailFurniture":
         return [
           "hasLiterie",
@@ -2767,23 +2781,15 @@ useEffect(() => {
               )}
             </div>
           )}
-          {STEPS[currentStep].id === "payment" && (() => {
-            const ownerPeopleCount =
-              clientType === ClientType.PERSONNE_MORALE
-                ? 1
-                : Math.max(1, personsWatch?.length ?? 1);
-            const totalPeopleCount = Math.max(2, ownerPeopleCount + 1);
-            return (
-              <PaymentStep
-                token={intakeLink.token}
-                onPaymentSuccess={submitAfterPayment}
-                isSubmitting={isSubmitting}
-                rentAmount={parseFloat(String(form.watch("bailRentAmount") ?? "0")) || 0}
-                peopleCount={totalPeopleCount}
-                bailFamily={form.watch("bailFamily")}
-              />
-            );
-          })()}
+          {STEPS[currentStep].id === "payment" && (
+            <PaymentStep
+              token={intakeLink.token}
+              onPaymentSuccess={submitAfterPayment}
+              isSubmitting={isSubmitting}
+              rentAmount={parseFloat(String(form.watch("bailRentAmount") ?? "0")) || 0}
+              bailFamily={form.watch("bailFamily")}
+            />
+          )}
           {STEPS[currentStep].id === "documents" && (
             <DocumentsStep
               form={form as any}
@@ -4117,6 +4123,7 @@ const PropertyStep = ({ form, isMobile, slice }: PropertyStepProps) => {
           )}
         </div>
         <LegalStatusDetails form={form} />
+        <IntakeDesignation form={form} />
         {bailFamily === BailFamille.COMMERCIAL && <CommercialPropertyDetails form={form} />}
         {bailFamily === BailFamille.COMMERCIAL && <IntakeInstallations form={form} commercial />}
         </>)}
@@ -4141,6 +4148,42 @@ const IntakeInstallations = ({ form, commercial }: { form: any; commercial: bool
       onChange={(path, value) => {
         form.setValue(path, value, { shouldDirty: true });
         form.clearErrors(path);
+      }}
+    />
+  );
+};
+
+const IntakeDesignation = ({ form }: { form: any }) => {
+  const [upToDate, changes] = useWatch({ control: form.control, name: ["propertyDesignationUpToDate", "propertyDesignationChanges"] as any }) as unknown[];
+  const set = (path: string, value: string) => {
+    form.setValue(path, value, { shouldDirty: true });
+    form.clearErrors(path);
+  };
+  return (
+    <DesignationQuestion
+      upToDate={upToDate}
+      changes={changes}
+      onUpToDate={(value) => set("propertyDesignationUpToDate", value)}
+      onChanges={(value) => set("propertyDesignationChanges", value)}
+      errors={{
+        upToDate: form.formState.errors.propertyDesignationUpToDate?.message as string | undefined,
+        changes: form.formState.errors.propertyDesignationChanges?.message as string | undefined,
+      }}
+    />
+  );
+};
+
+/** Frais de notaire partagés ou non, avec les montants calculés sur le loyer saisi. */
+const IntakeFeesShared = ({ form }: { form: any }) => {
+  const [value, rent] = useWatch({ control: form.control, name: ["bailNotaryFeesShared", "bailRentAmount"] as any }) as unknown[];
+  return (
+    <FeesSharedQuestion
+      value={value}
+      rentAmount={Number(rent) || 0}
+      error={form.formState.errors.bailNotaryFeesShared?.message as string | undefined}
+      onChange={(next) => {
+        form.setValue("bailNotaryFeesShared", next, { shouldDirty: true });
+        form.clearErrors("bailNotaryFeesShared");
       }}
     />
   );
@@ -4710,6 +4753,7 @@ const BailStep = ({ form, propertyId, slice, token, showRentErrors, rentAdvanceR
         />
         <SecurityDepositValidation control={form.control} />
       </div>
+      <IntakeFeesShared form={form} />
       </>)}
       {showDates && (<>
       <div className="space-y-2">
@@ -5047,6 +5091,13 @@ const DocumentsStep = ({
                           />
                         </DocumentUploaded>
                       </div>
+                      <BirthCertificateUpload
+                        token={intakeLink.token}
+                        clientId={intakeLink.clientId}
+                        personIndex={index}
+                        birthPlace={person.birthPlace}
+                        onUploadStateChange={onUploadStateChange}
+                      />
                     </div>
                   </div>
                 );

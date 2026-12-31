@@ -22,7 +22,7 @@ import {
   BAIL_COST_FORMULA_HINT,
   computeBailNotaryCost,
   formatBailCurrency,
-} from "@/components/leases/bail-cost-estimate";
+} from "@/lib/utils/notary-cost";
 
 const stripePromise = loadStripe(
   process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY!
@@ -200,14 +200,12 @@ interface BailPaymentStepProps {
   onPaymentSuccess: (paymentIntentId: string) => void;
   isSubmitting: boolean;
   rentAmount?: number;
-  peopleCount?: number;
 }
 
 export function BailPaymentStep({
   onPaymentSuccess,
   isSubmitting,
   rentAmount = 0,
-  peopleCount = 2,
 }: BailPaymentStepProps) {
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -268,7 +266,7 @@ export function BailPaymentStep({
     "Suivi jusqu'à la signature de l'acte authentique",
   ];
 
-  const notaryCost = rentAmount > 0 ? computeBailNotaryCost(rentAmount, peopleCount) : 0;
+  const notaryCost = rentAmount > 0 ? computeBailNotaryCost(rentAmount) : 0;
 
   return (
     <div className="max-w-2xl mx-auto px-4 py-4 space-y-4">
@@ -300,28 +298,22 @@ export function BailPaymentStep({
           </div>
         </div>
 
-        {/* Section 2 — À régler à la signature : estimation des honoraires */}
+        {/* Section 2 — À régler au notaire : prix du bail notarié */}
         {rentAmount > 0 && (
           <div className="border-t border-blue-100 bg-gray-50/60 px-4 py-3">
             <div className="flex items-start justify-between gap-4">
               <div className="min-w-0">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                  À régler à la signature
+                  À régler ensuite au notaire
                 </p>
                 <p className="font-medium text-sm text-gray-700 mt-1">
-                  Honoraires du notaire
+                  Bail notarié, tout compris
                 </p>
-                <p className="text-[11px] text-gray-500 mt-1 leading-relaxed">
-                  <span className="font-semibold">*</span> {BAIL_COST_FORMULA_HINT}
-                </p>
+                <p className="text-[11px] text-gray-500 mt-1 leading-relaxed">{BAIL_COST_FORMULA_HINT}</p>
               </div>
-              <div className="text-right shrink-0">
-                <p className="text-lg font-semibold text-gray-700 tabular-nums">
-                  {formatBailCurrency(notaryCost)}
-                  <span className="text-gray-500 ml-0.5">*</span>
-                </p>
-                <p className="text-xs text-gray-400">estimé</p>
-              </div>
+              <p className="shrink-0 text-lg font-semibold text-gray-700 tabular-nums">
+                {formatBailCurrency(notaryCost)}
+              </p>
             </div>
           </div>
         )}

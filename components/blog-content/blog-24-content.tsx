@@ -200,7 +200,7 @@ export function Blog24Content() {
         body="BailNotarie prépare votre dossier de bail notarié en ligne et le transmet à un notaire partenaire, qui rédige et authentifie l’acte."
         points={['Contrat vérifié par le notaire', 'Annexes et notice à jour', 'Titre exécutoire en cas d’impayé', 'Notaires partenaires partout en France']}
         primary={{ href: '/commencer', label: 'Préparer mon bail notarié' }}
-        secondary={{ href: '/simulateur-prix-bail-notarie', label: 'Estimer le coût' }}
+        secondary={{ href: '/simulateur-prix-bail-notarie', label: 'Calculer le prix' }}
       />
 
       <Sources

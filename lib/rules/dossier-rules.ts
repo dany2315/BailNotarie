@@ -10,6 +10,8 @@
  *
  * Toute nouvelle règle s'ajoute ici, et nulle part ailleurs.
  */
+import { designationIssue } from "@/lib/utils/designation";
+import { FEES_SHARED_ERROR } from "@/lib/utils/notary-cost";
 import { BailType, BienLegalStatus, ClientType, DocumentKind, FamilyStatus, MatrimonialRegime } from "@prisma/client";
 import {
   asksBoughtDuringMarriage,
@@ -166,6 +168,15 @@ export function partyDocumentRequirements(input: PartyDocumentInput): DocumentRe
       target: "person",
       personIndex: index,
       level: "blocking",
+    });
+    // Acte de naissance : jamais bloquant (jusqu'à 10 jours pour l'obtenir), inutile si la commune est raccordée à COMEDEC.
+    rules.push({
+      kind: DocumentKind.BIRTH_CERTIFICATE,
+      label: name ? `Acte de naissance de ${name}` : "Acte de naissance",
+      hint: "De moins de 3 mois",
+      target: "person",
+      personIndex: index,
+      level: "optional",
     });
   });
   // Contrat de mariage ou convention de PACS : selon la situation de la personne principale.
@@ -519,6 +530,11 @@ export function ownerFieldIssues(values: any, context: OwnerFieldContext = {}): 
     for (const issue of installationIssues(v, { commercial, period: v.propertyConstructionPeriod })) {
       add("propertyDetails", issue.path, issue.message);
     }
+    // Désignation du titre de propriété : à jour, ou ce qui a changé.
+    const designation = designationIssue(v.propertyDesignationUpToDate, v.propertyDesignationChanges);
+    if (designation) {
+      add("propertyDetails", designation.field === "upToDate" ? "propertyDesignationUpToDate" : "propertyDesignationChanges", designation.message);
+    }
   }
   if (v.propertyLegalStatus === BienLegalStatus.CO_PROPRIETE) {
     if (isBlank(v.propertySyndicName)) add("propertyDetails", "propertySyndicName", "Indiquez le nom du syndic");
@@ -561,6 +577,8 @@ export function ownerFieldIssues(values: any, context: OwnerFieldContext = {}): 
       );
     }
   }
+  // Frais de notaire partagés ou non avec le locataire (le bail commercial a sa propre question).
+  if (!commercial && !context.signed && isBlank(v.bailNotaryFeesShared)) add("bailCharges", "bailNotaryFeesShared", FEES_SHARED_ERROR);
   commercialCheck("deposit", "bailCharges");
 
   // Bail commercial : charges et travaux, garanties et clauses (garant)

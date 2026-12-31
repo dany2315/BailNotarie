@@ -214,7 +214,7 @@ export function Blog18Content() {
         body="BailNotarie organise votre dossier de bail notarié : pièces, diagnostics, informations du locataire, puis transmission à un notaire partenaire jusqu’à la signature."
         points={['Acte authentique conservé par le notaire', 'Titre exécutoire en cas d’impayé', 'Parcours guidé, 100 % en ligne', 'Notaires partenaires partout en France']}
         primary={{ href: '/commencer', label: 'Constituer mon dossier' }}
-        secondary={{ href: '/simulateur-prix-bail-notarie', label: 'Estimer le coût' }}
+        secondary={{ href: '/simulateur-prix-bail-notarie', label: 'Calculer le prix' }}
       />
 
       <Sources

@@ -17,6 +17,8 @@ interface MailNotaireAssignmentProps {
   documentsVerified?: boolean;
   /** « 1er décembre 2026 ». */
   effectiveDate?: string | null;
+  /** Actes de naissance : commune raccordée à COMEDEC ou non, acte fourni ou pas. */
+  birthCertificates?: Array<{ name: string; text: string }>;
   notes?: string | null;
   interfaceUrl: string;
 }
@@ -31,6 +33,7 @@ export default function MailNotaireAssignment({
   rentText,
   documentsVerified,
   effectiveDate,
+  birthCertificates = [],
   notes,
   interfaceUrl,
 }: MailNotaireAssignmentProps) {
@@ -50,6 +53,7 @@ export default function MailNotaireAssignment({
     ]);
   }
   if (effectiveDate) rows.push(["Entrée prévue", effectiveDate]);
+  for (const item of birthCertificates) rows.push([`Acte de naissance, ${item.name}`, item.text]);
 
   const parties = [owner, (tenantName || "").trim()].filter(Boolean).join(" / ");
   const preview = [
@@ -87,6 +91,10 @@ MailNotaireAssignment.PreviewProps = {
   rentText: "1 100 € + 95 € de charges",
   documentsVerified: true,
   effectiveDate: "1er décembre 2026",
+  birthCertificates: [
+    { name: "Thomas Bernard", text: "Commune raccordée à COMEDEC : le notaire obtient l'acte directement" },
+    { name: "Léa Martin", text: "Commune non raccordée à COMEDEC : acte pas encore fourni" },
+  ],
   notes: "Le locataire souhaite signer en fin de semaine.",
   interfaceUrl: "https://www.bailnotarie.fr/notaire/dossiers",
 } satisfies MailNotaireAssignmentProps;

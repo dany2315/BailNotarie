@@ -74,6 +74,9 @@ export const createPropertySchema = z.object({
   propertyHasGas: z.preprocess((val) => (val === "" || val === null || val === undefined ? undefined : val), z.enum(["yes", "no"]).optional()),
   propertyGasOver15Years: z.preprocess((val) => (val === "" || val === null || val === undefined ? undefined : val), z.enum(["yes", "no"]).optional()),
   propertyBuiltBefore1949: z.preprocess((val) => (val === "" || val === null || val === undefined ? undefined : val), z.enum(["yes", "no"]).optional()),
+  // Désignation du titre de propriété (exigée par le formulaire).
+  designationUpToDate: z.enum(["YES", "NO"]).optional(),
+  designationChanges: z.string().trim().max(2000, "Texte trop long").optional(),
   // Mobilier obligatoire pour location meublée
   ...furnitureFieldsSchema,
 });

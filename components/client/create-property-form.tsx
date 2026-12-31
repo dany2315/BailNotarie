@@ -51,6 +51,8 @@ import {
 import { createPropertySchema } from "@/lib/zod/property";
 import { INSTALLATION_PATHS, installationIssues } from "@/lib/utils/installations";
 import { InstallationQuestions } from "@/components/properties/installation-questions";
+import { DesignationQuestion } from "@/components/properties/designation-question";
+import { designationIssue } from "@/lib/utils/designation";
 import { InfoTooltip } from "@/components/ui/info-tooltip";
 import { OWNER_PERIODS, PERIOD_LABELS, ROOMS_LABELS } from "@/lib/utils/rent-cap";
 import { deleteDocument } from "@/lib/actions/documents";
@@ -392,6 +394,11 @@ export const CreatePropertyForm = forwardRef<CreatePropertyFormRef, CreateProper
       for (const issue of installationErrors) setError(issue.path as any, { type: "manual", message: issue.message });
       return;
     }
+    const designation = designationIssue(data.designationUpToDate, data.designationChanges);
+    if (designation) {
+      setError((designation.field === "upToDate" ? "designationUpToDate" : "designationChanges") as any, { type: "manual", message: designation.message });
+      return;
+    }
     try {
       setIsLoading(true);
       const property = await createProperty(data);
@@ -633,6 +640,22 @@ export const CreatePropertyForm = forwardRef<CreatePropertyFormRef, CreateProper
                 onChange={(path, value) => {
                   setValue(path as any, value as any, { shouldDirty: true });
                   clearErrors(path as any);
+                }}
+              />
+              <DesignationQuestion
+                upToDate={watch("designationUpToDate" as any)}
+                changes={watch("designationChanges" as any)}
+                errors={{
+                  upToDate: (errors as any).designationUpToDate?.message as string | undefined,
+                  changes: (errors as any).designationChanges?.message as string | undefined,
+                }}
+                onUpToDate={(value) => {
+                  setValue("designationUpToDate" as any, value as any, { shouldDirty: true });
+                  clearErrors("designationUpToDate" as any);
+                }}
+                onChanges={(value) => {
+                  setValue("designationChanges" as any, value as any, { shouldDirty: true });
+                  clearErrors("designationChanges" as any);
                 }}
               />
             </div>

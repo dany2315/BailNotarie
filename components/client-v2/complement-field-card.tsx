@@ -1,5 +1,7 @@
 "use client";
 
+import { DesignationQuestion } from "@/components/properties/designation-question";
+import { FeesSharedQuestion } from "@/components/leases/fees-shared-question";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Controller, useWatch } from "react-hook-form";
@@ -785,6 +787,27 @@ function QuestionFields({ refQ, form, ctx }: { refQ: QuestionRef; form: FormLike
           )}
         </div>
       );
+    case "property.designation":
+      return (
+        <DesignationQuestion
+          upToDate={values.propertyDesignationUpToDate}
+          changes={values.propertyDesignationChanges}
+          errors={{
+            upToDate: (form.formState.errors as any).propertyDesignationUpToDate?.message,
+            changes: (form.formState.errors as any).propertyDesignationChanges?.message,
+          }}
+          onUpToDate={(value) => {
+            form.setValue("propertyDesignationUpToDate", value, { shouldDirty: true });
+            // À jour : l'ancien détail n'a plus de sens (il s'afficherait dans le résumé).
+            if (value === "YES") form.setValue("propertyDesignationChanges", "", { shouldDirty: true });
+            form.clearErrors("propertyDesignationUpToDate");
+          }}
+          onChanges={(value) => {
+            form.setValue("propertyDesignationChanges", value, { shouldDirty: true });
+            form.clearErrors("propertyDesignationChanges");
+          }}
+        />
+      );
     case "property.category":
       return (
         <div className="flex flex-col gap-3">
@@ -841,6 +864,18 @@ function QuestionFields({ refQ, form, ctx }: { refQ: QuestionRef; form: FormLike
           <NumberField form={form} path="bailMonthlyCharges" label="Charges mensuelles" unit="€" hint="Mettez 0 s'il n'y en a pas." />
           <DepositIfNeeded form={form} always />
         </div>
+      );
+    case "bail.notaryFees":
+      return (
+        <FeesSharedQuestion
+          value={values.bailNotaryFeesShared}
+          rentAmount={Number(values.bailRentAmount) || 0}
+          error={(form.formState.errors as any).bailNotaryFeesShared?.message}
+          onChange={(value) => {
+            form.setValue("bailNotaryFeesShared", value, { shouldDirty: true });
+            form.clearErrors("bailNotaryFeesShared");
+          }}
+        />
       );
     case "bail.dates":
       return (

@@ -189,6 +189,10 @@ enum NotificationType {
   PROSPECT_REPLIED
   PROSPECT_CALL_MISSED
   PROSPECT_CALL_DUE
+  // Le propriétaire demande à retirer le locataire du dossier
+  TENANT_REMOVAL_REQUESTED
+  // Message automatique sur la provision, parti au nom du notaire
+  PROVISION_MESSAGE_SENT
 }
 
 enum DocumentKind {
@@ -200,6 +204,7 @@ enum DocumentKind {
   TITLE_DEED
 
   ID_IDENTITY
+  BIRTH_CERTIFICATE // Acte de naissance de moins de 3 mois : facultatif, si la commune de naissance n'est pas raccordée à COMEDEC
   LIVRET_DE_FAMILLE // N'est plus demandé : gardé pour les pièces déjà envoyées
   CONTRAT_DE_PACS
   CONTRAT_DE_MARIAGE // Demandé seulement si le régime n'est pas la communauté légale
@@ -501,6 +506,11 @@ model Property {
   // Lotissement autorisé il y a plus de 10 ans (YES | NO | UNKNOWN) : au-delà, son règlement ne s'applique plus
   subdivisionOver10Years String?
 
+  // Désignation du bien écrite dans le titre de propriété toujours exacte (YES | NO, null = pas répondu),
+  // et ce qui a changé quand elle ne l'est plus
+  designationUpToDate String?
+  designationChanges  String? @db.Text
+
   // Réponses du propriétaire qui disent quels diagnostics sont exigés (null = pas encore répondu).
   // Logement : électricité et gaz si l'installation a plus de 15 ans, plomb si construit avant 1949
   // (demandé seulement quand l'époque de construction ne suffit pas). Local : amiante si permis avant juillet 1997.
@@ -721,6 +731,9 @@ model Bail {
   endDate       DateTime?
   paymentDay    Int?
 
+  // Frais de notaire partagés par moitié avec le locataire (null = pas répondu ; false = payés par le propriétaire)
+  notaryFeesShared Boolean?
+
   propertyId String
   property   Property @relation("PropertyBails", fields: [propertyId], references: [id])
 
@@ -797,6 +810,9 @@ model Bail {
 
   // Pièces redemandées par l'équipe au propriétaire ou au locataire
   complementRequests ComplementRequest[]
+
+  // Demandes du propriétaire pour retirer le locataire du dossier
+  tenantRemovalRequests TenantRemovalRequest[]
 
   // Commission du professionnel qui a amené le propriétaire
   commission AffiliateCommission? @relation("BailCommission")
@@ -964,6 +980,7 @@ model BailMessage {
   notaireRequest   NotaireRequest? @relation("BailMessageRequest", fields: [notaireRequestId], references: [id], onDelete: SetNull)
   recipientPartyId String? // ID de la partie destinataire (pour messages privés du notaire à une partie spécifique)
   recipientParty   Client?         @relation("BailMessageRecipient", fields: [recipientPartyId], references: [id], onDelete: SetNull)
+  automatic        Boolean         @default(false) // Envoyé par la plateforme au nom du notaire (provision sur frais)
   createdAt        DateTime        @default(now())
 
   @@index([bailId])
@@ -1454,6 +1471,9 @@ model DossierNotaireAssignment {
   assignedBy   User     @relation("DossierAssignmentsCreated", fields: [assignedById], references: [id])
 
   notes String? // Notes optionnelles pour l'assignation
+
+  // Message automatique sur la provision envoyé au nom de ce notaire (jamais deux fois)
+  provisionMessageSentAt DateTime?
 
   // Relations pour les demandes
   requests NotaireRequest[] @relation("DossierRequests")
@@ -2167,4 +2187,43 @@ model ProspectionSettings {
   replyCopy   String   @default("")
   fallbacks   Json
   updatedAt   DateTime @updatedAt
+}
+
+enum TenantRemovalStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CANCELLED
+}
+
+/// Le propriétaire demande à l'équipe de retirer le locataire du dossier (possible jusqu'à la signature).
+/// Le nom est gardé ici : la fiche du locataire est supprimée une fois la demande acceptée.
+model TenantRemovalRequest {
+  id            String              @id @default(cuid())
+  bailId        String
+  bail          Bail                @relation(fields: [bailId], references: [id], onDelete: Cascade)
+  tenantId      String
+  tenantName    String
+  reason        String?             @db.Text
+  status        TenantRemovalStatus @default(PENDING)
+  createdById   String?
+  createdAt     DateTime            @default(now())
+  decidedAt     DateTime?
+  decidedByName String?
+  /// Mot de l'équipe au propriétaire quand la demande est refusée
+  answer        String?             @db.Text
+
+  @@index([bailId, status])
+}
+
+/// Communes consultées sur le site officiel : raccordées ou non à COMEDEC (le notaire obtient alors
+/// l'acte de naissance directement). Une réponse vaut pour tous les dossiers.
+model ComedecCommune {
+  /// Nom normalisé et département, par exemple « SARCELLES|95 »
+  key           String   @id
+  name          String
+  department    String
+  connected     Boolean
+  checkedAt     DateTime @default(now())
+  checkedByName String?
 }

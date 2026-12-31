@@ -207,9 +207,9 @@ export function Blog19Content() {
         eyebrow="Propriétaire bailleur"
         title="Un bail sans zone grise, de la clause de révision au recouvrement"
         body="Préparez votre bail notarié en ligne : BailNotarie structure le dossier et le transmet à un notaire partenaire, qui rédige l’acte et le fait signer."
-        points={['Clause de révision vérifiée par le notaire', 'Titre exécutoire en cas d’impayé', 'Dossier guidé, 100 % en ligne', 'Coût estimé à l’avance']}
+        points={['Clause de révision vérifiée par le notaire', 'Titre exécutoire en cas d’impayé', 'Dossier guidé, 100 % en ligne', 'Prix connu à l’avance']}
         primary={{ href: '/commencer', label: 'Préparer mon bail notarié' }}
-        secondary={{ href: '/simulateur-prix-bail-notarie', label: 'Estimer le coût' }}
+        secondary={{ href: '/simulateur-prix-bail-notarie', label: 'Calculer le prix' }}
       />
 
       <Sources

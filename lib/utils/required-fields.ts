@@ -62,7 +62,9 @@ export function getRequiredClientFields(
     clientType: type,
     persons: type === ClientType.PERSONNE_PHYSIQUE ? [{ familyStatus, matrimonialRegime }] : [],
     entreprise,
-  }).map((rule) => rule.kind as DocumentKind);
+  })
+    .filter((rule) => rule.level !== "optional")
+    .map((rule) => rule.kind as DocumentKind);
 
   // Champs communs selon le profil (l'assurance et le RIB ne sont plus demandés)
   if (profilType === ProfilType.PROPRIETAIRE || profilType === ProfilType.LOCATAIRE) {
