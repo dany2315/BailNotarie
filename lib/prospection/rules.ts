@@ -544,6 +544,19 @@ export const CALL_RESULTS = [
 export type CallResult = (typeof CALL_RESULTS)[number][0];
 /* ---------- Envois ---------- */
 
+/** Après « Pas de réponse », faut-il demander quand rappeler ? Non si une campagne s'en charge, ou si un oui attend déjà sa relance. */
+export function asksWhenBack(p: Prospect, s: ProspectionState): boolean {
+  if (p.status === "inscrit") return true;
+  return p.status !== "interesse" && !callStep(p.id, s) && !runs(p.id, s);
+}
+const runs = (id: string, s: ProspectionState) => { const next = autoNext(id, s); return !!next && next.campaign.status !== "pause"; };
+/** Les jours proposés, toujours ouvrés et différents : la veille d'un week-end, on lit la date au lieu de « Demain ». */
+export function backDays(day: string, partner = false): Array<{ day: string; label: string }> {
+  const first = workday(addDays(day, 1));
+  const second = workday(addDays(first, 1));
+  const name = (d: string, near: number, label: string) => ({ day: d, label: d === addDays(day, near) ? label : upper(weekDate(d)) });
+  return [name(first, 1, "Demain"), name(second, 2, "Dans 2 jours"), partner ? { day: workday(addDays(day, FIRST_OWNER_DAYS)), label: "Dans un mois" } : { day: "", label: "Pas de rappel" }];
+}
 /** L'envoi n'est ouvert qu'une fois les réglages remplis. */
 export const canSend = (s: Pick<ProspectionState, "sender" | "limit">) => !!s.sender.email && !!s.limit;
 const prosIndex = memo((pros: ProspectionState["pros"]) => {

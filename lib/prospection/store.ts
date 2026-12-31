@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { sendProspectEmail } from "@/lib/actions/prospection";
 import { parisDay } from "@/lib/affiliation/format";
 import { patchesBetween, type Patch } from "./patch";
-import { addDays, advance, AFTER_CALL_MINUTES, CALL_RESULTS, displayName, RETRY_DAYS, splitName, callStep, canEditMessage, DEFAULT_FALLBACKS, dueDate, isCall, matchesBlocked, NUDGE_DAYS, nudgeOf, meetingDate, recapOf, sendDay, STATUS_LABELS, workday, type Blocked, type CallResult, type Campaign, type CampaignDraft, type Contact, type EventKind, type ImportLine, type Prospect, type ProspectEvent, type ProspectionState, type ProspectStatus, type Recipient } from "./rules";
+import { addDays, advance, AFTER_CALL_MINUTES, asksWhenBack, CALL_RESULTS, displayName, RETRY_DAYS, splitName, callStep, canEditMessage, DEFAULT_FALLBACKS, dueDate, isCall, matchesBlocked, NUDGE_DAYS, nudgeOf, meetingDate, recapOf, sendDay, STATUS_LABELS, workday, type Blocked, type CallResult, type Campaign, type CampaignDraft, type Contact, type EventKind, type ImportLine, type Prospect, type ProspectEvent, type ProspectionState, type ProspectStatus, type Recipient } from "./rules";
 
 export * from "./rules";
 
@@ -285,21 +285,21 @@ export function logCall(id: string, result: CallResult, note: string, when: { da
   const label = partner && result === "refus" ? "Personne pour l'instant" : CALL_RESULTS.find(([k]) => k === result)![1];
   const history = [event("appel", `Appel : ${label.toLowerCase()}${result === "rappeler" ? ` ${fixedDate(when.day, when.heure || null)}` : ""}`, note.trim() || undefined), ...p.history];
   const soon = workday(addDays(state.day, 2));
+  // Pas de réponse : le jour vient de la personne qui a appelé, ou rien.
+  const back = asksWhenBack(p, state) ? when.day || null : null;
   const reached = result !== "absent" && result !== "numero";
   const at = callStep(id, state);
   const then = at && (reached ? { sent: [...at.r.sent, state.day], next: null, state: "en_cours" as const } : result === "numero" ? advance(at.c.messages, [...at.r.sent, ""], false) : advance(at.c.messages, [...at.r.sent, state.day], !!p.telephone));
   let campaigns = at && then ? state.campaigns.map((c) => (c.id !== at.c.id ? c : { ...c, recipients: c.recipients.map((r) => (r.id === id ? { ...r, ...then } : r)) })) : state.campaigns;
   if (reached) campaigns = halt(campaigns, [id], result === "refus" ? "Refus" : result === "stop" ? "Ne plus contacter" : "Vous l'avez eu au téléphone");
   const patch: Partial<Prospect> = { history, heure: null, ...(reached ? { waiting: false } : {}), ...(who.trim() && !p.prenom && !p.nom ? splitName(who) : {}) };
-  if (result === "absent") Object.assign(patch, { relance: then ? null : p.status === "interesse" ? workday(addDays(state.day, NUDGE_DAYS)) : soon, status: p.status === "a_contacter" ? "contacte" : p.status });
-  // Rendez-vous manqué : il reste « À rappeler », le jour ouvré suivant.
-  if (result === "absent" && p.status === "a_rappeler") Object.assign(patch, { relance: workday(addDays(state.day, 1)) });
+  if (result === "absent") Object.assign(patch, { relance: then ? null : p.status === "interesse" ? workday(addDays(state.day, NUDGE_DAYS)) : back, status: p.status === "a_contacter" || (p.status === "a_rappeler" && !back) ? "contacte" : p.status });
   if (result === "rappeler") Object.assign(patch, { relance: when.day || soon, heure: when.heure || null, status: "a_rappeler" });
   if (result === "interesse") Object.assign(patch, { relance: workday(addDays(state.day, NUDGE_DAYS)), status: "interesse" });
   if (result === "refus") Object.assign(patch, { relance: workday(addDays(state.day, RETRY_DAYS)), status: "pas_interesse" });
   if (result === "stop") Object.assign(patch, { relance: null, status: "stop" });
   if (result === "numero") Object.assign(patch, { telephone: "" });
-  if (partner && result !== "stop") Object.assign(patch, { status: p.status, relance: result === "rappeler" ? when.day || soon : workday(addDays(state.day, result === "refus" ? 30 : result === "envoi" ? 7 : 2)) });
+  if (partner && result !== "stop") Object.assign(patch, { status: p.status, relance: result === "rappeler" ? when.day || soon : result === "absent" ? back : workday(addDays(state.day, result === "refus" ? 30 : 7)) });
   commit({
     ...state,
     blocked: result === "stop" ? block(state.blocked, [p]) : state.blocked,
